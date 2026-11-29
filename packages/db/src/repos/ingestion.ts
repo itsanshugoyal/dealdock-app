@@ -1,3 +1,4 @@
+import { withOutboxTrace } from "../outbox-trace";
 import { channelOf } from "./deals";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
@@ -190,7 +191,7 @@ export async function upsertInboundMessage(orgId: OrgId, input: InboundMessageIn
             orgId,
             kind: "classification",
             dedupeKey: `classification:${input.igMessageId}`,
-            payload: { messageId: message.id, igAccountId: input.igAccountId, source: input.source ?? "live" },
+            payload: withOutboxTrace({ messageId: message.id, igAccountId: input.igAccountId, source: input.source ?? "live" }),
             ...(mediaPending ? { leaseExpiresAt: new Date(Date.now() + VOICE_NOTE_CLASSIFICATION_HOLD_MS) } : {}),
           },
           update: {},
@@ -212,7 +213,7 @@ export async function enqueueClassificationOutbox(
       orgId,
       kind: "classification",
       dedupeKey: input.dedupeKey,
-      payload: { messageId: input.messageId, igAccountId: input.igAccountId, source: input.source ?? "live" },
+      payload: withOutboxTrace({ messageId: input.messageId, igAccountId: input.igAccountId, source: input.source ?? "live" }),
     },
     update: {},
     select: { id: true, dedupeKey: true },
@@ -323,7 +324,7 @@ export async function recordWebhookIngress(
           webhookEventId: webhook.id,
           kind: event.kind ?? "ingestion",
           dedupeKey: event.dedupeKey,
-          payload: event.payload as never,
+          payload: withOutboxTrace(event.payload as object) as never,
         },
         update: {},
         select: { id: true, dedupeKey: true },
@@ -338,7 +339,7 @@ export async function recordWebhookIngress(
 export async function enqueueIngestionOutbox(orgId: OrgId, input: Omit<IngestionOutboxInput, "orgId">) {
   return prisma.outboxEvent.upsert({
     where: { dedupeKey: input.dedupeKey },
-    create: { orgId, kind: "ingestion", dedupeKey: input.dedupeKey, payload: input.payload as never },
+    create: { orgId, kind: "ingestion", dedupeKey: input.dedupeKey, payload: withOutboxTrace(input.payload as object) as never },
     update: {},
     select: { id: true, dedupeKey: true },
   });

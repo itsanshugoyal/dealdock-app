@@ -1,3 +1,6 @@
+// Must stay the first import: monitoring instruments Fastify, Prisma and BullMQ as they load.
+import "./instrument";
+import * as Sentry from "@sentry/node";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
@@ -30,11 +33,31 @@ import { pipelineRoutes } from "./routes/pipeline";
 import { commentLeadRoutes } from "./routes/comment-leads";
 import { startGraphMaintenance } from "./graph-maintenance";
 import { startEmailSync } from "./email-sync";
-import { isDomainError } from "@dealdock/core";
-import { checkDatabaseReadiness } from "@dealdock/db";
+import { faultFields, isDomainError } from "@dealdock/core";
+import { checkDatabaseReadiness, setOutboxTraceSource } from "@dealdock/db";
 import { getIngestionQueue } from "./queues";
 import { bootstrapRoutes } from "./routes/bootstrap";
 import { loggedPath } from "./log-path";
+
+// Outbox rows carry the request's trace to the worker (packages/db outbox-trace.ts).
+if (Sentry.isInitialized()) setOutboxTraceSource(() => Sentry.getTraceData());
+
+/**
+ * Repository errors carry their own status and code. A 404 never says what
+ * was missing, and a server fault never shows its code. Legacy errors without
+ * a DomainError are still mapped by their message.
+ */
+function errorResponse(error: unknown): { status: number; body: { error: string } } {
+  if (isDomainError(error)) {
+    return { status: error.status, body: { error: error.status === 404 ? "not_found" : error.status >= 500 ? "request_failed" : error.code } };
+  }
+  const message = error instanceof Error ? error.message : "request_failed";
+  if (/not in org|not_in_org|not_found/.test(message)) return { status: 404, body: { error: "not_found" } };
+  if (/conflict|immutable|consent_required|already_claimed|send_in_flight/.test(message)) return { status: 409, body: { error: message } };
+  const statusCode = (error as {statusCode?:number}).statusCode;
+  const status = typeof statusCode === "number" ? statusCode : 500;
+  return { status, body: { error: status === 500 ? "request_failed" : message } };
+}
 
 /**
  * apps/api — REST API, webhook receivers, and THE SEND GATE (M1).
@@ -48,6 +71,11 @@ export function buildServer() {
       redact: { paths: ["req.body", "req.headers.authorization"], remove: true },
       // No query strings, and never a booking or payment tool's secret address token (log-path.ts).
       serializers: { req: (request: {method:string;url:string}) => ({method:request.method,url:loggedPath(request.url)}) },
+      // Every log line names its trace, so Railway logs and Sentry traces find each other.
+      mixin: () => {
+        const span = Sentry.getActiveSpan();
+        return span ? { trace_id: span.spanContext().traceId } : {};
+      },
     },
     bodyLimit: 512 * 1024, // webhooks and drafts are small; refuse anything bigger
     trustProxy: (_address, hop) => hop === 0, // trust one PaaS ingress hop only
@@ -86,20 +114,15 @@ export function buildServer() {
     }
   });
 
-  app.setErrorHandler((error, _req, reply) => {
-    // Repository errors carry their own status and code. A 404 never says
-    // what was missing, and a server fault never shows its code.
-    if (isDomainError(error)) {
-      const code = error.status === 404 ? "not_found" : error.status >= 500 ? "request_failed" : error.code;
-      return reply.code(error.status).send({ error: code });
+  app.setErrorHandler((error, req, reply) => {
+    const { status, body } = errorResponse(error);
+    // Fastify stops logging errors once a handler is set, so server faults are logged and reported here.
+    if (status >= 500) {
+      req.log.error({ fault: faultFields(error) }, "request failed");
+      const auth = req.auth;
+      Sentry.captureException(error, auth ? { user: { id: auth.clerkUserId }, tags: { org: auth.orgId, role: auth.role } } : undefined);
     }
-    // Legacy errors without a DomainError are still mapped by their message.
-    const message = error instanceof Error ? error.message : "request_failed";
-    if (/not in org|not_in_org|not_found/.test(message)) return reply.code(404).send({ error: "not_found" });
-    if (/conflict|immutable|consent_required|already_claimed|send_in_flight/.test(message)) return reply.code(409).send({ error: message });
-    const statusCode = (error as {statusCode?:number}).statusCode;
-    const status = typeof statusCode === "number" ? statusCode : 500;
-    return reply.code(status).send({ error: status === 500 ? "request_failed" : message });
+    return reply.code(status).send(body);
   });
 
   app.register(webhookRoutes);

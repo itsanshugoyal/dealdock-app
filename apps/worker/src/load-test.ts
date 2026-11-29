@@ -1,7 +1,7 @@
 import { Queue } from "bullmq";
 import { QUEUES, type IngestionJob } from "@dealdock/core";
 import { asOrgId, countClassifications, findDemoBootstrap, getIngestionLagsMs } from "@dealdock/db";
-import { redisConnection } from "./connection";
+import { bullmqOptions } from "./connection";
 
 /**
  * M5 load harness (PLAN.md): synthetic DM storm → measure the PRD §7.3 budget
@@ -41,7 +41,7 @@ async function main() {
   const orgId = asOrgId(org.id);
   const runId = Date.now().toString(36);
 
-  const queue = new Queue(QUEUES.ingestion, { connection: redisConnection() });
+  const queue = new Queue(QUEUES.ingestion, { ...bullmqOptions() });
   const baseline = await countClassifications(orgId);
 
   console.log(`load: enqueueing ${LOAD_N} synthetic DMs (run ${runId})…`);

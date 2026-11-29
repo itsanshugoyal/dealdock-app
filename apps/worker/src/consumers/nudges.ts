@@ -1,7 +1,8 @@
 import { Queue, Worker, type Job } from "bullmq";
+import * as Sentry from "@sentry/node";
 import { QUEUES } from "@dealdock/core";
 import { asOrgId, listNudgeCandidates, recordNudgeFired } from "@dealdock/db";
-import { redisConnection } from "../connection";
+import { bullmqOptions } from "../connection";
 
 /**
  * Nudge scheduler (PRD §6.5): a repeatable job scans for waiting threads that
@@ -9,9 +10,9 @@ import { redisConnection } from "../connection";
  * kind=nudge. Drafts only — nudges obey the send gate like everything else.
  */
 export function startNudgeScheduler() {
-  const nudgeQueue = new Queue(QUEUES.nudges, { connection: redisConnection() });
-  const draftingQueue = new Queue(QUEUES.drafting, { connection: redisConnection() });
-  const notificationsQueue = new Queue(QUEUES.notifications, { connection: redisConnection() });
+  const nudgeQueue = new Queue(QUEUES.nudges, { ...bullmqOptions() });
+  const draftingQueue = new Queue(QUEUES.drafting, { ...bullmqOptions() });
+  const notificationsQueue = new Queue(QUEUES.notifications, { ...bullmqOptions() });
 
   // Repeatable tick every 30 minutes. Each follow-up cycle fires once: the
   // candidates query skips cycles already recorded by recordNudgeFired.
@@ -19,7 +20,8 @@ export function startNudgeScheduler() {
 
   const worker = new Worker(
     QUEUES.nudges,
-    async (_job: Job) => {
+    // A cron monitor: Sentry alerts when the tick fails or stops arriving, i.e. the worker is down.
+    async (_job: Job) => Sentry.withMonitor("nudge-tick", async () => {
       const candidates = await listNudgeCandidates();
       for (const c of candidates) {
         // Deterministic ids: a tick retried after a partial run cannot queue the
@@ -51,8 +53,8 @@ export function startNudgeScheduler() {
         await recordNudgeFired(asOrgId(c.orgId), c.threadId, c.dueAt);
       }
       return { enqueued: candidates.length };
-    },
-    { connection: redisConnection(), concurrency: 1 }
+    }, { schedule: { type: "interval", value: 30, unit: "minute" }, checkinMargin: 10, maxRuntime: 20 }),
+    { ...bullmqOptions(), concurrency: 1 }
   );
 
   worker.on("failed", (job, err) => {

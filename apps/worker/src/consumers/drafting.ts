@@ -10,7 +10,7 @@ import {
   getDraftVoiceContext,
   isIgnoredHandle,
 } from "@dealdock/db";
-import { redisConnection } from "../connection";
+import { bullmqOptions } from "../connection";
 
 export const DraftingJob = z.object({
   orgId: z.string(),
@@ -98,7 +98,7 @@ export function startDraftingWorker() {
 
       return { draftId: draft.id, version: draft.version };
     },
-    { connection: redisConnection(), concurrency: 3 }
+    { ...bullmqOptions(), concurrency: 3 }
   );
 
   worker.on("failed", (job, err) => {

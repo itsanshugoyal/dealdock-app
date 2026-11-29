@@ -1,5 +1,18 @@
-import { Queue, type ConnectionOptions, type DefaultJobOptions } from "bullmq";
+import { Queue, type ConnectionOptions, type DefaultJobOptions, type Telemetry } from "bullmq";
+import * as Sentry from "@sentry/node";
 import { parseRedisConnection } from "@dealdock/core";
+
+let telemetry: Sentry.BullMQTelemetry | undefined;
+
+/**
+ * Connection plus Sentry's BullMQ telemetry for every Queue and Worker: a
+ * job continues the trace that queued it, and failed jobs are reported.
+ */
+export function bullmqOptions() {
+  if (Sentry.isInitialized()) telemetry ??= new Sentry.BullMQTelemetry();
+  // BullMQ 5.81 widened its attribute type (arrays may hold null); Sentry drops values it cannot store.
+  return { connection: redisConnection(), telemetry: telemetry as Telemetry | undefined };
+}
 
 export function redisConnection(): ConnectionOptions {
   const value = process.env.REDIS_URL;
@@ -25,7 +38,7 @@ export const PIPELINE_JOB_OPTIONS: DefaultJobOptions = {
 /** Queue factory with the shared retry/backoff defaults applied. */
 export function pipelineQueue(name: string): Queue {
   return new Queue(name, {
-    connection: redisConnection(),
+    ...bullmqOptions(),
     defaultJobOptions: PIPELINE_JOB_OPTIONS,
   });
 }

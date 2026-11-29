@@ -2,6 +2,25 @@
 
 Recorded 1 November 2026 from the [product audit](docs/ux-and-product-audit-2026-11-01.md). Local tests and demo walkthroughs do not establish live-provider readiness. The remaining work below is not implemented by the audit-hardening PR.
 
+## Order of work (30 November)
+
+Details are in the items named here.
+
+1. **Blocking: deploy.** Merge the monitoring + onboarding-fix PR (E0, E2). Until it ships, no new workspace can be created.
+2. **Right after the deploy:** finish onboarding on `app.dealdock.io`; the Sentry alerts in E5b; the launch checks for Sentry, a single DM trace and an UptimeRobot alert (section 5); the Razorpay dashboard checks and the real ₹4,000 charge and refund (A8).
+3. **Accounts and approvals (owner):**
+   - **Meta:** business verification, app review, testers (A7), the two callback URLs (A7b).
+   - **Clerk:** Google sign-in client (A6).
+   - **Paddle:** domain approval, then the live payment link (A8b).
+   - **Policy pages:** A1, A1b; the privacy policy names Sentry and PostHog.
+   - **Accounts:** two-factor login and domain auto-renew (A9); disconnect the old Vercel project.
+   - **Reviews:** CA and legal.
+   - **Gmail:** OAuth app and CASA.
+4. **Before or around launch:** the section 5 checks (Clerk flows, one real DM end to end, push on real phones, backup-restore, export and deletion drills) and the blind 50-draft review.
+5. **Engineering backlog:** E6 off-host dump; the stale first-invoice claim sweep (check by hand on every `BillingNeedsManualCheck` alert until then); consent ownership, speaking-voice deletion and audio approval.
+
+Verified 29–30 Nov from the live services: DNS (A2), Clerk production instance, Doppler → Railway sync, migrations applied, Razorpay live keys and webhook signature check, Paddle `live`, invoices off, UptimeRobot set up.
+
 ## Engineering — before enabling the affected feature
 
 - [x] **Creator-specific business facts:** store and retrieve business summaries and price context per Instagram account. Test two creators with different offers so agency prompts cannot mix their facts. Built 5 November ("What you sell" per creator).
@@ -50,12 +69,15 @@ Order, DNS values and vendor details are in [the go-live guide](docs/go-live-202
 
 ### 2. Engineering
 
+- [ ] **E0 (blocks every new workspace)** Onboarding "Where do you get paid?" answered 500 for everyone: `provisionOrganization` took its advisory lock with `$queryRaw`, and Prisma can't read the lock's `void` result (P2010), so the transaction always failed. Fixed 29 Nov with `$executeRaw` (`packages/db/src/repos/orgs.ts`), with a new integration test that reproduces the production error on the old line and passes on the fix. **Commit and deploy, then finish onboarding on `app.dealdock.io`.**
 - [x] **E1** Feature build committed (`73cbceb`, 21 Nov) and pushed.
-- [ ] **E2** CI green on the branch: commit today's changes and push. Locally (22 Nov): typecheck, lint, safety, 965 unit tests, `npm audit` (0), migrations + drift check and all 106 DB integration tests pass. The Redis-backed integration gate and the browser tests run only in CI.
+- [ ] **E2** CI green on the branch: commit today's changes and push (29 Nov adds: monitoring, the E0 fix, `.mcp.json`, `docs/tooling.md`). Production deploys from this branch. Locally (22 Nov): typecheck, lint, safety, 965 unit tests, `npm audit` (0), migrations + drift check and all 106 DB integration tests pass. The Redis-backed integration gate and the browser tests run only in CI.
 - [x] **E3** Billing scheduler: skips unconfigured rails, releases the claim only on a definite rail refusal (ambiguous failures log `NEEDS MANUAL CHECK`), one org's failure no longer stops the tick, unpaid Paddle checkouts cancel via their transaction.
 - [x] **E4** Feature-flag registry (`packages/core/src/feature-flags.ts`, see AGENTS.md) with `invoices` behind it.
 - [x] Paddle checkout: `/pay` page and `scripts/paddle-setup.mjs`.
-- [ ] **E5** Sentry SDK in web, API and worker (should alert on `NEEDS MANUAL CHECK`). *Deferred.*
+- [x] **E5** Sentry SDK in web, API and worker, with traces carried through the outbox and BullMQ, DM-safe scrubbing, and `BillingNeedsManualCheck` reported at fatal level (29 Nov). PostHog analytics in the web. See [docs/tooling.md](docs/tooling.md). Done 29 Nov: a local test error reached Sentry with its DM text stripped; the `BillingNeedsManualCheck` alert (emails team `delta`, at most every 5 min) is active; `SENTRY_AUTH_TOKEN` is in `prd_web` for Vercel source maps. Needs the deploy (E2) to send anything from production.
+- [ ] **E5b** After the first production deploy with E5: add `environment = production` to the `BillingNeedsManualCheck` alert (Sentry rejects an environment it hasn't seen yet); add missed-check-in alerts to the `graph-backfill` and `nudge-tick` cron monitors (they appear after their first check-in); add a "new or regressed issue" email alert to `dealdock-api`, `dealdock-worker` and `dealdock-web` (none exists, so other errors notify no one).
+- [x] **E5c** PostHog project key (`phc_…`, project 776580, US) and `NEXT_PUBLIC_POSTHOG_HOST` in Doppler `prd_web` and `dev_web` (29 Nov). Both are inlined at build time, so analytics starts with the next web build. Keep the personal key (`phx_…`) out of any `NEXT_PUBLIC_` variable.
 - [ ] **E6** Nightly database dump stored off the host. *Deferred.*
 - [ ] Billing manual check until a stale-claim sweep exists: on `NEEDS MANUAL CHECK`, look the org up in the rail dashboard, then save the subscription or clear `firstInvoiceRequestedAt`. Confirm Paddle honours `Idempotency-Key`.
 - [ ] Hosting files for the chosen host (only if a VPS: Dockerfiles, compose, Caddy, backup cron).
@@ -69,32 +91,32 @@ Order, DNS values and vendor details are in [the go-live guide](docs/go-live-202
 - [ ] **Instagram open access (`META_ADVANCED_ACCESS_ENABLED`, built 22 Nov):** while Meta Advanced Access is pending, onboarding asks each creator to message their username to hello@dealdock.io; add them as an Instagram Tester in the Meta app within a day. Once Meta approves, set the flag to `"true"` in production, then remove it from the registry and the onboarding Connect step.
 - [x] **Meta deauthorize and data-deletion callbacks** (built 28 Nov; tested locally end to end, 4 DB + 8 API tests): enter `https://api.dealdock.io/meta/deauthorize` and `https://api.dealdock.io/meta/data-deletion` in the Meta app ([docs/meta-app-review.md](docs/meta-app-review.md) §2), deploy with the `202611280001_meta_data_deletion` migration, then remove DealDock from a tester's Instagram once to confirm which id `signed_request` carries (Instagram Login and Unified Login).
 - [ ] Disconnect or delete the old Vercel project (`dealdock-app-web` in `infinitys-projects`); it posts a failing check on every PR.
-- [ ] **A2** DNS: `app` and `api` to the chosen host (Railway also needs its TXT record), Clerk's `clerk`, `accounts`, `clkmail` and DKIM records ("DNS only" on Cloudflare), Search Console TXT, `_dmarc`. Keep Zoho's records and exactly one SPF record.
+- [x] **A2** DNS (checked 30 Nov): `app` and `api` resolve; Clerk's `clerk`, `accounts`, `clkmail` and both DKIM CNAMEs point at Clerk; Search Console TXT present; `_dmarc` present (`p=none`); exactly one SPF record (Zoho).
 - [x] **A3/A4** Hosting up: web at `app.dealdock.io`, API at `api.dealdock.io`, worker, Postgres (point-in-time restore or the E6 dump) and Redis (AOF on), all in Singapore or India. *(28 Nov: `api.dealdock.io/ready` 200, web up at `app.dealdock.io`.)*
 - [x] **A5** Doppler syncing `prd_web`, `prd_api` and `prd_worker` with every value in section 4. *(28 Nov: synced to Railway and Vercel; every value below present.)*
-- [ ] **A6** Clerk production: domain `dealdock.io`, allowed subdomain `app.dealdock.io`, Google sign-in with its own OAuth client.
+- [ ] **A6** Clerk production: ~~domain `dealdock.io`, allowed subdomain `app.dealdock.io`~~ (30 Nov: `pk_live_` key in `prd_web`; a signed-out visit to `app.dealdock.io` redirects to `accounts.dealdock.io/sign-in`). Left: Google sign-in with its own OAuth client (not checked from here).
 - [ ] **A7** Meta app: callback `https://api.dealdock.io/ig/callback`, webhook URL and verify token, each pilot creator added as an Instagram tester.
-- [ ] **A7b** Meta app callbacks (after the deploy that carries migration `202611280001_meta_data_deletion`): **Deauthorize callback URL** `https://api.dealdock.io/meta/deauthorize` and **Data deletion request URL** `https://api.dealdock.io/meta/data-deletion`. Instagram Login: Instagram → API setup with Instagram login → Business login settings. Unified Login: Facebook Login for Business settings and Settings → Basic. Then remove DealDock from a tester's Instagram once and check the account shows as disconnected and the status page reads "deleted".
-- [ ] **A8** Razorpay (28 Nov: KYC approved; test mode set up by `scripts/razorpay-setup.mjs`, plan ids and webhook secret in `.env`): put the test values on the production API and worker, then subscribe → renew → fail → cancel. Live set up the same way the same day (keys, plan ids and webhook secret in `.env.live.local`) and put in Doppler `prd_api`/`prd_worker`, along with the Paddle live server values. Production is live-only; sandbox testing happens locally ([docs/local-sandbox.md](docs/local-sandbox.md)): the Razorpay test and Paddle sandbox webhooks point at `api-dev.dealdock.io` (Cloudflare tunnel to the laptop, webhook paths only), checked 28 Nov with a signed Razorpay event and a Paddle simulation. Make one real ₹4,000 charge and refund. Check Subscriptions, UPI Autopay and card e-mandates are enabled on the live account and international cards are off.
+- [ ] **A7b** Meta app callbacks (the migration `202611280001_meta_data_deletion` is live: Railway's 29 Nov deploy log shows 11 migrations, none pending): **Deauthorize callback URL** `https://api.dealdock.io/meta/deauthorize` and **Data deletion request URL** `https://api.dealdock.io/meta/data-deletion`. Instagram Login: Instagram → API setup with Instagram login → Business login settings. Unified Login: Facebook Login for Business settings and Settings → Basic. Then remove DealDock from a tester's Instagram once and check the account shows as disconnected and the status page reads "deleted".
+- [ ] **A8** Razorpay live (checked 30 Nov): `rzp_live_` keys, the three plan ids and the webhook secret are in Doppler `prd_api` (the worker has all but the webhook secret, which it doesn't use) and synced to Railway; `https://api.dealdock.io/webhooks/razorpay` answers and rejects unsigned calls (401). Sandbox testing stays local ([docs/local-sandbox.md](docs/local-sandbox.md)). Left, in the Razorpay live dashboard: the webhook points at `https://api.dealdock.io/webhooks/razorpay` with the subscription and payment events; Subscriptions, UPI Autopay and card e-mandates are enabled; international cards are off. Then one real ₹4,000 charge and refund. Needs E0/E2 deployed first, since no workspace can be created until then.
 - [ ] **A8b** Paddle (22 Nov: sandbox fully set up, values in `.env`; live set up except the payment link, values in `.env.live.local`, waiting on `app.dealdock.io` domain approval, then re-run `--env live`): sandbox account → API key → `node --env-file=.env scripts/paddle-setup.mjs --env sandbox` → values into Doppler dev/stg. Live account → verification and domain approval → the same with `--env live` → values into prd; re-run after `app.dealdock.io` is approved so the payment link is set.
-- [ ] **A9** Monitoring: Sentry projects (with E5), UptimeRobot on `app.dealdock.io` and `api.dealdock.io/ready`, two-factor login on every vendor and the registrar, domain auto-renew.
+- [ ] **A9** Monitoring: ~~Sentry projects~~ (29 Nov: `dealdock-web`, `dealdock-api`, `dealdock-worker` in org `delta-3o`, DSNs in Doppler and synced to Railway), ~~UptimeRobot on `app.dealdock.io` and `api.dealdock.io/ready`~~ (set up 29 Nov), two-factor login on every vendor and the registrar, domain auto-renew.
 - [x] **A10** VAPID keys, generated once (`npx web-push generate-vapid-keys`). *(in `prd_worker` and `prd_web`.)*
 
 ### 4. Production settings, per service
 
 - [x] **Web (`prd_web`):** `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_API_URL=https://api.dealdock.io`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `NEXT_PUBLIC_DEALDOCK_DEMO_MODE=false`, `NEXT_PUBLIC_PADDLE_ENV`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` (both inlined at build time: rebuild after changing).
-- [x] **API (`prd_api`):** `DATABASE_URL`, `REDIS_URL`, `CLERK_SECRET_KEY`, `WEB_APP_URL=https://app.dealdock.io`, `PUBLIC_API_URL=https://api.dealdock.io`, `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `IG_OAUTH_REDIRECT_URI=https://api.dealdock.io/ig/callback`, `TOKEN_ENCRYPTION_KEY` and `MEDIA_SIGNING_KEY` (API only; never rotate the encryption key casually), `AI_PROVIDER=openai`, `AI_FALLBACK_PROVIDER=groq`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `OPENAI_REASONING_EFFORT=high`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_SOLO/STUDIO/ROSTER`, `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_SOLO/STUDIO/ROSTER`, `FEATURE_INVOICES_ENABLED=false`. Later: `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI`, `GMAIL_PUBSUB_*`, Sentry DSN. *(all but the "Later" ones.)*
+- [x] **API (`prd_api`):** `DATABASE_URL`, `REDIS_URL`, `CLERK_SECRET_KEY`, `WEB_APP_URL=https://app.dealdock.io`, `PUBLIC_API_URL=https://api.dealdock.io`, `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `IG_OAUTH_REDIRECT_URI=https://api.dealdock.io/ig/callback`, `TOKEN_ENCRYPTION_KEY` and `MEDIA_SIGNING_KEY` (API only; never rotate the encryption key casually), `AI_PROVIDER=openai`, `AI_FALLBACK_PROVIDER=groq`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `OPENAI_REASONING_EFFORT=high`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_SOLO/STUDIO/ROSTER`, `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_SOLO/STUDIO/ROSTER`, `FEATURE_INVOICES_ENABLED=false`. Later: `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI`, `GMAIL_PUBSUB_*`. Sentry DSNs set 29 Nov. *(all but the "Later" ones.)*
 - [x] **Worker (`prd_worker`):** `DATABASE_URL`, `REDIS_URL`, the API's AI settings, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, the Razorpay keys and plan ids, `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_PRICE_*` (the billing scheduler runs here). **Never** Meta, Google or encryption keys: the worker refuses to start with them.
 - [x] **Off or unset in production:** `META_COMMENTS_ENABLED`, `META_INSIGHTS_ENABLED`, `META_HUMAN_AGENT_ENABLED` (until Meta approves), `SPEECH_PROVIDER` (voice off). **Never set** `DEALDOCK_DISABLE_AUTH`, `DEALDOCK_DEV_ORG_ID`, `MOCK_WEBHOOK_SECRET`, `DEALDOCK_AI_MODE`, `DEALDOCK_API_URL`. *(checked 28 Nov.)*
 
 ### 5. Launch-day checks
 
-- [x] `https://api.dealdock.io/ready` answers, the worker runs, migrations applied (`npm run db:migrate -w @dealdock/db`, never `db push` or the demo seed). *(ready answers; worker and migrations not checked from here.)*
+- [x] `https://api.dealdock.io/ready` answers, the worker runs, migrations applied (`npm run db:migrate -w @dealdock/db`, never `db push` or the demo seed). *(29 Nov, from Railway: api and worker online, Postgres and Redis online, "No pending migrations to apply".)*
 - [ ] Clerk sign-in, invite and sign-out on `app.dealdock.io`.
 - [ ] One real Instagram account: DM in → sorted → draft → approved → delivered; disconnect and reconnect.
 - [ ] Push notification on a real iPhone and a real Android phone.
 - [ ] Backup-restore drill; data export and deletion drill.
-- [ ] A test error reaches Sentry (after E5); an uptime alert fires.
+- [ ] A production test error reaches Sentry (a local one did, 29 Nov); one DM shows as a single trace from web to worker; an UptimeRobot alert fires.
 - [ ] Paddle sandbox: open a `/pay?_ptxn=…` checkout and pay with a test card; the webhook marks the subscription active.
 - [ ] Strongly recommended: both founders blind-score 50 real drafts (≥70% A/B).
 
@@ -104,7 +126,7 @@ Order, DNS values and vendor details are in [the go-live guide](docs/go-live-202
 - [ ] Paddle live approval → live keys, non-INR billing open.
 - [ ] CA sign-off → `FEATURE_INVOICES_ENABLED=true`, one live invoice PDF on Instagram, then remove the flag.
 - [ ] Gmail: `GOOGLE_*` keys and one real-inbox test; CASA when nearing 100 users; Pub/Sub for instant mail.
-- [ ] Reviewed privacy policy; Sentry (E5) and off-host dump (E6) if not done before launch.
+- [ ] Reviewed privacy policy, naming Sentry (US) and PostHog (US) as subprocessors; off-host dump (E6) if not done before launch.
 - [ ] Web shows invoice buttons briefly before `/dashboard` answers when the flag is off: hide flagged UI until flags load.
 - [ ] Stale first-invoice claim sweep that reconciles by `requestKey`.
 - [ ] Later channels: WhatsApp (about 3–5 weeks plus Meta approvals) and TikTok for creators outside India (about 3–4 weeks plus TikTok's reviews). Details in [the go-live guide](docs/go-live-2026-11-07.md#whatsapp-scopes-steps-effort-and-blockers).

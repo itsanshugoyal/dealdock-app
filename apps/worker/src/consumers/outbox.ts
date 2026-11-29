@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
+import * as Sentry from "@sentry/node";
 import { createHash } from "node:crypto";
-import { QUEUES } from "@dealdock/core";
+import { QUEUES, type TraceHeaders } from "@dealdock/core";
 import {
   claimOutboxEvent,
   COMMENT_LEAD_OUTBOX_KIND,
@@ -11,7 +12,7 @@ import {
   VOICE_LEARN_OUTBOX_KIND,
   VOICE_REFRESH_OUTBOX_KIND,
 } from "@dealdock/db";
-import { PIPELINE_JOB_OPTIONS, redisConnection } from "../connection";
+import { PIPELINE_JOB_OPTIONS, bullmqOptions } from "../connection";
 
 const OUTBOX_KINDS = ["ingestion", "classification", VOICE_LEARN_OUTBOX_KIND, VOICE_REFRESH_OUTBOX_KIND, COMMENT_LEAD_OUTBOX_KIND] as const;
 
@@ -35,10 +36,10 @@ const PURGE_EVERY_MS = 60 * 60_000;
  * recovered by the next scan without needing Graph credentials.
  */
 export function startOutboxDispatcher() {
-  const ingestion = new Queue(QUEUES.ingestion, { connection: redisConnection() });
-  const classification = new Queue(QUEUES.classification, { connection: redisConnection() });
-  const voiceLearning = new Queue(QUEUES.voiceLearning, { connection: redisConnection() });
-  const commentLeads = new Queue(QUEUES.commentLeads, { connection: redisConnection() });
+  const ingestion = new Queue(QUEUES.ingestion, { ...bullmqOptions() });
+  const classification = new Queue(QUEUES.classification, { ...bullmqOptions() });
+  const voiceLearning = new Queue(QUEUES.voiceLearning, { ...bullmqOptions() });
+  const commentLeads = new Queue(QUEUES.commentLeads, { ...bullmqOptions() });
   let closing = false;
   let pass: Promise<void> | undefined;
   let purging: Promise<void> | undefined;
@@ -54,16 +55,18 @@ export function startOutboxDispatcher() {
       // The row's tenant is authoritative. BullMQ forbids ':' in custom
       // ids, so hash the durable key rather than dropping deduplication.
       // A DM or a comment travels as a reference: its words stay in the tenant's row.
+      const { trace, ...stored } = leased.payload as { trace?: TraceHeaders };
       const payload = leased.kind === "ingestion" || leased.kind === COMMENT_LEAD_OUTBOX_KIND
         ? {orgId:leased.orgId,ingressEventId:leased.id}
-        : {...(leased.payload as object),orgId:leased.orgId};
-      await queue.add(leased.kind, payload, {
+        : {...stored,orgId:leased.orgId};
+      // Resume the writer's trace so the job joins it (BullMQ telemetry carries it from here).
+      await Sentry.continueTrace({ sentryTrace: trace?.["sentry-trace"], baggage: trace?.baggage }, () => queue.add(leased.kind, payload, {
         jobId: createHash("sha256").update(leased.dedupeKey).digest("hex"),
         removeOnComplete: true,
         removeOnFail: { age: 3600 },
         // Learning is a side effect of a send that already happened, and a comment lead's job is idempotent: retry transient failures.
         ...(queue === voiceLearning || queue === commentLeads ? { attempts: PIPELINE_JOB_OPTIONS.attempts, backoff: PIPELINE_JOB_OPTIONS.backoff } : {}),
-      });
+      }));
       await completeOutboxEvent(leased.id);
       return true;
     } catch (error) {

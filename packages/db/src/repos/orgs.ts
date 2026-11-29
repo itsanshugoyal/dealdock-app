@@ -89,7 +89,8 @@ export async function provisionOrganization(orgId: OrgId, input: {
   if (!["INR","USD","GBP","EUR","AED"].includes(input.currencyCode)) throw new DomainError("unsupported_currency_code", 400);
   new Intl.DateTimeFormat("en", {timeZone:input.timezone}).format();
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId}))`;
+    // $executeRaw: the lock returns void, which $queryRaw cannot deserialize (P2010).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId}))`;
     const existing = await tx.organization.findUnique({where:{id:orgId}});
     if (existing) return {id:existing.id, created:false};
     const org = await tx.organization.create({data:{id:orgId,name:input.name,currencyCode:input.currencyCode,locale:input.locale,timezone:input.timezone}});

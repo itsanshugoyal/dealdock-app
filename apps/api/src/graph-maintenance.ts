@@ -1,11 +1,12 @@
 import { Queue, Worker } from "bullmq";
+import * as Sentry from "@sentry/node";
 import { createHash } from "node:crypto";
 import { QUEUES, type IngestionJob } from "@dealdock/core";
 import { adoptParticipantHandles, asOrgId, getConnectedAccount, listActiveGraphAccounts, markLeakScanCompleted, markTokenExpired, updateBackfillCheckpoint, enqueueIngestionOutbox, saveRefreshedGraphToken } from "@dealdock/db";
 import { MockInstagramAdapter, TokenExpiredError, ingestionContent, ingestionDedupeKey, refreshLongLivedToken, type RemoteMessage, type RemoteThread } from "@dealdock/messaging";
 import { getGraphAdapter } from "./graph";
 import { isUnifiedLoginEnabled } from "./feature-flags";
-import { redisConnection } from "./queues";
+import { bullmqOptions } from "./queues";
 import { scheduleVoiceRefreshAfterScan } from "./routes/voice";
 
 /** A Leak Scan reads the last 30 days of history (PRD §5.1.6). */
@@ -15,7 +16,7 @@ const BACKFILL_OVERLAP_MS = 5 * 60_000;
 
 let graphQueue: Queue | undefined;
 export async function scheduleLeakScan(orgId: string, igAccountId: string) {
-  graphQueue ??= new Queue(QUEUES.backfill, { connection: redisConnection() });
+  graphQueue ??= new Queue(QUEUES.backfill, { ...bullmqOptions() });
   const jobId = createHash("sha256").update(`leak-scan:${orgId}:${igAccountId}`).digest("hex");
   // A failed scan keeps its id for an hour, and adding that id again would be
   // ignored: remove it so this request really runs a new scan.
@@ -74,7 +75,7 @@ export async function scanAccountHistory(orgIdValue: string, accountId: string, 
 }
 
 export function startGraphMaintenance() {
-  const queue = new Queue(QUEUES.backfill, { connection: redisConnection() });
+  const queue = new Queue(QUEUES.backfill, { ...bullmqOptions() });
   void queue.upsertJobScheduler("graph-backfill", { every: 15 * 60_000 }).catch(error => console.error("Graph scheduler registration failed", error.message));
   const worker = new Worker(QUEUES.backfill, async job => {
     if (job.name === "leak-scan") {
@@ -90,17 +91,20 @@ export function startGraphMaintenance() {
       if (enqueued > 0) await scheduleVoiceRefreshAfterScan(orgId, job.data.igAccountId);
       return { enqueued };
     }
-    const accounts = await listActiveGraphAccounts();
-    for (const account of accounts) {
-      try {
-        await scanAccountHistory(account.orgId, account.igAccountId, new Date((account.lastBackfillAt?.getTime() ?? Date.now() - 864e5) - BACKFILL_OVERLAP_MS), "live");
-      } catch (error) {
-        if (error instanceof TokenExpiredError) await markTokenExpired(asOrgId(account.orgId), account.igAccountId);
-        else throw error;
+    // A cron monitor: Sentry alerts when the backfill safety net fails or stops running.
+    return Sentry.withMonitor("graph-backfill", async () => {
+      const accounts = await listActiveGraphAccounts();
+      for (const account of accounts) {
+        try {
+          await scanAccountHistory(account.orgId, account.igAccountId, new Date((account.lastBackfillAt?.getTime() ?? Date.now() - 864e5) - BACKFILL_OVERLAP_MS), "live");
+        } catch (error) {
+          if (error instanceof TokenExpiredError) await markTokenExpired(asOrgId(account.orgId), account.igAccountId);
+          else throw error;
+        }
       }
-    }
-    return { accounts: accounts.length };
-  }, { connection: redisConnection(), concurrency: 1 });
+      return { accounts: accounts.length };
+    }, { schedule: { type: "interval", value: 15, unit: "minute" }, checkinMargin: 10, maxRuntime: 30 });
+  }, { ...bullmqOptions(), concurrency: 1 });
   worker.on("failed", (job, error) => console.error(`Graph maintenance ${job?.id} failed: ${error.message}`));
   return { async close() { await worker.close(); await queue.close(); await graphQueue?.close(); graphQueue = undefined; } };
 }

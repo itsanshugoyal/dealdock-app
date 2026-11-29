@@ -1,3 +1,4 @@
+import { withOutboxTrace } from "../outbox-trace";
 import { prisma } from "../client";
 import { Prisma } from "@prisma/client";
 import { DomainError, type ClassificationLabel, type MessageOrigin, type SeatRole, type StyleCard, type VoiceMetrics } from "@dealdock/core";
@@ -349,7 +350,7 @@ export async function enqueueVoiceRefresh(orgId: OrgId, igAccountId: string, opt
       orgId,
       kind: VOICE_REFRESH_OUTBOX_KIND,
       dedupeKey: `${VOICE_REFRESH_OUTBOX_KIND}:${igAccountId}:${options.reason}:${now}:${Math.random().toString(36).slice(2, 10)}`,
-      payload: { orgId, igAccountId, reason: options.reason },
+      payload: withOutboxTrace({ orgId, igAccountId, reason: options.reason }),
       ...(options.delayMs ? { leaseExpiresAt: new Date(now + options.delayMs) } : {}),
     },
     select: { id: true },

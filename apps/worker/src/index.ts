@@ -1,6 +1,10 @@
 // Must stay the first import: refuses API-only secrets before any consumer loads.
 import "./refuse-api-secrets";
+// Second: monitoring instruments Prisma, BullMQ and the AI SDKs as they load.
+import "./instrument";
+import * as Sentry from "@sentry/node";
 import { QUEUES } from "@dealdock/core";
+import { setOutboxTraceSource } from "@dealdock/db";
 import { startIngestionWorker } from "./consumers/ingestion";
 import { startClassificationWorker } from "./consumers/classification";
 import { startDraftingWorker } from "./consumers/drafting";
@@ -28,6 +32,9 @@ async function main() {
     console.error("DATABASE_URL is required");
     process.exit(1);
   }
+
+  // Outbox rows the worker writes (voice refreshes) carry the job's trace on.
+  if (Sentry.isInitialized()) setOutboxTraceSource(() => Sentry.getTraceData());
 
   const workers = [
     startIngestionWorker(),

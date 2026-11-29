@@ -9,7 +9,7 @@ import {
   saveClassification,
   isIgnoredHandle,
 } from "@dealdock/db";
-import { pipelineQueue, redisConnection } from "../connection";
+import { pipelineQueue, bullmqOptions } from "../connection";
 import { replyDraftJobOptions } from "./drafting";
 import { routeClassification } from "./routing";
 
@@ -175,7 +175,7 @@ export function startClassificationWorker() {
 
       return { label: result.label, routedTo };
     },
-    { connection: redisConnection(), concurrency: 5 }
+    { ...bullmqOptions(), concurrency: 5 }
   );
 
   worker.on("failed", (job, err) => {
