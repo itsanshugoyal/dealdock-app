@@ -1,7 +1,7 @@
 import { Queue, Worker, type Job } from "bullmq";
 import { QUEUES } from "@dealdock/core";
 import { hardDeleteOrg, listOrgsDueHardDelete, processPendingMetaDeletions, purgeExpiredAudioAssets } from "@dealdock/db";
-import { redisConnection } from "../connection";
+import { bullmqOptions } from "../connection";
 
 /**
  * Retention consumer (PRD §6.11, §5.7): daily tick hard-deletes orgs past
@@ -11,7 +11,7 @@ import { redisConnection } from "../connection";
  * grace window IS the undo; a Meta request has none, as Meta requires.
  */
 export function startRetentionScheduler() {
-  const queue = new Queue(QUEUES.retention, { connection: redisConnection() });
+  const queue = new Queue(QUEUES.retention, { ...bullmqOptions() });
   void queue.upsertJobScheduler("retention-tick", { every: 24 * 60 * 60_000 });
 
   const worker = new Worker(
@@ -35,7 +35,7 @@ export function startRetentionScheduler() {
       if (meta.requests) console.log(`retention: completed ${meta.requests} Meta deletion requests, ${meta.accountsDeleted} Instagram accounts deleted`);
       return { deleted: results.length, purgedAudioAssets, metaDeletionRequests: meta.requests };
     },
-    { connection: redisConnection(), concurrency: 1 }
+    { ...bullmqOptions(), concurrency: 1 }
   );
 
   worker.on("failed", (job, err) => {

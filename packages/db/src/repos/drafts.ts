@@ -1,3 +1,4 @@
+import { withOutboxTrace } from "../outbox-trace";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
@@ -494,7 +495,7 @@ export async function persistSendIntent(
       const dedupeKey = `${VOICE_LEARN_OUTBOX_KIND}:${intent.draft.id}`;
       await tx.outboxEvent.upsert({
         where: { dedupeKey },
-        create: { orgId, kind: VOICE_LEARN_OUTBOX_KIND, dedupeKey, payload: { orgId, draftId: intent.draft.id } },
+        create: { orgId, kind: VOICE_LEARN_OUTBOX_KIND, dedupeKey, payload: withOutboxTrace({ orgId, draftId: intent.draft.id }) },
         update: {},
       });
     }

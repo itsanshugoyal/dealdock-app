@@ -4,7 +4,7 @@ import type { IngestionJob } from "@dealdock/core";
 import { asOrgId, enqueueIngestionOutbox, listActiveGraphAccounts, updateBackfillCheckpoint, type OrgId } from "@dealdock/db";
 import { ingestionDedupeKey, type RemoteMessage, type RemoteThread } from "@dealdock/messaging";
 import { getGmailProvider, gmailConfig, gmailPushConfig, withGmailAccount, type GmailAccount } from "./gmail";
-import { redisConnection } from "./queues";
+import { bullmqOptions } from "./queues";
 
 /**
  * Gmail sync, owned by the API like Graph maintenance: the worker may not
@@ -30,7 +30,7 @@ let syncQueue: Queue | undefined;
 
 /** Sync one inbox soon. `trigger` dedupes: a Pub/Sub redelivery of the same push queues nothing new. */
 export async function scheduleEmailSync(orgId: string, igAccountId: string, trigger: string) {
-  syncQueue ??= new Queue(EMAIL_SYNC_QUEUE, { connection: redisConnection() });
+  syncQueue ??= new Queue(EMAIL_SYNC_QUEUE, { ...bullmqOptions() });
   await syncQueue.add("account", { orgId, igAccountId }, {
     // BullMQ forbids ':' in custom ids.
     jobId: createHash("sha256").update(`${trigger}:${igAccountId}`).digest("hex"),
@@ -104,7 +104,7 @@ export function startEmailSync() {
   if (!push && process.env.GMAIL_PUBSUB_TOPIC) {
     console.warn("Gmail push is off: GMAIL_PUBSUB_VERIFICATION_TOKEN is missing or under 24 characters. Polling every 2 minutes.");
   }
-  const queue = new Queue(EMAIL_SYNC_QUEUE, { connection: redisConnection() });
+  const queue = new Queue(EMAIL_SYNC_QUEUE, { ...bullmqOptions() });
   void queue.upsertJobScheduler("email-poll", { every: push ? SAFETY_POLL_MS : POLL_MS })
     .catch((error) => console.error("Email poll scheduler registration failed", error.message));
   if (push) {
@@ -129,7 +129,7 @@ export function startEmailSync() {
       }
     }
     return { accounts: accounts.length };
-  }, { connection: redisConnection(), concurrency: 1 });
+  }, { ...bullmqOptions(), concurrency: 1 });
   worker.on("failed", (job, error) => console.error(`Email sync ${job?.id} failed: ${error.message}`));
   return {
     async close() {

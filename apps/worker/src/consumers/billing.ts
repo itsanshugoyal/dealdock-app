@@ -1,4 +1,5 @@
 import { Queue, Worker, type Job } from "bullmq";
+import * as Sentry from "@sentry/node";
 import { QUEUES } from "@dealdock/core";
 import { providerForCurrency, providerForRail } from "@dealdock/billing";
 import {
@@ -10,7 +11,7 @@ import {
   claimFirstInvoice,
   releaseFirstInvoiceClaim,
 } from "@dealdock/db";
-import { redisConnection } from "../connection";
+import { bullmqOptions } from "../connection";
 
 /** Hourly first-invoice pass. Exported for tests; returns how many orgs were due. */
 export async function requestFirstInvoices(notify: (data: { orgId: string; kind: "billing_checkout_ready"; checkoutUrl: string | null }) => Promise<unknown>) {
@@ -41,6 +42,8 @@ export async function requestFirstInvoices(notify: (data: { orgId: string; kind:
           // shortcut: a timeout/5xx may have created it remotely, so the claim stays and the org needs a manual check
           // in the rail dashboard; add a stale-claim sweep that reconciles by requestKey when volume makes this costly.
           console.error(`billing: NEEDS MANUAL CHECK, ${provider.rail} create was ambiguous for org ${d.orgId}: ${(err as Error).message}`);
+          // Pages someone: Sentry titles scrubbed events by error type, so the type is the alert.
+          Sentry.captureException(Object.assign(new Error("ambiguous subscription create"), { name: "BillingNeedsManualCheck" }), { level: "fatal", tags: { rail: provider.rail, org: d.orgId } });
         }
         continue;
       }
@@ -71,8 +74,8 @@ export async function requestFirstInvoices(notify: (data: { orgId: string; kind:
  *  - daily: reconciliation poller — webhooks get lost; remote status wins.
  */
 export function startBillingScheduler() {
-  const queue = new Queue(QUEUES.billing, { connection: redisConnection() });
-  const notifications = new Queue(QUEUES.notifications, { connection: redisConnection() });
+  const queue = new Queue(QUEUES.billing, { ...bullmqOptions() });
+  const notifications = new Queue(QUEUES.notifications, { ...bullmqOptions() });
 
   void queue.upsertJobScheduler("first-invoice-tick", { every: 60 * 60_000 });
   void queue.upsertJobScheduler("reconcile-tick", { every: 24 * 60 * 60_000 });
@@ -99,7 +102,7 @@ export function startBillingScheduler() {
 
       return { skipped: job.name };
     },
-    { connection: redisConnection(), concurrency: 1 }
+    { ...bullmqOptions(), concurrency: 1 }
   );
 
   worker.on("failed", (job, err) => {

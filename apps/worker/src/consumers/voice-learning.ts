@@ -29,7 +29,7 @@ import {
   refreshVoiceProfile,
   type OrgId,
 } from "@dealdock/db";
-import { PIPELINE_JOB_OPTIONS, redisConnection } from "../connection";
+import { PIPELINE_JOB_OPTIONS, bullmqOptions } from "../connection";
 
 export const VoiceLearnJob = z.object({ orgId: z.string(), draftId: z.string() });
 export const VoiceRefreshJob = z.object({ orgId: z.string(), igAccountId: z.string(), reason: z.string().optional() });
@@ -187,7 +187,7 @@ export async function refreshVoice(data: z.infer<typeof VoiceRefreshJob>, now = 
  * with enough samples. Pure learning — no send capability, no Graph access.
  */
 export function startVoiceLearningWorker() {
-  const queue = new Queue(QUEUES.voiceLearning, { connection: redisConnection(), defaultJobOptions: PIPELINE_JOB_OPTIONS });
+  const queue = new Queue(QUEUES.voiceLearning, { ...bullmqOptions(), defaultJobOptions: PIPELINE_JOB_OPTIONS });
   void queue
     .upsertJobScheduler("voice-refresh-tick", { every: WEEK_MS }, { name: "voice-refresh-tick" })
     .catch((error: Error) => console.error(`voice refresh scheduler registration failed: ${error.message}`));
@@ -216,7 +216,7 @@ export function startVoiceLearningWorker() {
           throw new Error(`unknown voice-learning job: ${job.name}`);
       }
     },
-    { connection: redisConnection(), concurrency: 2 }
+    { ...bullmqOptions(), concurrency: 2 }
   );
   worker.on("failed", (job, err) => {
     console.error(`voice-learning job ${job?.id} (${job?.name}) failed: ${err.message}`);

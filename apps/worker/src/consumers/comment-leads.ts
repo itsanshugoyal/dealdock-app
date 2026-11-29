@@ -3,7 +3,7 @@ import { z } from "zod";
 import { QUEUES } from "@dealdock/core";
 import { commentReplyInput, createPipeline, type AiPipeline } from "@dealdock/ai";
 import { asOrgId, createCommentLead, getCommentLeadOutboxPayload, getCreatorContext, saveCommentLeadDraft, type OrgId } from "@dealdock/db";
-import { redisConnection } from "../connection";
+import { bullmqOptions } from "../connection";
 
 /** The outbox payload the API's comments webhook wrote for one keyword comment. */
 export const CommentLeadPayload = z.object({
@@ -49,7 +49,7 @@ export function startCommentLeadWorker() {
       if (!payload) return { skipped: "ingress_deleted" };
       return handleCommentLead(orgId, payload, pipeline);
     },
-    { connection: redisConnection(), concurrency: 3 },
+    { ...bullmqOptions(), concurrency: 3 },
   );
   // Comment text never enters logs.
   worker.on("failed", (job, err) => console.error(`comment lead job ${job?.id} failed: ${err.message}`));

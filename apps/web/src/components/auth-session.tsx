@@ -3,6 +3,7 @@
 import { OrganizationList, useAuth, useClerk } from "@clerk/nextjs";
 import { createContext, useContext, useLayoutEffect, useMemo } from "react";
 import { apiStore } from "../lib/api-store";
+import { identifyViewer } from "../lib/monitoring";
 
 /** Account actions the shell can offer; absent outside Clerk (local integration, keyless CI). */
 export interface AuthActions { signOut?: () => void }
@@ -15,6 +16,7 @@ export function AuthSession({ children }: { children: React.ReactNode }) {
   const clerk = useClerk();
   useLayoutEffect(() => {
     apiStore.authenticate(isSignedIn && userId && orgId ? `${userId}:${orgId}` : null, isSignedIn ? () => getToken() : null);
+    if (isLoaded) identifyViewer(isSignedIn ? userId ?? null : null, isSignedIn ? orgId ?? null : null);
   }, [getToken, isLoaded, isSignedIn, orgId, userId]);
   const actions = useMemo<AuthActions>(() => ({ signOut: () => void clerk.signOut({ redirectUrl: "/sign-in" }) }), [clerk]);
   if (isLoaded && isSignedIn && !orgId) {

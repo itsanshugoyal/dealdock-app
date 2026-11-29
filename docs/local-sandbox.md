@@ -1,6 +1,6 @@
 # Local sandbox
 
-Run the API, worker and web on your machine against local Postgres and Redis, with Razorpay **test** mode and Paddle **sandbox**. Production runs live keys only; test and sandbox keys never go there.
+Run the API, worker and web on your machine against local Postgres and Redis, with Razorpay **test** mode and Paddle **sandbox**. Production runs live keys only; test and sandbox keys never go there. Every service, CLI and MCP server (and where its keys live) is listed in [tooling.md](tooling.md).
 
 ## One-time setup (Windows, no Docker, no admin)
 

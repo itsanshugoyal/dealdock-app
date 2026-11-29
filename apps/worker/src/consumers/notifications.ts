@@ -10,7 +10,7 @@ import {
   recordWeeklyDigestSent,
   removeDeadSubscription,
 } from "@dealdock/db";
-import { redisConnection } from "../connection";
+import { bullmqOptions } from "../connection";
 
 /** Hourly scan job on the notifications queue that produces Monday digests. */
 const WEEKLY_DIGEST_TICK = "weekly-digest-tick";
@@ -110,7 +110,7 @@ async function produceWeeklyDigests(queue: Queue) {
 
 /** Hourly digest tick: every timezone gets exactly one tick in its local Monday 09:00 hour. */
 export function startWeeklyDigestScheduler() {
-  const queue = new Queue(QUEUES.notifications, { connection: redisConnection() });
+  const queue = new Queue(QUEUES.notifications, { ...bullmqOptions() });
   void queue.upsertJobScheduler(WEEKLY_DIGEST_TICK, { every: 60 * 60_000 });
   return queue;
 }
@@ -127,7 +127,7 @@ export function startNotificationWorker() {
   if (configured) {
     webpush.setVapidDetails("mailto:hello@dealdock.io", publicKey!, privateKey!);
   }
-  const digestQueue = new Queue(QUEUES.notifications, { connection: redisConnection() });
+  const digestQueue = new Queue(QUEUES.notifications, { ...bullmqOptions() });
 
   const worker = new Worker(
     QUEUES.notifications,
@@ -156,7 +156,7 @@ export function startNotificationWorker() {
       }
       return { sent, targets: targets.length };
     },
-    { connection: redisConnection(), concurrency: 4 }
+    { ...bullmqOptions(), concurrency: 4 }
   );
 
   worker.on("failed", (job, err) => {
