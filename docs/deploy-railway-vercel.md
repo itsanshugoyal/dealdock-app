@@ -70,7 +70,8 @@ New Meta apps only offer **Instagram API with Unified login**, so production run
 - App settings → Basic: **App ID** → `META_APP_ID`, **App secret** → `META_APP_SECRET` (API only).
 - **3. Configure webhooks** (after the API is live): callback `https://api.dealdock.io/webhooks/instagram`, verify token = `META_WEBHOOK_VERIFY_TOKEN`, subscribe to `messages`. DealDock subscribes each connected account itself.
 - Creators must turn on **Allow access to messages** in Instagram (Settings → Messages and story replies → Message controls → Connected tools), or sends fail.
-- App roles → add each pilot creator as an **Instagram tester**; they accept in Instagram (Settings → Apps and websites → Tester invites).
+- App roles → Roles → **Instagram Testers**: add each pilot creator's Instagram username; they accept in Instagram (Settings → Apps and websites → Tester invites) and choose the Instagram option in the login window. The Unified Login configuration is "Instagram Login Compatible" and Meta's setup page asks for this role. A creator who logs in through Facebook instead needs that Facebook account added under **Testers** (it accepts at developers.facebook.com → Settings → Requests after registering as a developer).
+- Don't use **Create test users**: Meta has suspended simulated test users. Test with a real Creator/Business Instagram added as an Instagram Tester, and DM it from a second real Instagram account.
 
 ## 7. Payments
 
