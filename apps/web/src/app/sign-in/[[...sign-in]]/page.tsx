@@ -4,6 +4,14 @@ import { HeroCard, Logo } from "../../../components/kit";
 
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
+// Paddle's domain review needs pricing and policies reachable from this page (the root of app.dealdock.io lands here).
+const SITE_LINKS = [
+  { href: "https://dealdock.io/pricing", label: "Pricing" },
+  { href: "https://dealdock.io/terms", label: "Terms" },
+  { href: "https://dealdock.io/privacy", label: "Privacy" },
+  { href: "https://dealdock.io/refunds", label: "Refunds" },
+];
+
 const POINTS = [
   { icon: IndianRupee, text: "Finds the brand deals and paying leads buried in your DMs." },
   { icon: AudioLines, text: "With your permission, uses your writing style to draft replies you can review." },
@@ -58,6 +66,11 @@ export default function SignInPage() {
             </p>
           </div>
         )}
+        <nav aria-label="DealDock" className="mt-8 flex flex-wrap justify-center gap-x-5 gap-y-2 text-caption text-ink-2">
+          {SITE_LINKS.map(({ href, label }) => (
+            <a key={href} href={href} className="underline-offset-4 hover:text-ink hover:underline">{label}</a>
+          ))}
+        </nav>
       </div>
     </div>
   );

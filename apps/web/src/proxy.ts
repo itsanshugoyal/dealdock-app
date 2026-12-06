@@ -20,9 +20,11 @@ const AUTH_DISABLED = process.env.NODE_ENV !== "production" && process.env.DEALD
 export default AUTH_DISABLED
   ? () => NextResponse.next()
   : clerkMiddleware(async (auth, req) => {
-      if (!isPublicRoute(req)) {
-        await auth.protect();
-      }
+      if (isPublicRoute(req)) return;
+      // Signed out at the root: our own sign-in page (product, pricing, policies), for any client. Paddle's domain
+      // review scans this address; Clerk's default answers non-browser clients with a 404.
+      if (req.nextUrl.pathname === "/" && !(await auth()).userId) return NextResponse.redirect(new URL("/sign-in", req.url));
+      await auth.protect();
     });
 
 export const config = {
