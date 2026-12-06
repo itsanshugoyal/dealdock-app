@@ -35,6 +35,8 @@ export async function connectGraphAccount(
       select: { id: true, orgId: true },
     });
     if (existing && existing.orgId !== orgId) throw new DomainError("account_connected_to_other_org", 409);
+    // The free days (billing.ts FREE_DAYS) count from the first Instagram connect; a reconnect never restarts them.
+    await tx.subscription.updateMany({ where: { orgId, activeUseStartedAt: null }, data: { activeUseStartedAt: new Date() } });
     if (existing) {
       // Reconnect: refresh token, reactivate, ingestion resumes.
       return tx.igAccount.update({
