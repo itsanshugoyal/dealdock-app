@@ -1,5 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
+import { AUTH_PAGES } from "./lib/auth-pages";
 
 // A creator's rate-card link is opened by brands without an account: the token in the address is the access.
 // /pay is Paddle's payment link: Paddle emails it to payers (card updates) who may be signed out.
@@ -25,7 +26,7 @@ export default AUTH_DISABLED
       // review scans this address; Clerk's default answers non-browser clients with a 404.
       if (req.nextUrl.pathname === "/" && !(await auth()).userId) return NextResponse.redirect(new URL("/sign-in", req.url));
       await auth.protect();
-    });
+    }, AUTH_PAGES);
 
 export const config = {
   matcher: [

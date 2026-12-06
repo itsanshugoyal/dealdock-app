@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { ClerkProvider } from "@clerk/nextjs";
+import { AUTH_PAGES } from "../lib/auth-pages";
 import { Shell } from "../components/shell";
 import { ServiceWorkerRegistrar } from "../components/pwa";
 import { AuthSession } from "../components/auth-session";
@@ -74,7 +75,7 @@ export default function RootLayout({
         <Shell>{children}</Shell>
     </>
   );
-  const authenticated = LOCAL_INTEGRATION ? <LocalAuthSession>{content}</LocalAuthSession> : CLERK_KEY_PRESENT ? <ClerkProvider><AuthSession>{content}</AuthSession></ClerkProvider> : content;
+  const authenticated = LOCAL_INTEGRATION ? <LocalAuthSession>{content}</LocalAuthSession> : CLERK_KEY_PRESENT ? <ClerkProvider {...AUTH_PAGES} signInFallbackRedirectUrl="/" signUpFallbackRedirectUrl="/"><AuthSession>{content}</AuthSession></ClerkProvider> : content;
   const fonts = `${geistSans.variable} ${geistMono.variable} ${notoDevanagari.variable}`;
   // The boot script stamps data-theme before first paint, so the attribute differs from the server HTML.
   return (

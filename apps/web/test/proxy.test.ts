@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-// clerkMiddleware returns our handler as is, so the test drives it with a fake auth.
+// clerkMiddleware returns our handler (with the options it got), so the test drives it with a fake auth.
 vi.mock("@clerk/nextjs/server", () => ({
-  clerkMiddleware: (handler: unknown) => handler,
+  clerkMiddleware: (handler: object, options: unknown) => Object.assign(handler, { options }),
   createRouteMatcher: (patterns: string[]) => (req: NextRequest) => patterns.some((p) => new RegExp(`^${p}$`).test(req.nextUrl.pathname)),
 }));
 
@@ -12,6 +12,10 @@ const fakeAuth = (userId: string | null) => Object.assign(async () => ({ userId 
 const run = async (auth: ReturnType<typeof fakeAuth>, path: string) => ((await import("../src/proxy")).default as unknown as Handler)(auth, new NextRequest(`https://app.dealdock.io${path}`));
 
 describe("proxy (Paddle domain review)", () => {
+  it("sends Clerk's redirects to our own sign-in and sign-up pages, not accounts.dealdock.io", async () => {
+    expect(((await import("../src/proxy")).default as unknown as { options: unknown }).options).toEqual({ signInUrl: "/sign-in", signUpUrl: "/sign-up" });
+  });
+
   it("signed out at the root: a redirect to our own sign-in page, for any client", async () => {
     const res = await run(fakeAuth(null), "/");
     expect(res?.status).toBe(307);
