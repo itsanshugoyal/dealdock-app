@@ -34,6 +34,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres bi
 
   beforeAll(async () => {
     process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+    process.env.TOKEN_ENCRYPTION_KEY ||= "11".repeat(32);
     vi.resetModules();
     db = await import("../src/index");
     ({ prisma } = await import("../src/client"));
@@ -89,12 +90,34 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres bi
     expect(await prisma.billingEventReceipt.count({ where: { orgId: alpha.org.id, eventId: `forged-tag-${alpha.org.id}` } })).toBe(0);
   });
 
+  it("starts the 30 free days at the Instagram connect, never restarts them, and raises the first invoice only after them", async () => {
+    const created = await organization();
+    const orgId = db.asOrgId(created.org.id);
+    await db.ensureSubscription(orgId, "solo");
+    expect((await db.getSubscription(orgId))?.activeUseStartedAt).toBeNull();
+    const connect = () => db.connectGraphAccount(orgId, { igUserId: created.igAccount.igUserId, handle: created.igAccount.handle, accountType: "creator", accessToken: "t" });
+
+    await connect();
+    expect((await db.getSubscription(orgId))?.activeUseStartedAt).toBeInstanceOf(Date);
+
+    const day29 = new Date(Date.now() - 29 * 864e5);
+    await prisma.subscription.update({ where: { orgId }, data: { activeUseStartedAt: day29 } });
+    await connect();
+    expect((await db.getSubscription(orgId))?.activeUseStartedAt).toEqual(day29);
+    expect(await db.claimFirstInvoice(orgId)).toBeNull();
+    expect(await db.listSubscriptionsDueFirstInvoice()).not.toContainEqual(expect.objectContaining({ orgId }));
+
+    await prisma.subscription.update({ where: { orgId }, data: { activeUseStartedAt: new Date(Date.now() - 31 * 864e5) } });
+    expect(await db.listSubscriptionsDueFirstInvoice()).toContainEqual(expect.objectContaining({ orgId }));
+    expect(await db.claimFirstInvoice(orgId)).toMatchObject({ orgId });
+  });
+
   it("makes a pending cancellation unclaimable for first invoice and deletes billing receipts with the org", async () => {
     const created = await organization();
     const orgId = await subscription(created, `sub-delete-${created.org.id}`);
     await prisma.subscription.update({
       where: { orgId: created.org.id },
-      data: { externalId: null, activeUseStartedAt: new Date(Date.now() - 8 * 864e5), firstInvoiceRequestedAt: null },
+      data: { externalId: null, activeUseStartedAt: new Date(Date.now() - 31 * 864e5), firstInvoiceRequestedAt: null },
     });
     await db.requestCancellation(orgId, created.seat.id);
     expect(await db.claimFirstInvoice(orgId)).toBeNull();

@@ -6,7 +6,7 @@ import { requireSeatInOrg } from "../seat-scope";
 
 /**
  * Billing state machine (ARCHITECTURE.md §9, PRD §6.12):
- * pending_first_invoice → (active-use gate +7d → rail subscription created,
+ * pending_first_invoice → (FREE_DAYS after the first Instagram connect → rail subscription created,
  * creator authorizes mandate/checkout) → charged webhook → active.
  * payment_failed → past_due (7-day grace banner, no feature cut).
  * cancel → runs to currentPeriodEnd → read-only mode (ledger + export only).
@@ -27,24 +27,22 @@ export async function ensureSubscription(orgId: OrgId, tier: "solo" | "studio" |
   });
 }
 
-/** The trust-mechanic clock starts on first real inbox interaction (PRD §6.12). */
-export async function markActiveUseStarted(orgId: OrgId) {
-  await prisma.subscription.updateMany({
-    where: { orgId, activeUseStartedAt: null },
-    data: { activeUseStartedAt: new Date() },
-  });
-}
+/**
+ * dealdock.io/refunds: "Your first 30 days are free, counted from the day you connect Instagram, and your first
+ * invoice is only raised after that." The clock (activeUseStartedAt) starts in connectGraphAccount.
+ */
+export const FREE_DAYS = 30;
 
 export async function getSubscription(orgId: OrgId) {
   return prisma.subscription.findUnique({ where: { orgId } });
 }
 
 /**
- * SYSTEM CONTEXT (scheduler): orgs whose 7-day active-use gate has elapsed and
+ * SYSTEM CONTEXT (scheduler): orgs whose free days have elapsed and
  * no rail subscription exists yet. Cross-org by design — results feed per-org
  * jobs; no data crosses orgs.
  */
-export async function listSubscriptionsDueFirstInvoice(gateDays = 7) {
+export async function listSubscriptionsDueFirstInvoice(gateDays = FREE_DAYS) {
   const cutoff = new Date(Date.now() - gateDays * 864e5);
   const subs = await prisma.subscription.findMany({
     where: {
@@ -100,7 +98,7 @@ export async function saveRailSubscription(
  * Schedulers must call this, then release the reservation on a definite remote
  * failure. This closes the two-worker duplicate-checkout race.
  */
-export async function claimFirstInvoice(orgId: OrgId, gateDays = 7, now = new Date()) {
+export async function claimFirstInvoice(orgId: OrgId, gateDays = FREE_DAYS, now = new Date()) {
   const cutoff = new Date(now.getTime() - gateDays * 864e5);
   const claimed = await prisma.subscription.updateMany({
     where: {

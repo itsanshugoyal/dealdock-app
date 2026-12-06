@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { CLASSIFICATION_LABELS, type InboxResponse } from "@dealdock/core";
-import { listInboxPage, markActiveUseStarted } from "@dealdock/db";
+import { listInboxPage } from "@dealdock/db";
 import { requireAuth } from "../auth";
 import { toInboxRow } from "../dto/inbox";
 import { isHumanAgentEnabled } from "../feature-flags";
@@ -21,8 +21,6 @@ export async function inboxRoutes(app: FastifyInstance) {
     const parsed = InboxQuery.safeParse(req.query);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_query" });
     const auth = req.auth!;
-    // First real inbox interaction starts the 7-day billing clock (PRD §6.12).
-    await markActiveUseStarted(auth.orgId);
     const now = new Date();
     const page = await listInboxPage(auth.orgId, { ...parsed.data, q: parsed.data.q || undefined, now });
     const humanAgentEnabled = isHumanAgentEnabled();

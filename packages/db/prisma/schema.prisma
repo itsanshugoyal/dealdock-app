@@ -930,11 +930,11 @@ model Subscription {
   orgId String @unique
   rail  BillingRail
   externalId String? @unique // razorpaySubscriptionId | paddleSubscriptionId
-  // Hosted mandate/checkout page the creator opens once the 7-day gate fires.
+  // Hosted mandate/checkout page the creator opens once the free days (repos/billing.ts FREE_DAYS) end.
   checkoutUrl String?
   tier  Tier
   status SubscriptionStatus @default(pending_first_invoice)
-  activeUseStartedAt DateTime?
+  activeUseStartedAt DateTime? // first Instagram connect: the free days start here
   firstInvoiceRequestedAt DateTime?
   currentPeriodEnd   DateTime?
   cancelledAt        DateTime?
