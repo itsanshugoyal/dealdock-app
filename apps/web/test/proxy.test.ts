@@ -16,10 +16,10 @@ describe("proxy (Paddle domain review)", () => {
     expect(((await import("../src/proxy")).default as unknown as { options: unknown }).options).toEqual({ signInUrl: "/sign-in", signUpUrl: "/sign-up" });
   });
 
-  it("signed out at the root: a redirect to our own sign-in page, for any client", async () => {
+  it("signed out at the root: a redirect to the public front page, not a sign-in form, for any client", async () => {
     const res = await run(fakeAuth(null), "/");
     expect(res?.status).toBe(307);
-    expect(res?.headers.get("location")).toBe("https://app.dealdock.io/sign-in");
+    expect(res?.headers.get("location")).toBe("https://app.dealdock.io/welcome");
   });
 
   it("signed in at the root, and every other private page, still go through Clerk's protect; public pages skip it", async () => {
@@ -28,8 +28,10 @@ describe("proxy (Paddle domain review)", () => {
       expect(await run(auth, path)).toBeUndefined();
       expect(auth.protect, path).toHaveBeenCalled();
     }
-    const auth = fakeAuth(null);
-    expect(await run(auth, "/pay")).toBeUndefined();
-    expect(auth.protect).not.toHaveBeenCalled();
+    for (const path of ["/pay", "/welcome"]) {
+      const auth = fakeAuth(null);
+      expect(await run(auth, path)).toBeUndefined();
+      expect(auth.protect, path).not.toHaveBeenCalled();
+    }
   });
 });
