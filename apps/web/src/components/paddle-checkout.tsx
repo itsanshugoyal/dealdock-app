@@ -49,7 +49,7 @@ export function PaddleCheckout() {
 
   const { title, body } = COPY[stage];
   return (
-    <div className="mx-auto flex min-h-[70dvh] max-w-md flex-col items-center justify-center px-4 py-12 text-center">
+    <main id="main-content" className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center px-4 py-12 text-center">
       {TOKEN && <Script src="https://cdn.paddle.com/paddle/v2/paddle.js" onLoad={init} onError={() => setStage("unavailable")} />}
       <Logo size={52} />
       <h1 className="mt-6 text-display text-ink" aria-live="polite">{title}</h1>
@@ -59,6 +59,6 @@ export function PaddleCheckout() {
           <Link href="/" className={buttonClasses({ variant: "primary" })}>Back to DealDock</Link>
         </div>
       )}
-    </div>
+    </main>
   );
 }

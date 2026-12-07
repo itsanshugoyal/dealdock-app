@@ -1,2 +1,8 @@
+# The public pages are readable (Paddle's domain review fetches them); X-Robots-Tag keeps everything out of search.
 User-agent: *
+Allow: /$
+Allow: /welcome
+Allow: /pay
+Allow: /sign-in
+Allow: /sign-up
 Disallow: /

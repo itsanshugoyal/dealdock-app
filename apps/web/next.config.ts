@@ -6,7 +6,11 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@dealdock/core"],
   // The product app is never indexed: the header also covers non-HTML responses the meta tag can't.
   async headers() {
-    return [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }];
+    return [
+      { source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      // The public front page's policy and pricing links stay followable for Paddle's domain review.
+      { source: "/welcome", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
+    ];
   },
 };
 

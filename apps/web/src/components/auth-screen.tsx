@@ -4,12 +4,13 @@ import { HeroCard, Logo } from "./kit";
 
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
-// Paddle's domain review needs pricing and policies reachable from this page (the root of app.dealdock.io lands here).
-const SITE_LINKS = [
+// Paddle's domain review needs pricing, policies and a contact reachable without signing in (also on /welcome).
+export const SITE_LINKS = [
   { href: "https://dealdock.io/pricing", label: "Pricing" },
   { href: "https://dealdock.io/terms", label: "Terms" },
   { href: "https://dealdock.io/privacy", label: "Privacy" },
   { href: "https://dealdock.io/refunds", label: "Refunds" },
+  { href: "https://dealdock.io/contact", label: "Contact" },
 ];
 
 const POINTS = [

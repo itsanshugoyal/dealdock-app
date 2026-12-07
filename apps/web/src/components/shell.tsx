@@ -45,7 +45,7 @@ const TABS: NavItem[] = [
 /** Routes rendered without chrome. */
 const CHROMELESS = ["/onboarding", "/sign-in", "/sign-up"];
 /** Public pages, open without a session: rendered bare (proxy.ts lists the same routes). */
-const PUBLIC = ["/rates/"];
+const PUBLIC = ["/rates/", "/pay", "/welcome"];
 /** Focused routes hide the phone tab bar (the conversation owns the bottom edge). */
 const NO_TABS = ["/thread", "/review"];
 /** The desk layout's routes: list and conversation panes that fill the window on large screens. */
