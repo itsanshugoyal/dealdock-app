@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { LucideProvider } from "lucide-react";
 import {
@@ -44,8 +44,11 @@ const TABS: NavItem[] = [
 
 /** Routes rendered without chrome. */
 const CHROMELESS = ["/onboarding", "/sign-in", "/sign-up"];
-/** Public pages, open without a session: rendered bare (proxy.ts lists the same routes). */
-const PUBLIC = ["/rates/", "/pay", "/welcome"];
+/**
+ * Public pages, open without a session: rendered bare (proxy.ts lists the same routes). Matched on the route that
+ * rendered, not the address: signed-out visitors to / get /welcome through a rewrite, and the address stays /.
+ */
+const PUBLIC = ["rates", "pay", "welcome"];
 /** Focused routes hide the phone tab bar (the conversation owns the bottom edge). */
 const NO_TABS = ["/thread", "/review"];
 /** The desk layout's routes: list and conversation panes that fill the window on large screens. */
@@ -65,8 +68,7 @@ function needsYouCount(threads: DemoThread[]): number {
  * bare, with no navigation, palette or workspace data.
  */
 export function Shell({ children }: { children: ReactNode }) {
-  const pathname = usePathname() ?? "/";
-  if (PUBLIC.some((prefix) => pathname.startsWith(prefix))) {
+  if (PUBLIC.includes(useSelectedLayoutSegment() ?? "")) {
     return <LucideProvider strokeWidth={1.9} size={20}>{children}<Toaster /></LucideProvider>;
   }
   return <AppShell>{children}</AppShell>;

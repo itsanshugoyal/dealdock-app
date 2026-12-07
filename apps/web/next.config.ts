@@ -4,13 +4,10 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ["@dealdock/core"],
-  // The product app is never indexed: the header also covers non-HTML responses the meta tag can't.
+  // The product app is never indexed: the header also covers non-HTML responses the meta tag can't. No nofollow: the
+  // public front page's policy and pricing links stay followable for Paddle's domain review.
   async headers() {
-    return [
-      { source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
-      // The public front page's policy and pricing links stay followable for Paddle's domain review.
-      { source: "/welcome", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
-    ];
+    return [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }];
   },
 };
 
