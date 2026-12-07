@@ -6,6 +6,7 @@ Recorded 1 November 2026 from the [product audit](docs/ux-and-product-audit-2026
 
 Details are in the items named here.
 
+0. **Outage (found 7 Dec): the worker is down since ~03:40 IST 7 Dec** (Railway: worker Crashed, api "Deploy failed" but still serving the 02:48 build). The 7 Dec build replayed `@dealdock/db:build` from turbo's cache, so `prisma generate` never ran and both services crashed on `new PrismaClient`. Nothing is classified, drafted, nudged or billed until it's back; incoming DMs wait in the outbox. Fix: merge `fix/prisma-generate-on-install` (a `postinstall` in `packages/db`), which redeploys both. Sentry caught it (`DEALDOCK-API-2`, `DEALDOCK-WORKER-1`, `nudge-tick` cron failures every 30 min).
 1. **Now: one real DM end to end on production** with the Instagram tester: connect on `app.dealdock.io` (choose "Log in with Instagram"), DM it, check the draft, Approve & Send, see the reply in Instagram, disconnect and reconnect. Also send one DM from an account with no role on the app, to learn whether fans' DMs arrive while the app is in Development mode. This also confirms the onboarding fix (E0) in production. Record it as the App Review rehearsal.
 2. **Now: billing safety (both rails are live).**
    - ~~**E7**~~ done 7 Dec: first invoice 30 days after the first Instagram connect, as dealdock.io/refunds promises.
@@ -17,7 +18,7 @@ Details are in the items named here.
    - Submit Advanced Access for `instagram_basic` and `instagram_manage_messages` only; `instagram_manage_comments` (and insights, once added to the configuration) in a later round.
    - Access Verification (Tech Provider): data-handling questionnaire; subprocessors are OpenAI, Groq, Railway, Vercel, ElevenLabs, Sentry, PostHog (not Anthropic/Neon as in docs/meta-app-review.md §4).
    - A7b check: remove DealDock from the tester's Instagram once; the account shows disconnected and the status page reads "deleted".
-5. **Right after the web redeploy:** the Sentry alerts in E5b; the launch checks for Sentry, a single DM trace and an UptimeRobot alert (section 5); the Razorpay dashboard checks and the real ₹4,000 charge and refund (A8).
+5. **Right after the web redeploy:** the launch checks for Sentry, a single DM trace and an UptimeRobot alert (section 5); the Razorpay dashboard checks and the real ₹4,000 charge and refund (A8).
 6. **Accounts and approvals (owner):**
    - **Clerk:** Google sign-in client (A6) and email/password sign-in.
    - **Policy pages:** the privacy policy names Sentry and PostHog.
@@ -86,7 +87,7 @@ Order, DNS values and vendor details are in [the go-live guide](docs/go-live-202
 - [x] **E4** Feature-flag registry (`packages/core/src/feature-flags.ts`, see AGENTS.md) with `invoices` behind it.
 - [x] Paddle checkout: `/pay` page and `scripts/paddle-setup.mjs`.
 - [x] **E5** Sentry SDK in web, API and worker, with traces carried through the outbox and BullMQ, DM-safe scrubbing, and `BillingNeedsManualCheck` reported at fatal level (29 Nov). PostHog analytics in the web. See [docs/tooling.md](docs/tooling.md). Done 29 Nov: a local test error reached Sentry with its DM text stripped; the `BillingNeedsManualCheck` alert (emails team `delta`, at most every 5 min) is active; `SENTRY_AUTH_TOKEN` is in `prd_web` for Vercel source maps. Needs the deploy (E2) to send anything from production.
-- [ ] **E5b** After the first production deploy with E5: add `environment = production` to the `BillingNeedsManualCheck` alert (Sentry rejects an environment it hasn't seen yet); add missed-check-in alerts to the `graph-backfill` and `nudge-tick` cron monitors (they appear after their first check-in); add a "new or regressed issue" email alert to `dealdock-api`, `dealdock-worker` and `dealdock-web` (none exists, so other errors notify no one).
+- [x] **E5b** (7 Dec) `BillingNeedsManualCheck` alert limited to `production`. Sentry created a "high priority issues" email alert in all three projects, and the `graph-backfill` and `nudge-tick` cron monitors exist and raise high-priority issues on failure, which is how the 7 Dec outage showed up. Optional: a stricter "every new issue" alert if high-priority alone proves too quiet.
 - [x] **E5c** PostHog project key (`phc_…`, project 776580, US) and `NEXT_PUBLIC_POSTHOG_HOST` in Doppler `prd_web` and `dev_web` (29 Nov). Both are inlined at build time, so analytics starts with the next web build. Keep the personal key (`phx_…`) out of any `NEXT_PUBLIC_` variable.
 - [ ] **E6** Nightly database dump stored off the host. *Deferred.*
 - [x] **E7 (before any real charge; done 7 Dec: the clock starts at the first Instagram connect in `connectGraphAccount`, `FREE_DAYS = 30` in `repos/billing.ts`, a reconnect never restarts it)** First invoice timing: dealdock.io/refunds promises "your first 30 days are free, counted from the day you connect Instagram", but the scheduler raises the first invoice after 7 days of active use (`gateDays = 7` in `packages/db/src/repos/billing.ts`, `listSubscriptionsDueFirstInvoice` and `claimFirstInvoice`). Decided 7 Dec: no billing on day 7; align the code (and its tests) with the published 30 days, counted from the Instagram connect.
