@@ -22,9 +22,9 @@ export default AUTH_DISABLED
   ? () => NextResponse.next()
   : clerkMiddleware(async (auth, req) => {
       if (isPublicRoute(req)) return;
-      // Signed out at the root: the public front page (product, features, plans, policies, contact), for any client.
-      // Paddle's domain review reads this address and refuses a sign-in form as a login wall.
-      if (req.nextUrl.pathname === "/" && !(await auth()).userId) return NextResponse.redirect(new URL("/welcome", req.url));
+      // Signed out at the root: the public front page (product, features, plans, policies, contact), served at / itself
+      // with a 200. Paddle's domain review reads this exact address and refused it three times while it was a redirect.
+      if (req.nextUrl.pathname === "/" && !(await auth()).userId) return NextResponse.rewrite(new URL("/welcome", req.url));
       await auth.protect();
     }, AUTH_PAGES);
 

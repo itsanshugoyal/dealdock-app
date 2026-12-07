@@ -16,10 +16,11 @@ describe("proxy (Paddle domain review)", () => {
     expect(((await import("../src/proxy")).default as unknown as { options: unknown }).options).toEqual({ signInUrl: "/sign-in", signUpUrl: "/sign-up" });
   });
 
-  it("signed out at the root: a redirect to the public front page, not a sign-in form, for any client", async () => {
+  it("signed out at the root: the public front page at / itself (a 200, no redirect), for any client", async () => {
     const res = await run(fakeAuth(null), "/");
-    expect(res?.status).toBe(307);
-    expect(res?.headers.get("location")).toBe("https://app.dealdock.io/welcome");
+    expect(res?.status).toBe(200);
+    expect(res?.headers.get("location")).toBeNull();
+    expect(res?.headers.get("x-middleware-rewrite")).toBe("https://app.dealdock.io/welcome");
   });
 
   it("signed in at the root, and every other private page, still go through Clerk's protect; public pages skip it", async () => {
