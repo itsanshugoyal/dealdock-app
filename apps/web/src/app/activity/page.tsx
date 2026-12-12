@@ -77,6 +77,7 @@ const ACTIONS: Record<AuditAction, Described> = {
   "voice.clone_revoked": { kind: "studio", text: () => "deleted the speaking voice" },
   "voice.disclosure_enabled": { kind: "studio", text: () => "turned on the spoken AI disclosure for voice notes" },
   "voice.disclosure_disabled": { kind: "studio", text: () => "turned off the spoken AI disclosure for voice notes" },
+  "voice.consent_person_set": { kind: "studio", text: () => "changed who can allow voice learning and the speaking voice for an account" },
   "organization.created": { kind: "settings", text: () => "set up the workspace" },
   "onboarding.profile_saved": { kind: "settings", text: () => "set up the business profile" },
   "settings.region_changed": { kind: "settings", text: () => "changed region settings" },

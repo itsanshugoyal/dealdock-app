@@ -308,6 +308,7 @@ model Seat {
   pushSubs       PushSubscription[]
   draftFeedback  DraftFeedback[]
   speakingVoiceConsents SpeakingVoice[] @relation("SpeakingVoiceConsent")
+  consentAccounts IgAccount[]     @relation("AccountConsentPerson")
 
   @@unique([orgId, userId])
   @@index([orgId])
@@ -349,9 +350,14 @@ model IgAccount {
   rateCardToken   String?  @unique
   // Comment words that make a commenter a lead ("PRICE", "LINK"), matched case-insensitively.
   commentKeywords String[] @default([])
+  // The person this creator account belongs to: the only seat that may grant
+  // writing- or speaking-voice consent for it (repos/consent-person.ts). Null =
+  // the default: a solo or studio workspace's creator seat; nobody on roster.
+  consentSeatId   String?
 
   org        Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner      IgAccount?           @relation("ChannelOwner", fields: [ownerAccountId], references: [id], onDelete: SetNull)
+  consentSeat Seat?               @relation("AccountConsentPerson", fields: [consentSeatId], references: [id], onDelete: SetNull)
   channelAccounts IgAccount[]     @relation("ChannelOwner")
   threads    Thread[]
   voice      VoiceProfile?
@@ -737,6 +743,8 @@ model VoiceProfile {
   // never be used for drafting until consentedAt is present.
   enabled     Boolean @default(false)
   consentedAt DateTime?
+  // The seat that granted the current consent (kept as recorded if the seat is later removed).
+  consentSeatId String?
   revokedAt   DateTime?
   styleCard   Json?
   sampleMessageIds String[]
@@ -848,6 +856,8 @@ model SpeakingVoice {
   consentedAt       DateTime
   consentSeatId     String?
   disclosureEnabled Boolean             @default(true)
+  // Bumped on every re-recording; an approved voice-note clip is bound to one revision.
+  revision          Int                 @default(1)
   sampleSeconds     Float               @default(0)
   sampleAssetIds    String[]            @default([])
   lastError         String?
@@ -859,6 +869,33 @@ model SpeakingVoice {
   org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   igAccount   IgAccount    @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
   consentSeat Seat?        @relation("SpeakingVoiceConsent", fields: [consentSeatId], references: [id], onDelete: SetNull)
+}
+
+/**
+ * A cloned voice to delete at its speech vendor. Written in the same
+ * transaction that stops DealDock using the voice (re-recorded, revoked, a
+ * discarded clone, the account or workspace deleted), so the vendor id is
+ * never forgotten before the vendor confirms. No foreign keys: the row
+ * outlives the account and organization it came from. The worker deletes it
+ * (retention queue, retried with backoff) and the daily retention tick sweeps
+ * what is left. deletedAt is the vendor's confirmation; the receipt is
+ * purged 30 days later.
+ */
+model VendorVoiceDeletion {
+  id              String    @id @default(cuid())
+  orgId           String
+  provider        String
+  externalVoiceId String
+  reason          String // replaced | revoked | discarded | account_deleted | org_deleted
+  attempts        Int       @default(0)
+  lastError       String?
+  deletedAt       DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, externalVoiceId])
+  @@index([deletedAt, createdAt])
 }
 
 /**
@@ -876,6 +913,9 @@ model AudioAsset {
   durationMs Int?
   text       String? // TTS source text or transcript snapshot
   sha256     String
+  // A voice-note clip's binding: hash of the draft, voice, voice revision and spoken text.
+  // Unique, so one approval has one clip and concurrent previews never synthesize twice.
+  bindingKey String?  @unique
 
   createdAt DateTime  @default(now())
   expiresAt DateTime?

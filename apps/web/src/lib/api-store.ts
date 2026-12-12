@@ -672,7 +672,7 @@ export class ApiStore implements AppStoreApi {
     this.patchDetail(threadId, (thread) => ({ ...thread, draft }));
     return draft;
   }
-  async send(threadId: string, finalText: string, options: { asVoice?: boolean } = {}): Promise<SendResult> {
+  async send(threadId: string, finalText: string, options: { asVoice?: boolean; voiceClipId?: string } = {}): Promise<SendResult> {
     const thread = this.snapshot.details[threadId]?.data ?? this.snapshot.threads.find((item) => item.id === threadId);
     const draftId = thread?.draft?.id;
     if (!draftId) throw new Error("A fresh draft is required before you can approve a send.");
@@ -683,7 +683,7 @@ export class ApiStore implements AppStoreApi {
     let result: SendResponse;
     try {
       result = await this.write<SendResponse>(`/threads/${enc(threadId)}/send`, jsonInit("POST", {
-        draftId, finalText, idempotencyKey, ...(options.asVoice ? { asVoice: true } : {}),
+        draftId, finalText, idempotencyKey, ...(options.asVoice ? { asVoice: true, voiceClipId: options.voiceClipId } : {}),
       }));
     } catch (error) {
       if (!(error instanceof DispatchedRequestError) || this.epoch !== epoch) throw error;
@@ -1042,8 +1042,8 @@ export class ApiStore implements AppStoreApi {
     return this.write<SpeakingVoiceDto>("/voice/speaking/settings", jsonInit("PUT", { igAccountId: this.voiceAccount(igAccountId), disclosureEnabled: enabled }), (speaking) =>
       this.patchSlice("voice", (studio) => ({ ...studio, speaking })));
   }
-  previewSpeaking(text: string, igAccountId?: string) {
-    return this.write<AudioPreviewResponse>("/voice/speaking/preview", jsonInit("POST", { igAccountId: this.voiceAccount(igAccountId), text }));
+  previewSpeaking(text: string, igAccountId?: string, draftId?: string) {
+    return this.write<AudioPreviewResponse>("/voice/speaking/preview", jsonInit("POST", draftId ? { draftId, text } : { igAccountId: this.voiceAccount(igAccountId), text }));
   }
 
   // ── Settings, account, team ────────────────────────────────────────────

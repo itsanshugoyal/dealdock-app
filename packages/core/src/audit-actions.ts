@@ -61,6 +61,8 @@ export const AUDIT_ACTIONS = [
   "voice.clone_revoked",
   "voice.disclosure_enabled",
   "voice.disclosure_disabled",
+  // Who may grant voice consent for a creator account (set by DealDock on agency workspaces)
+  "voice.consent_person_set",
   // Settings, team and account
   "organization.created",
   "onboarding.profile_saved",

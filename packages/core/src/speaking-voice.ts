@@ -14,6 +14,8 @@ export const VOICE_CLIP_LIMITS = {
   totalMaxMs: 180_000,
   /** "Listen in your voice" preview text. */
   previewMaxChars: 300,
+  /** A voice-note reply, about a minute spoken (F9); its preview is the whole note. */
+  noteMaxChars: 1000,
 } as const;
 
 /** Take 1, read aloud: the creator's own consent and 18+ attestation (vendor use policy). */
@@ -23,15 +25,31 @@ export const VOICE_CLIP_LIMITS = {
  * audio disclosure; a separate text label is not part of the audio.
  */
 export const SPOKEN_AI_DISCLOSURE = "This is an AI-generated voice note.";
+/** The same disclosure in Hindi, for a reply written in Devanagari; the multilingual voice model speaks both. */
+export const SPOKEN_AI_DISCLOSURE_HI = "यह AI से बनाया गया वॉइस नोट है।";
 
 /** Indian workspaces can't switch the disclosure off. Currency stands in for the workspace's country (one per org). */
 export function voiceDisclosureRequired(currencyCode: string): boolean {
   return currencyCode === "INR";
 }
 
-/** The text a disclosed voice note is synthesized from: the disclosure first, then the approved reply. */
+/**
+ * The disclosure in the reply's own language where it can be told from the
+ * text (Hindi in Devanagari, as the classifier detects it), otherwise English.
+ * shortcut: romanized Hinglish gets English, upgrade with a Hinglish line once the reply's detected language reaches here.
+ */
+export function spokenDisclosureFor(text: string): string {
+  return /[\u0900-\u097F]/.test(text) ? SPOKEN_AI_DISCLOSURE_HI : SPOKEN_AI_DISCLOSURE;
+}
+
+/** The text a disclosed voice note is synthesized from: the disclosure first, then the approved reply, in one take of the same voice. */
 export function withSpokenDisclosure(text: string): string {
-  return `${SPOKEN_AI_DISCLOSURE} ${text}`;
+  return `${spokenDisclosureFor(text)} ${text}`;
+}
+
+/** Whether a voice note's spoken text opens with the AI disclosure; the send gate refuses a required one without it. */
+export function hasSpokenDisclosure(spokenText: string): boolean {
+  return [SPOKEN_AI_DISCLOSURE, SPOKEN_AI_DISCLOSURE_HI].some((disclosure) => spokenText.startsWith(`${disclosure} `));
 }
 
 export function consentStatement(handle: string): string {

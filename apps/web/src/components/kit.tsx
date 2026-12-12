@@ -354,7 +354,19 @@ export function VoiceNote({ id, url, durationMs, tone = "in", className }: {
  * allows); pressing again stops it. Leaving the screen stops playback, even a
  * preview that is still loading.
  */
-export function ListenButton({ text, igAccountId, label = "Listen", className }: { text: string; igAccountId?: string; label?: string; className?: string }) {
+/**
+ * Plays text in the creator's cloned voice. With a draftId it plays that
+ * draft's whole voice note exactly as it would be sent, and onPreviewed gets
+ * the clip a voice send then approves.
+ */
+export function ListenButton({ text, igAccountId, draftId, onPreviewed, label = "Listen", className }: {
+  text: string;
+  igAccountId?: string;
+  draftId?: string;
+  onPreviewed?: (preview: { clipId: string; text: string }) => void;
+  label?: string;
+  className?: string;
+}) {
   const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
   const audio = useRef<HTMLAudioElement | null>(null);
   const mounted = useRef(true);
@@ -368,11 +380,12 @@ export function ListenButton({ text, igAccountId, label = "Listen", className }:
   }, []);
   const play = async () => {
     if (state === "playing") { audio.current?.pause(); setState("idle"); return; }
-    const clip = text.trim().slice(0, VOICE_CLIP_LIMITS.previewMaxChars);
+    const clip = draftId ? text.trim() : text.trim().slice(0, VOICE_CLIP_LIMITS.previewMaxChars);
     if (!clip) return;
     setState("loading");
     try {
-      const preview = await appStore.previewSpeaking(clip, igAccountId);
+      const preview = await appStore.previewSpeaking(clip, igAccountId, draftId);
+      if (preview.clipId) onPreviewed?.({ clipId: preview.clipId, text: clip });
       if (!mounted.current) return;
       audio.current?.pause();
       const player = new Audio(preview.url);

@@ -177,22 +177,27 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     });
 
     const first = await start();
-    expect(first.previous).toBeNull();
+    expect(first.replacedDeletionId).toBeNull();
     expect(await db.getSpeakingVoiceSummary(orgId, igAccount.id)).toMatchObject({ status: "pending", sampleSeconds: 85, disclosureEnabled: true });
-    expect(await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, externalVoiceId: "mock-voice-1" })).toEqual({ applied: true });
+    expect(await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, provider: "mock", externalVoiceId: `mock-voice-1-${orgId}` })).toEqual({ applied: true, deletionId: null });
     expect(await db.isSpeakingVoiceReady(orgId, igAccount.id)).toBe(true);
     expect(await db.isSpeakingVoiceReady(orgId, igAccount.id, "mock")).toBe(true);
     expect(await db.isSpeakingVoiceReady(orgId, igAccount.id, "elevenlabs")).toBe(false);
-    expect(await db.getReadySpeakingVoice(orgId, igAccount.id, "mock")).toMatchObject({ status: "ready", provider: "mock", externalVoiceId: "mock-voice-1" });
+    expect(await db.getReadySpeakingVoice(orgId, igAccount.id, "mock")).toMatchObject({ status: "ready", provider: "mock", externalVoiceId: `mock-voice-1-${orgId}` });
     expect(await db.getReadySpeakingVoice(orgId, igAccount.id, null)).toBeNull();
+    const deletion = (id: string | null) => prisma.vendorVoiceDeletion.findUniqueOrThrow({ where: { id: id! } });
 
-    // Re-recording replaces the recordings and hands back the old vendor voice for deletion.
+    // Re-recording replaces the recordings and queues the old vendor voice for deletion in the same transaction.
     const second = await start();
-    expect(second.previous).toEqual({ provider: "mock", externalVoiceId: "mock-voice-1" });
+    expect(await deletion(second.replacedDeletionId)).toMatchObject({ orgId, provider: "mock", externalVoiceId: `mock-voice-1-${orgId}`, reason: "replaced", deletedAt: null });
     expect(await prisma.audioAsset.count({ where: { id: { in: first.assetIds } } })).toBe(0);
-    // A late answer for the superseded attempt is ignored.
-    expect(await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, externalVoiceId: "stale" })).toEqual({ applied: false });
-    await db.completeSpeakingVoice(orgId, { voiceId: second.voiceId, seatId: seat.id, assetIds: second.assetIds, externalVoiceId: "mock-voice-2" });
+    // A new revision, so voice notes approved in the old voice can't be sent.
+    expect(await prisma.speakingVoice.findUniqueOrThrow({ where: { id: second.voiceId } })).toMatchObject({ revision: 2 });
+    // A late answer for the superseded attempt is ignored, and its vendor voice is queued for deletion, not forgotten.
+    const stale = await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, provider: "mock", externalVoiceId: `stale-${orgId}` });
+    expect(stale.applied).toBe(false);
+    expect(await deletion(stale.deletionId)).toMatchObject({ externalVoiceId: `stale-${orgId}`, reason: "discarded" });
+    await db.completeSpeakingVoice(orgId, { voiceId: second.voiceId, seatId: seat.id, assetIds: second.assetIds, provider: "mock", externalVoiceId: `mock-voice-2-${orgId}` });
 
     // This org is INR: India's IT Rules require the spoken AI disclosure, so it can't be switched off.
     await expect(db.setSpeakingVoiceDisclosure(orgId, igAccount.id, seat.id, false)).rejects.toMatchObject({ message: "disclosure_required" });
@@ -200,13 +205,20 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     expect(await db.getSpeakingVoiceSummary(orgId, igAccount.id)).toMatchObject({ status: "ready", disclosureEnabled: true });
 
     const revoked = await db.revokeSpeakingVoice(orgId, igAccount.id, seat.id);
-    expect(revoked).toMatchObject({ provider: "mock", externalVoiceId: "mock-voice-2" });
+    expect(await deletion(revoked!.deletionId)).toMatchObject({ externalVoiceId: `mock-voice-2-${orgId}`, reason: "revoked", deletedAt: null });
+    expect(await prisma.speakingVoice.findUniqueOrThrow({ where: { id: revoked!.voiceId } })).toMatchObject({ status: "revoked", externalVoiceId: null });
     expect(await prisma.audioAsset.count({ where: { id: { in: second.assetIds } } })).toBe(0);
     expect(await db.isSpeakingVoiceReady(orgId, igAccount.id)).toBe(false);
     expect(await db.getReadySpeakingVoice(orgId, igAccount.id)).toBeNull();
-    expect(await db.listSpeakingVoicesToRevoke(orgId)).toHaveLength(1); // vendor copy still pending
-    await db.settleVendorVoiceDeletion(orgId, revoked!.voiceId, "mock-voice-2", true);
     expect(await db.listSpeakingVoicesToRevoke(orgId)).toHaveLength(0);
+    expect((await db.revokeSpeakingVoice(orgId, igAccount.id, seat.id))?.deletionId).toBeNull(); // idempotent
+    // A failed vendor call keeps the vendor id; only the vendor's confirmation settles it.
+    await db.settleVendorVoiceDeletion(revoked!.deletionId!, { error: "server_error" });
+    expect(await deletion(revoked!.deletionId)).toMatchObject({ externalVoiceId: `mock-voice-2-${orgId}`, attempts: 1, lastError: "server_error", deletedAt: null });
+    expect((await db.listPendingVendorVoiceDeletions(10_000)).map((row) => row.id)).toContain(revoked!.deletionId);
+    await db.settleVendorVoiceDeletion(revoked!.deletionId!, { deleted: true });
+    expect(await deletion(revoked!.deletionId)).toMatchObject({ attempts: 2, lastError: null, deletedAt: expect.any(Date) });
+    expect((await db.listPendingVendorVoiceDeletions(10_000)).map((row) => row.id)).not.toContain(revoked!.deletionId);
     const actions = (await prisma.auditLog.findMany({ where: { orgId, entityType: "speaking_voice" } })).map((row) => row.action);
     expect(actions).toEqual(expect.arrayContaining(["voice.clone_created", "voice.disclosure_enabled", "voice.clone_revoked"]));
     expect(actions).not.toContain("voice.disclosure_disabled");
@@ -217,8 +229,116 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     await expect(db.startSpeakingVoice(orgId, {
       igAccountId: igAccount.id, seatId: assistant.id, provider: "mock", consentStatement: "x".repeat(30),
       consentTake: take(15_000), sampleTakes: [take(35_000)],
-    })).rejects.toThrow("creator_seat_required");
-  });
+    })).rejects.toThrow("consent_person_required");
+  }, 60_000);
+
+  it("queues a cloned voice for vendor deletion before an account or workspace delete cascades it away", async () => {
+    const take = (durationMs: number) => ({ bytes: clip(16), mimeType: "audio/wav", durationMs });
+    async function readyVoice(created: Awaited<ReturnType<typeof organization>>, externalVoiceId: string) {
+      const started = await db.startSpeakingVoice(created.orgId, {
+        igAccountId: created.igAccount.id, seatId: created.seat.id, provider: "mock",
+        consentStatement: "I'm over 18 and I consent to an AI copy of my voice.",
+        consentTake: take(15_000), sampleTakes: [take(35_000), take(35_000)],
+      });
+      await db.completeSpeakingVoice(created.orgId, { voiceId: started.voiceId, seatId: created.seat.id, assetIds: started.assetIds, provider: "mock", externalVoiceId });
+    }
+
+    const workspace = await organization();
+    await readyVoice(workspace, `org-voice-${workspace.orgId}`);
+    expect((await db.hardDeleteOrg(workspace.orgId)).queuedVendorVoiceDeletions).toBe(1);
+    expect(await prisma.organization.count({ where: { id: workspace.orgId } })).toBe(0);
+    expect(await prisma.vendorVoiceDeletion.findFirstOrThrow({ where: { externalVoiceId: `org-voice-${workspace.orgId}` } }))
+      .toMatchObject({ orgId: workspace.orgId, reason: "org_deleted", deletedAt: null });
+
+    const account = await organization();
+    await readyVoice(account, `account-voice-${account.orgId}`);
+    await db.deleteInstagramAccountData(account.igAccount.id);
+    expect(await prisma.speakingVoice.count({ where: { igAccountId: account.igAccount.id } })).toBe(0);
+    expect(await prisma.vendorVoiceDeletion.findFirstOrThrow({ where: { externalVoiceId: `account-voice-${account.orgId}` } }))
+      .toMatchObject({ orgId: account.orgId, reason: "account_deleted", deletedAt: null });
+  }, 60_000);
+
+  it("takes writing and speaking consent only from the person the creator account belongs to", async () => {
+    const solo = await organization();
+    // One creator per solo workspace: the creator seat is the account's person by default, and the grant records it.
+    expect(await db.consentSeatOf(solo.orgId, solo.igAccount.id, "writing")).toBe(solo.seat.id);
+    expect(await db.consentSeatOf(solo.orgId, solo.igAccount.id, "speaking")).toBe(solo.seat.id);
+    await db.setVoiceConsent(solo.orgId, solo.igAccount.id, solo.seat.id, true);
+    expect(await prisma.voiceProfile.findUniqueOrThrow({ where: { igAccountId: solo.igAccount.id } })).toMatchObject({ enabled: true, consentSeatId: solo.seat.id });
+
+    // An agency: the owner seat manages two creators and is neither of them.
+    const agency = await organization();
+    await prisma.organization.update({ where: { id: agency.orgId }, data: { tier: "roster" } });
+    const other = await prisma.igAccount.create({ data: { orgId: agency.orgId, igUserId: `other-${agency.orgId}`, handle: `other_${agency.orgId}`, accountType: "creator" } });
+    const inbox = await prisma.igAccount.create({ data: { orgId: agency.orgId, platform: "email", provider: "gmail", igUserId: `inbox-${agency.orgId}@example.test`, handle: "inbox", accountType: "creator", ownerAccountId: other.id } });
+    const user = await prisma.user.create({ data: { clerkUserId: `talent-${agency.orgId}`, email: `talent-${agency.orgId}@example.test` } });
+    const talent = await prisma.seat.create({ data: { orgId: agency.orgId, userId: user.id, role: "manager" } });
+    const take = (durationMs: number) => ({ bytes: clip(16), mimeType: "audio/wav", durationMs });
+    const record = (seatId: string) => db.startSpeakingVoice(agency.orgId, {
+      igAccountId: other.id, seatId, provider: "mock", consentStatement: "I'm over 18 and I consent to an AI copy of my voice.",
+      consentTake: take(15_000), sampleTakes: [take(35_000), take(35_000)],
+    });
+
+    // Unmapped: writing consent stays the agency owner's call (as before), but nobody may
+    // clone a voice by org role alone until the account's person is set.
+    expect(await db.consentSeatOf(agency.orgId, agency.igAccount.id, "writing")).toBe(agency.seat.id);
+    expect(await db.consentSeatOf(agency.orgId, agency.igAccount.id, "speaking")).toBeNull();
+    await db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, true);
+    await expect(record(agency.seat.id)).rejects.toMatchObject({ code: "consent_person_required", status: 403 });
+    await db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, false);
+
+    await db.setAccountConsentSeat(agency.orgId, other.id, talent.id);
+    expect(await db.consentSeatOf(agency.orgId, inbox.id, "speaking")).toBe(talent.id); // a channel inbox answers to its creator account
+    await expect(db.setAccountConsentSeat(agency.orgId, inbox.id, talent.id)).rejects.toThrow("consent_person_on_creator_account");
+    // Once mapped, only that person may grant either consent.
+    expect(await db.isConsentSeat(agency.orgId, other.id, agency.seat.id, "writing")).toBe(false);
+    await expect(db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, true)).rejects.toThrow("consent_person_required");
+    await db.setVoiceConsent(agency.orgId, other.id, talent.id, true);
+    expect(await prisma.voiceProfile.findUniqueOrThrow({ where: { igAccountId: other.id } })).toMatchObject({ enabled: true, consentSeatId: talent.id });
+    const started = await record(talent.id);
+    expect(await prisma.speakingVoice.findUniqueOrThrow({ where: { id: started.voiceId } })).toMatchObject({ consentSeatId: talent.id });
+    // The owner can still withdraw; withdrawing is never blocked.
+    await db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, false);
+    // A seat of another workspace can't be named, and the change is audited.
+    await expect(db.setAccountConsentSeat(agency.orgId, other.id, solo.seat.id)).rejects.toThrow("seat_not_in_org");
+    expect(await prisma.auditLog.count({ where: { orgId: agency.orgId, action: "voice.consent_person_set", entityId: other.id } })).toBe(1);
+  }, 60_000);
+
+  it("binds a voice-note clip to its draft, voice revision and words, and makes it once", async () => {
+    const { orgId } = await organization();
+    const binding = { draftId: `draft-${orgId}`, voiceId: `voice-${orgId}`, voiceRevision: 1, text: "This is an AI-generated voice note. Sharing my rates now!" };
+    const keep = () => new Date(Date.now() + 60_000);
+    const claimedId = (claim: Awaited<ReturnType<typeof db.claimVoiceNoteClip>>) => {
+      if (claim.status !== "claimed") throw new Error(`not claimed: ${claim.status}`);
+      return claim.clipId;
+    };
+
+    // Two concurrent previews: exactly one makes the clip, the other is told it's in progress.
+    const claims = await Promise.all([db.claimVoiceNoteClip(orgId, binding), db.claimVoiceNoteClip(orgId, binding)]);
+    expect(claims.map((claim) => claim.status).sort()).toEqual(["busy", "claimed"]);
+    const clipId = claimedId(claims.find((claim) => claim.status === "claimed")!);
+    // Nothing is sendable or served before its audio is stored.
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBeNull();
+    expect(await db.getAudioAssetForDelivery(clipId)).toBeNull();
+    expect(await db.fillVoiceNoteClip(orgId, clipId, { bytes: clip(), mimeType: "audio/wav", durationMs: 900 }, keep())).toBe(true);
+    // The same draft, revision and words reuse the clip: nothing is synthesized again.
+    expect(await db.claimVoiceNoteClip(orgId, binding)).toMatchObject({ status: "ready", clipId, mimeType: "audio/wav" });
+
+    // Any change since the preview voids the approval.
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, text: `${binding.text}!` }, keep())).toBeNull();
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, voiceRevision: 2 }, keep())).toBeNull();
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, draftId: `other-${orgId}` }, keep())).toBeNull();
+    expect(await db.takeApprovedVoiceNoteClip((await organization()).orgId, clipId, binding, keep())).toBeNull();
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toEqual({ text: binding.text });
+
+    // A failed synthesis frees its claim at once, and an expired clip is made again.
+    const edited = { ...binding, text: "This is an AI-generated voice note. Rates attached." };
+    await db.releaseVoiceNoteClip(orgId, claimedId(await db.claimVoiceNoteClip(orgId, edited)));
+    expect((await db.claimVoiceNoteClip(orgId, edited)).status).toBe("claimed");
+    await prisma.audioAsset.update({ where: { id: clipId }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBeNull();
+    expect(await db.claimVoiceNoteClip(orgId, binding)).toEqual({ status: "claimed", clipId });
+  }, 60_000);
 
   it("serves only unexpired clips through the signed-link read", async () => {
     const { orgId } = await organization();

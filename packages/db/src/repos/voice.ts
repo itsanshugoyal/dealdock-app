@@ -9,6 +9,7 @@ import { hasVoiceConsent, lockConsentedVoiceProfile, lockVoiceProfile } from "..
 import { sentEditRatio, voiceMatchPct } from "../voice-match";
 import { startOfZonedWeek } from "../zoned-time";
 import { applyVoiceLearning, type StoredVoiceRule, type VoiceRulePlanner } from "./voice-rules";
+import { requireConsentSeat } from "./consent-person";
 
 export { hasVoiceConsent };
 
@@ -187,7 +188,9 @@ export async function saveStyleCard(
  * voice-derived artifact for THIS account in the same transaction: card,
  * samples, learned and authored rules, draft feedback, exclusions, hand edits
  * and the draft provenance (generation context, edit signals); live drafts are
- * discarded. A sibling Roster account is untouched.
+ * discarded. A sibling Roster account is untouched. Only the account's own
+ * person (consent-person.ts) may grant it, and the grant records their seat;
+ * withdrawing it is never blocked.
  */
 export async function setVoiceConsent(
   orgId: OrgId,
@@ -198,6 +201,7 @@ export async function setVoiceConsent(
   await requireSeatInOrg(orgId, seatId);
   return prisma.$transaction(async (tx) => {
     await requireIgAccountInOrg(orgId, igAccountId, tx);
+    if (consented) await requireConsentSeat(orgId, igAccountId, seatId, "writing", tx);
 
     const now = new Date();
     const profile = await tx.voiceProfile.upsert({
@@ -207,11 +211,12 @@ export async function setVoiceConsent(
         igAccountId,
         enabled: consented,
         consentedAt: consented ? now : null,
+        consentSeatId: consented ? seatId : null,
         revokedAt: consented ? null : now,
         sampleMessageIds: [],
       },
       update: consented
-        ? { enabled: true, consentedAt: now, revokedAt: null, version: { increment: 1 } }
+        ? { enabled: true, consentedAt: now, consentSeatId: seatId, revokedAt: null, version: { increment: 1 } }
         : {
             enabled: false,
             revokedAt: now,

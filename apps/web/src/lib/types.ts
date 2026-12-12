@@ -428,7 +428,7 @@ export interface AppStoreApi {
   loadClosed(): Promise<DemoThread[] | null>;
   generateDraft(threadId: string, request?: DraftRequest): Promise<DraftDto>;
   chooseAlternative(threadId: string, request: ChooseAlternativeRequest): Promise<DraftDto>;
-  send(threadId: string, finalText: string, options?: { asVoice?: boolean }): Promise<SendResult>;
+  send(threadId: string, finalText: string, options?: { asVoice?: boolean; voiceClipId?: string }): Promise<SendResult>;
   setState(threadId: string, state: ThreadState): Promise<unknown>;
   dismissNudge(threadId: string): Promise<unknown>;
   closeDeal(threadId: string, amountMinor: number, dealType: DealType, options?: { note?: string; idempotencyKey?: string }): Promise<unknown>;
@@ -519,7 +519,8 @@ export interface AppStoreApi {
   createSpeakingVoice(request: CreateSpeakingVoiceRequest): Promise<SpeakingVoiceDto>;
   deleteSpeakingVoice(igAccountId?: string): Promise<void>;
   setSpeakingDisclosure(enabled: boolean, igAccountId?: string): Promise<SpeakingVoiceDto>;
-  previewSpeaking(text: string, igAccountId?: string): Promise<AudioPreviewResponse>;
+  /** With draftId: the draft's whole voice note as it will be sent; its clipId is what a voice send approves. */
+  previewSpeaking(text: string, igAccountId?: string, draftId?: string): Promise<AudioPreviewResponse>;
 
   // Settings, account, team
   loadSettings(): Promise<SettingsView | null>;

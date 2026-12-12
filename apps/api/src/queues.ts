@@ -1,6 +1,6 @@
 import { Queue, type Telemetry } from "bullmq";
 import * as Sentry from "@sentry/node";
-import { QUEUES, parseRedisConnection } from "@dealdock/core";
+import { QUEUES, VOICE_DELETION_JOB, parseRedisConnection, type VoiceDeletionJob } from "@dealdock/core";
 
 /** Queue handles shared by API routes; Graph maintenance is API-owned. */
 let ingestionQueue: Queue | null = null;
@@ -55,4 +55,26 @@ export function getRetentionQueue(): Queue {
     retentionQueue = new Queue(QUEUES.retention, { ...bullmqOptions() });
   }
   return retentionQueue;
+}
+
+/**
+ * Start deleting queued cloned voices at their speech vendor (the rows are
+ * already durable): one worker job per deletion, retried with exponential
+ * backoff from a minute to about two hours. If Redis is down the daily
+ * retention tick sweeps the rows anyway, so a failed enqueue is only logged.
+ */
+export async function enqueueVendorVoiceDeletions(deletionIds: Array<string | null | undefined>, log: { warn: (msg: string) => void }) {
+  for (const deletionId of deletionIds) {
+    if (!deletionId) continue;
+    const data: VoiceDeletionJob = { deletionId };
+    await getRetentionQueue()
+      .add(VOICE_DELETION_JOB, data, {
+        jobId: `${VOICE_DELETION_JOB}-${deletionId}`,
+        attempts: 8,
+        backoff: { type: "exponential", delay: 60_000 },
+        removeOnComplete: true,
+        removeOnFail: 1000,
+      })
+      .catch(() => log.warn("vendor voice deletion not enqueued; the daily retention tick will sweep it"));
+  }
 }
