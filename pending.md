@@ -57,15 +57,17 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 - [ ] Clerk: an expired session after Meta's login didn't recover through the server-side handshake. The in-app `/sign-in` covers it. **In review: #21** (logs `x-clerk-auth-reason` on every Clerk redirect, `@clerk/nextjs` 6.39.12). After merge, read that log line the next time it happens.
 - [ ] Clerk advisory [GHSA-wpqf-h9rq-rg73](https://github.com/clerk/javascript/security/advisories/GHSA-wpqf-h9rq-rg73) in the API: `@clerk/backend` 1.34.0 is in the affected range, and the fix needs a major bump to 2.x. Only exploitable if the Clerk instance issues OIDC ID tokens (an OAuth application using Clerk as the identity provider), which DealDock doesn't today. Do it before adding one.
 - [ ] Remove each feature flag once its feature is fully live in production (AGENTS.md "Feature flags"). The trigger for each is listed with its item: invoices after the CA sign-off, the `META_*` flags after Meta's reviews.
-- [ ] Previously learned influence: offer a provenance-aware reset or rebuild after sample exclusion. Forward filtering and stale-result rejection exist; exclusion doesn't erase rules or style-card influence already learned.
+- [ ] Previously learned influence after a sample is excluded. **In review: #22** ("Rebuild style" in Voice Studio resets learned rules and the card, and re-measures from the replies kept). Possible follow-up: replay the stored `Draft.editSignals`, so edit habits come back at once instead of with later sends.
 - [ ] Hosting files (Dockerfiles, compose, Caddy, backup cron), only if moving to a VPS.
 
 ## Speaking voice (off; all of these before any creator uses it)
 
-- [ ] **Consent ownership:** map the person authorized to grant writing or speaking consent to the particular creator account. An organization role alone isn't enough.
-- [ ] **Speaking-voice deletion:** keep vendor voice ids until deletion succeeds; use durable, retryable deletion when a voice is replaced or withdrawn.
-- [ ] **Audio approval:** bind approval to the exact previewed clip, text and voice revision, and prevent duplicate synthesis.
-- [ ] **Synthetic-audio disclosure:** India's IT Rules have required a "prominently prefixed audio disclosure" since 20 February 2026. Today the disclosure is a separate, best-effort text. Add a spoken prefix to the clip, treat a missing disclosure as a failed send, and get legal review. See [the workflow review](docs/workflow-and-functionality-review-2026-11-04.md).
+The first four are in review as **#23**.
+
+- [ ] **Consent ownership:** map the person authorized to grant writing or speaking consent to the particular creator account. An organization role alone isn't enough. #23 adds `IgAccount.consentSeatId` and enforces it. Left: an in-app way to name that person (today only `setAccountConsentSeat`, with no route or UI). Until then, agency (roster) workspaces can't turn on speaking voice, and their writing consent stays the owner's call.
+- [ ] **Speaking-voice deletion:** keep vendor voice ids until deletion succeeds; use durable, retryable deletion when a voice is replaced or withdrawn. Done in #23. Left: an alert for rows stuck as `provider_unconfigured`, and a voice cloned just before an API crash is never recorded for deletion.
+- [ ] **Audio approval:** bind approval to the exact previewed clip, text and voice revision, and prevent duplicate synthesis. Done in #23.
+- [ ] **Synthetic-audio disclosure:** India's IT Rules have required a "prominently prefixed audio disclosure" since 20 February 2026. #23 speaks the prefix in the clip (Hindi for Devanagari replies, English otherwise) and fails the send without it. Left: legal review of the wording (and a native speaker for the Hindi), and whether disclosure should be required outside India too. See [the workflow review](docs/workflow-and-functionality-review-2026-11-04.md).
 - [ ] **Speech provider and rights:** account-specific consent and rights, processor terms, deletion proof, listening tests per language, and real Meta audio delivery.
 
 ## Learn from the pilot
