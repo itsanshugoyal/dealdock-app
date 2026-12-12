@@ -191,6 +191,8 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     const second = await start();
     expect(await deletion(second.replacedDeletionId)).toMatchObject({ orgId, provider: "mock", externalVoiceId: `mock-voice-1-${orgId}`, reason: "replaced", deletedAt: null });
     expect(await prisma.audioAsset.count({ where: { id: { in: first.assetIds } } })).toBe(0);
+    // A new revision, so voice notes approved in the old voice can't be sent.
+    expect(await prisma.speakingVoice.findUniqueOrThrow({ where: { id: second.voiceId } })).toMatchObject({ revision: 2 });
     // A late answer for the superseded attempt is ignored, and its vendor voice is queued for deletion, not forgotten.
     const stale = await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, provider: "mock", externalVoiceId: `stale-${orgId}` });
     expect(stale.applied).toBe(false);
@@ -295,6 +297,42 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     // A seat of another workspace can't be named, and the change is audited.
     await expect(db.setAccountConsentSeat(agency.orgId, other.id, solo.seat.id)).rejects.toThrow("seat_not_in_org");
     expect(await prisma.auditLog.count({ where: { orgId: agency.orgId, action: "voice.consent_person_set", entityId: other.id } })).toBe(1);
+  }, 60_000);
+
+  it("binds a voice-note clip to its draft, voice revision and words, and makes it once", async () => {
+    const { orgId } = await organization();
+    const binding = { draftId: `draft-${orgId}`, voiceId: `voice-${orgId}`, voiceRevision: 1, text: "This is an AI-generated voice note. Sharing my rates now!" };
+    const keep = () => new Date(Date.now() + 60_000);
+    const claimedId = (claim: Awaited<ReturnType<typeof db.claimVoiceNoteClip>>) => {
+      if (claim.status !== "claimed") throw new Error(`not claimed: ${claim.status}`);
+      return claim.clipId;
+    };
+
+    // Two concurrent previews: exactly one makes the clip, the other is told it's in progress.
+    const claims = await Promise.all([db.claimVoiceNoteClip(orgId, binding), db.claimVoiceNoteClip(orgId, binding)]);
+    expect(claims.map((claim) => claim.status).sort()).toEqual(["busy", "claimed"]);
+    const clipId = claimedId(claims.find((claim) => claim.status === "claimed")!);
+    // Nothing is sendable or served before its audio is stored.
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBe(false);
+    expect(await db.getAudioAssetForDelivery(clipId)).toBeNull();
+    expect(await db.fillVoiceNoteClip(orgId, clipId, { bytes: clip(), mimeType: "audio/wav", durationMs: 900 }, keep())).toBe(true);
+    // The same draft, revision and words reuse the clip: nothing is synthesized again.
+    expect(await db.claimVoiceNoteClip(orgId, binding)).toMatchObject({ status: "ready", clipId, mimeType: "audio/wav" });
+
+    // Any change since the preview voids the approval.
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, text: `${binding.text}!` }, keep())).toBe(false);
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, voiceRevision: 2 }, keep())).toBe(false);
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, draftId: `other-${orgId}` }, keep())).toBe(false);
+    expect(await db.takeApprovedVoiceNoteClip((await organization()).orgId, clipId, binding, keep())).toBe(false);
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBe(true);
+
+    // A failed synthesis frees its claim at once, and an expired clip is made again.
+    const edited = { ...binding, text: "This is an AI-generated voice note. Rates attached." };
+    await db.releaseVoiceNoteClip(orgId, claimedId(await db.claimVoiceNoteClip(orgId, edited)));
+    expect((await db.claimVoiceNoteClip(orgId, edited)).status).toBe("claimed");
+    await prisma.audioAsset.update({ where: { id: clipId }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBe(false);
+    expect(await db.claimVoiceNoteClip(orgId, binding)).toEqual({ status: "claimed", clipId });
   }, 60_000);
 
   it("serves only unexpired clips through the signed-link read", async () => {

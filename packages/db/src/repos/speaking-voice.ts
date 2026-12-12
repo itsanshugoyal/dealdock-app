@@ -143,7 +143,8 @@ export async function startSpeakingVoice(
     const voice = await tx.speakingVoice.upsert({
       where: { igAccountId },
       create: { orgId, igAccountId, ...data },
-      update: data, // keeps the creator's disclosure choice
+      // Keeps the creator's disclosure choice; a new revision voids clips approved in the old voice.
+      update: { ...data, revision: { increment: 1 } },
       select: { id: true },
     });
     const replacedDeletionId = previous?.externalVoiceId

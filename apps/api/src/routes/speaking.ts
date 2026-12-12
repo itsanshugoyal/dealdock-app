@@ -3,6 +3,7 @@ import { z } from "zod";
 import { VOICE_CLIP_LIMITS, acknowledgesVoiceConsent, type AudioPreviewResponse, type SpeakingVoiceDto } from "@dealdock/core";
 import {
   completeSpeakingVoice,
+  getDraftForSend,
   getReadySpeakingVoice,
   getSpeakingVoiceSummary,
   isConsentSeat,
@@ -16,7 +17,7 @@ import { requireAuth, type AuthContext } from "../auth";
 import { AccountRef, IgAccountId, requireIgAccount, requirePermission, requireWritable } from "../guards";
 import { can } from "../permissions";
 import { enqueueVendorVoiceDeletions } from "../queues";
-import { synthesizeVoiceClip } from "../voice-clip";
+import { VOICE_NOTE_KEEP_MS, previewVoiceNote, synthesizeVoiceClip, voiceNoteBinding } from "../voice-clip";
 
 /**
  * Speaking voice (F9): the creator's cloned voice for voice-note replies.
@@ -56,8 +57,10 @@ const SettingsBody = z.object({
 
 const PreviewBody = z.object({
   igAccountId: IgAccountId.optional(),
-  text: z.string().trim().min(1).max(VOICE_CLIP_LIMITS.previewMaxChars),
-});
+  /** A draft's voice note: the preview is the exact clip a send of this text carries (threads.ts). */
+  draftId: z.string().min(1).max(100).optional(),
+  text: z.string().trim().min(1).max(VOICE_CLIP_LIMITS.noteMaxChars),
+}).refine((body) => body.draftId !== undefined || body.text.length <= VOICE_CLIP_LIMITS.previewMaxChars);
 
 /** Strict base64 (no data: URL, no whitespace) so a malformed upload fails loudly. */
 function decodeBase64(value: string): Buffer | null {
@@ -191,8 +194,11 @@ export async function speakingRoutes(app: FastifyInstance) {
   });
 
   /**
-   * "Listen in your voice": synthesize a short text for the creator or an
-   * approver to hear before sending. The clip expires in an hour; nothing is sent.
+   * "Listen in your voice": synthesize a short text for the creator to hear.
+   * With a draftId it is the approver's preview of that draft's voice note:
+   * the whole note as it will be sent (disclosure included), made once per
+   * draft, voice revision and text, and the only clip the send gate accepts
+   * (clipId). Nothing is sent here.
    */
   app.post("/voice/speaking/preview", { preHandler: [requireAuth, requireWritable, requirePermission("send")] }, async (req, reply) => {
     const auth = req.auth!;
@@ -200,21 +206,38 @@ export async function speakingRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
     const provider = createSpeechProvider();
     if (!provider) return reply.code(409).send({ error: "speech_unavailable" });
-    const account = await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
+    const { draftId, text } = parsed.data;
+    const draft = draftId ? await getDraftForSend(auth.orgId, draftId) : null;
+    if (draftId && !draft) return reply.code(404).send({ error: "draft_not_found_or_already_sent" });
+    // Email and invoice notes never go as voice notes (threads.ts), so their audio is never made.
+    if (draft && (draft.thread.igAccount.provider === "gmail" || draft.invoiceId)) return reply.code(409).send({ error: "voice_not_supported" });
+    const account = draft ? draft.thread.igAccount : await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
     if (!account) return reply;
     const voice = await getReadySpeakingVoice(auth.orgId, account.id, provider.kind);
     if (!voice) return reply.code(409).send({ error: "speaking_voice_not_ready" });
-    const clip = await synthesizeVoiceClip(auth.orgId, provider, {
-      externalVoiceId: voice.externalVoiceId,
-      text: parsed.data.text,
-      keepMs: PREVIEW_TTL_SECONDS * 1000,
-      linkTtlSeconds: PREVIEW_TTL_SECONDS,
-      publicLink: false,
-    });
+    const clip = draft
+      ? await previewVoiceNote(auth.orgId, provider, voice.externalVoiceId, voiceNoteBinding(draft.id, voice, text), {
+          keepMs: VOICE_NOTE_KEEP_MS,
+          linkTtlSeconds: PREVIEW_TTL_SECONDS,
+        })
+      : await synthesizeVoiceClip(auth.orgId, provider, {
+          externalVoiceId: voice.externalVoiceId,
+          text,
+          keepMs: PREVIEW_TTL_SECONDS * 1000,
+          linkTtlSeconds: PREVIEW_TTL_SECONDS,
+        });
+    if ("busy" in clip) {
+      return reply.code(409).send({ error: "voice_preview_in_progress", hint: "This voice note is still being made. Try again in a moment." });
+    }
     if ("failed" in clip) {
       req.log.warn({ code: clip.failed }, "voice preview failed");
       return reply.code(502).send({ error: "speech_synthesis_failed" });
     }
-    return { url: clip.url, mimeType: clip.mimeType, expiresAt: clip.expiresAt.toISOString() } satisfies AudioPreviewResponse;
+    return {
+      url: clip.url,
+      mimeType: clip.mimeType,
+      expiresAt: clip.expiresAt.toISOString(),
+      ...(draft ? { clipId: clip.assetId } : {}),
+    } satisfies AudioPreviewResponse;
   });
 }

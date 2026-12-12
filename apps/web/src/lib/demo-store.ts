@@ -178,6 +178,8 @@ class DemoStore implements AppStoreApi {
   private insightsMonths = 6;
   private auditLimit = 100;
   private voiceAccount = DEMO_ACCOUNT_ID;
+  /** Draft voice-note previews, as the API binds them: a send must carry the clip made for its draft and exact text. */
+  private voiceClips = new Map<string, { draftId: string; text: string }>();
   private initializing: Promise<void> | null = null;
 
   init() {
@@ -503,7 +505,7 @@ class DemoStore implements AppStoreApi {
     this.emit();
     return thread.draft;
   }
-  async send(threadId: string, finalText: string, options: { asVoice?: boolean } = {}): Promise<SendResult> {
+  async send(threadId: string, finalText: string, options: { asVoice?: boolean; voiceClipId?: string } = {}): Promise<SendResult> {
     await this.init();
     const thread = this.thread(threadId);
     const draft = thread?.draft;
@@ -516,6 +518,11 @@ class DemoStore implements AppStoreApi {
     const invoice = draft.invoiceId ? (this.s.deals ?? []).flatMap((deal) => deal.invoices ?? []).find((item) => item.id === draft.invoiceId) : undefined;
     if (draft.invoiceId && invoice?.status !== "issued") throw demoError(409, "invoice_not_open", "This invoice was paid or voided. Draft a new note to send.");
     if (invoice && options.asVoice) throw demoError(409, "voice_not_supported", "An invoice goes as text with its PDF, not as a voice note.");
+    if (options.asVoice) {
+      if (!options.voiceClipId) throw demoError(409, "voice_preview_required", "Listen to the voice note first. You approve the exact clip that goes out.");
+      const clip = this.voiceClips.get(options.voiceClipId);
+      if (clip?.draftId !== draft.id || clip.text !== finalText) throw demoError(409, "voice_preview_stale", "The reply changed since you listened. Listen again, then send.");
+    }
     await wait(400);
     const messageId = `m-out-${now}`;
     thread.messages.push({
@@ -1177,13 +1184,17 @@ class DemoStore implements AppStoreApi {
     this.emit();
     return this.s.speaking;
   }
-  async previewSpeaking(text: string): Promise<AudioPreviewResponse> {
+  async previewSpeaking(text: string, _igAccountId?: string, draftId?: string): Promise<AudioPreviewResponse> {
     if (this.s.speaking.status !== "ready") throw demoError(409, "speaking_voice_not_ready", "Set up your speaking voice first.");
     await wait(400);
     // Demo audio is a tone per word (clearly not a voice); the real API returns the cloned voice.
     const bytes = toneWav(text);
     const url = typeof URL.createObjectURL === "function" ? URL.createObjectURL(new Blob([bytes.slice().buffer], { type: "audio/wav" })) : wavDataUrl(bytes);
-    return { url, mimeType: "audio/wav", expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() };
+    const preview = { url, mimeType: "audio/wav", expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() };
+    if (!draftId) return preview;
+    const clipId = `demo-clip-${this.voiceClips.size + 1}`;
+    this.voiceClips.set(clipId, { draftId, text });
+    return { ...preview, clipId };
   }
 
   // ── Settings, account, team ────────────────────────────────────────────

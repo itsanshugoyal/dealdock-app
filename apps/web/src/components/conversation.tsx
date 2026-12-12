@@ -61,6 +61,8 @@ export function Conversation({ id }: { id: string }) {
   const [purposeDeal, setPurposeDeal] = useState<string | null>(null);
   const [drafting, setDrafting] = useState<string | null>(null);
   const [asVoice, setAsVoice] = useState(false);
+  // The voice note last heard in full: a voice send approves exactly that clip, for that draft and those words.
+  const [voiceClip, setVoiceClip] = useState<{ draftId: string; text: string; clipId: string } | null>(null);
   // Extra reply options stay open for one draft version; a new draft starts collapsed.
   const [optionsFor, setOptionsFor] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"deal" | "why" | "sender" | null>(params?.get("record") === "1" ? "deal" : null);
@@ -115,7 +117,9 @@ export function Conversation({ id }: { id: string }) {
   const writingConsent = settings.data?.voiceConsent.find((item) => item.igAccountId === view?.igAccountId)?.consented;
   // A closed conversation still takes a recap or a payment reminder for one of its deals.
   const canReply = Boolean(view && (view.state !== "closed" || draft?.purpose) && !reviewItem && windowInfo?.canSend && !needsReconnect && writingConsent !== false);
-  const sendDisabled = !text.trim() || !draft || Boolean(view?.sendInFlight);
+  const voiceSend = asVoice && Boolean(view?.canSendVoice);
+  const voiceClipId = voiceClip && voiceClip.draftId === draft?.id && voiceClip.text === text.trim() ? voiceClip.clipId : null;
+  const sendDisabled = !text.trim() || !draft || Boolean(view?.sendInFlight) || (voiceSend && !voiceClipId);
 
   // Neighbours for "next conversation".
   const queue = useMemo(() => threads.filter((t) => needsYou(t) && (!account || t.igAccountId === account)).sort(byValueDesc), [threads, account]);
@@ -259,7 +263,7 @@ export function Conversation({ id }: { id: string }) {
       toast: false,
       message: `Sending to ${atHandle(handle)}`,
       commit: async () => {
-        const sent = await appStore.send(view.id, finalText, { asVoice: asVoice && view.canSendVoice });
+        const sent = await appStore.send(view.id, finalText, { asVoice: voiceSend, voiceClipId: voiceClipId ?? undefined });
         setResult(sent);
         setLearned(sent.learned ?? []);
       },
@@ -593,7 +597,14 @@ export function Conversation({ id }: { id: string }) {
 
               {/* An invoice goes as text with its PDF, never as a voice note. */}
               {view.canSendVoice && phase === "editing" && draft && !draftInvoice && (
-                <VoiceToggle checked={asVoice} onChange={setAsVoice} text={text} igAccountId={view.igAccountId ?? undefined} />
+                <VoiceToggle
+                  checked={asVoice}
+                  onChange={setAsVoice}
+                  text={text}
+                  draftId={draft.id}
+                  onPreviewed={(preview) => setVoiceClip({ draftId: draft.id, ...preview })}
+                  needsPreview={asVoice && !voiceClipId}
+                />
               )}
 
               {actionError && <div role="alert" className="rounded-2xl bg-danger-tint px-3 py-2 text-[14px] text-danger"><p>{actionError}</p>{view.igAccountId && /permission|consent/i.test(actionError) && <Link href={`/voice?account=${encodeURIComponent(view.igAccountId)}`} className="mt-2 inline-block font-semibold underline underline-offset-4">Review this creator's voice permissions</Link>}</div>}
@@ -763,11 +774,22 @@ function groupByDay(messages: DemoMessage[], now: number, locale: string, timezo
   return days;
 }
 
-function VoiceToggle({ checked, onChange, text, igAccountId }: { checked: boolean; onChange: (value: boolean) => void; text: string; igAccountId?: string }) {
+function VoiceToggle({ checked, onChange, text, draftId, onPreviewed, needsPreview }: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  text: string;
+  draftId: string;
+  onPreviewed: (preview: { clipId: string; text: string }) => void;
+  /** Voice is on but this exact reply hasn't been heard yet: sending waits for a listen. */
+  needsPreview: boolean;
+}) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-surface px-3 py-2 shadow-card">
-      <Switch checked={checked} onChange={onChange} label={<span className="text-[14px] font-semibold">Send as a voice note in your voice</span>} className="flex-1 items-center" />
-      <ListenButton text={text} igAccountId={igAccountId} />
+    <div className="rounded-2xl bg-surface px-3 py-2 shadow-card">
+      <div className="flex items-center gap-3">
+        <Switch checked={checked} onChange={onChange} label={<span className="text-[14px] font-semibold">Send as a voice note in your voice</span>} className="flex-1 items-center" />
+        <ListenButton text={text} draftId={draftId} onPreviewed={onPreviewed} />
+      </div>
+      {needsPreview && <p className="mt-1 text-caption text-ink-3">Listen first. You approve the exact voice note that goes out.</p>}
     </div>
   );
 }

@@ -75,6 +75,16 @@ describe("demo store parity with the API store", () => {
     await vi.advanceTimersByTimeAsync(2_600);
     await demoStore.loadVoice();
     expect(demoStore.getSnapshot().voice.data?.speaking.status).toBe("ready");
+
+    // As the API: a voice note goes out only as the clip heard for that draft and those exact words.
+    await expect(demoStore.send("t-rhea", draft.body, { asVoice: true })).rejects.toMatchObject({ code: "voice_preview_required" });
+    const previewing = demoStore.previewSpeaking(draft.body, undefined, draft.id);
+    await vi.advanceTimersByTimeAsync(400);
+    const { clipId } = await previewing;
+    await expect(demoStore.send("t-rhea", `${draft.body}!`, { asVoice: true, voiceClipId: clipId })).rejects.toMatchObject({ code: "voice_preview_stale" });
+    const sending = demoStore.send("t-rhea", draft.body, { asVoice: true, voiceClipId: clipId });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await sending).toMatchObject({ sent: true });
   });
 
   it("follows the API's follow-up rule with the org's delay, and a dismissal restarts the clock", async () => {

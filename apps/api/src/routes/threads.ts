@@ -19,18 +19,18 @@ import {
   TokenExpiredError,
   type MessagingProvider,
 } from "@dealdock/messaging";
-import { DEAL_TYPES, computeReplyWindow, needsHumanAgentTag, withSpokenDisclosure, type SendResponse } from "@dealdock/core";
+import { DEAL_TYPES, VOICE_CLIP_LIMITS, computeReplyWindow, needsHumanAgentTag, type SendResponse } from "@dealdock/core";
 import { summarizeLearnedSignals } from "@dealdock/ai";
-import { attachVoiceNoteToMessage, getInvoice, getReadySpeakingVoice } from "@dealdock/db";
+import { attachVoiceNoteToMessage, getInvoice, getReadySpeakingVoice, takeApprovedVoiceNoteClip } from "@dealdock/db";
 import { createSpeechProvider } from "@dealdock/speech";
 import { requireAuth } from "../auth";
 import { requirePermission, requireWritable } from "../guards";
 import { getGraphAdapter } from "../graph";
 import { getGmailProvider, gmailAccount } from "../gmail";
 import { FEATURE_DISABLED, isFeatureEnabled, isHumanAgentEnabled } from "../feature-flags";
-import { synthesizeVoiceClip } from "../voice-clip";
+import { VOICE_NOTE_KEEP_MS, voiceNoteBinding } from "../voice-clip";
 import { invoiceFileName, renderInvoicePdf } from "../invoice-pdf";
-import { publicInvoiceUrl, signInvoicePath } from "../media-sign";
+import { publicInvoiceUrl, publicMediaUrl, signInvoicePath, signMediaPath } from "../media-sign";
 
 /** One adapter instance per provider — the graph and Gmail providers keep rate buckets. */
 const mockAdapter = new MockInstagramAdapter();
@@ -43,14 +43,11 @@ function providerFor(kind: string): MessagingProvider {
 }
 
 /** A voice note stays about a minute long at most (F9). */
-const MAX_VOICE_TEXT = 1000;
+const MAX_VOICE_TEXT = VOICE_CLIP_LIMITS.noteMaxChars;
 /** Meta fetches the clip when the note is sent; an hour leaves room for its retries. */
 const VOICE_URL_TTL_SECONDS = 60 * 60;
 /** Meta fetches an invoice PDF when it is sent; an hour leaves room for its retries. */
 const INVOICE_URL_TTL_SECONDS = 60 * 60;
-/** Generated clips are short-lived copies; the thread keeps the approved words. */
-const VOICE_CLIP_TTL_MS = 24 * 60 * 60_000;
-/** Labels synthetic audio after each voice note unless the creator turned it off (research 03 §5). */
 
 const SendBody = z.object({
   draftId: z.string(),
@@ -59,6 +56,8 @@ const SendBody = z.object({
   idempotencyKey: z.string().min(16).max(200).optional(),
   /** Send the approved text as a voice note in the creator's cloned voice (F9). */
   asVoice: z.boolean().optional(),
+  /** With asVoice: the clip the approver previewed (POST /voice/speaking/preview with this draft). */
+  voiceClipId: z.string().min(1).max(100).optional(),
 });
 
 const CloseBody = z.object({
@@ -92,7 +91,9 @@ export async function threadRoutes(app: FastifyInstance) {
    * Edit distance is computed server-side; the audit row is written in the
    * same transaction as the outbound message. Never auto-send — structurally.
    * asVoice sends the same approved text as a voice note in the creator's
-   * cloned voice (F9); the clip is made before the approval is claimed.
+   * cloned voice (F9): exactly the clip the approver previewed (voiceClipId),
+   * still bound to this draft, voice revision and text; nothing is
+   * synthesized here. Any change since the preview needs a new one.
    */
   app.post("/threads/:id/send", { preHandler: [requireAuth, requireWritable, requirePermission("send")] }, async (req, reply) => {
     const { id } = req.params as { id: string };
@@ -102,8 +103,8 @@ export async function threadRoutes(app: FastifyInstance) {
     if (!parsed.success) {
       return reply.code(400).send({ error: "invalid_body", detail: parsed.error.flatten() });
     }
-    const { draftId, finalText } = parsed.data;
-    // Checked here, before any voice note is synthesized; the claim refuses blank text too.
+    const { draftId, finalText, voiceClipId } = parsed.data;
+    // Checked here, before anything is looked up; the claim refuses blank text too.
     if (!finalText.trim()) return reply.code(400).send({ error: "send_text_required" });
     const asVoice = parsed.data.asVoice === true;
     const idempotencyKey = requestIdempotencyKey(req, parsed.data.idempotencyKey);
@@ -118,6 +119,9 @@ export async function threadRoutes(app: FastifyInstance) {
         error: "voice_text_too_long",
         hint: `A voice note can say up to ${MAX_VOICE_TEXT} characters. Shorten the reply or send it as text.`,
       });
+    }
+    if (asVoice && !voiceClipId) {
+      return reply.code(409).send({ error: "voice_preview_required", hint: "Listen to the voice note first. You approve the exact clip that goes out." });
     }
 
     const approval = { threadId: id, draftId, seatId: auth.seatId, finalText, idempotencyKey, asVoice };
@@ -165,7 +169,7 @@ export async function threadRoutes(app: FastifyInstance) {
     }
     const humanAgentTag = graph && needsHumanAgentTag(replyWindow);
 
-    // Voice-note preconditions, all before anything is synthesized or claimed.
+    // Voice-note preconditions, all before anything is claimed.
     const speech = asVoice ? createSpeechProvider() : null;
     let voice: Awaited<ReturnType<typeof getReadySpeakingVoice>> = null;
     if (asVoice) {
@@ -186,28 +190,20 @@ export async function threadRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: "account_not_active", ...(email ? { hint: "Reconnect this Gmail inbox in Settings → Email." } : {}) });
     }
 
-    // Synthesize before the durable approval: a vendor failure leaves nothing
-    // claimed, so the human simply tries again. The link is signed here too,
-    // so no configuration error can strand a claimed intent.
+    // The approved clip, checked before the durable approval so a stale one
+    // leaves nothing claimed. Its link is signed here too, so no configuration
+    // error can strand a claimed intent.
     let audio: { assetId: string; url: string } | null = null;
-    if (speech && voice) {
-      const clip = await synthesizeVoiceClip(auth.orgId, speech, {
-        externalVoiceId: voice.externalVoiceId,
-        // The disclosure is part of the audio itself, so it can't be lost on its own.
-        text: voice.disclosureEnabled ? withSpokenDisclosure(finalText) : finalText,
-        keepMs: VOICE_CLIP_TTL_MS,
-        linkTtlSeconds: VOICE_URL_TTL_SECONDS,
-        // Mock accounts never fetch the clip, so they need no public origin.
-        publicLink: graph,
-      });
-      if ("failed" in clip) {
-        req.log.warn({ code: clip.failed }, "voice note synthesis failed");
-        return reply.code(502).send({
-          error: "speech_synthesis_failed",
-          hint: "Couldn't make the voice note. Nothing was sent — try again or send it as text.",
+    if (voice && voiceClipId) {
+      const binding = voiceNoteBinding(draftId, voice, finalText);
+      if (!(await takeApprovedVoiceNoteClip(auth.orgId, voiceClipId, binding, new Date(Date.now() + VOICE_NOTE_KEEP_MS)))) {
+        return reply.code(409).send({
+          error: "voice_preview_stale",
+          hint: "The reply or the voice changed since you listened, or the preview expired. Listen again, then send.",
         });
       }
-      audio = { assetId: clip.assetId, url: clip.url };
+      // Mock accounts never fetch the clip, so they need no public origin.
+      audio = { assetId: voiceClipId, url: (graph ? publicMediaUrl : signMediaPath)(voiceClipId, VOICE_URL_TTL_SECONDS) };
     }
 
     // The PDF is rendered (email) or its link signed (DM) before the approval

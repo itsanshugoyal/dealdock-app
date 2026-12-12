@@ -309,6 +309,8 @@ export interface SendRequest {
   idempotencyKey?: string;
   /** Send as a voice note in the creator's cloned voice (requires a ready speaking voice). */
   asVoice?: boolean;
+  /** With asVoice: the clip the approver previewed for this draft and text (AudioPreviewResponse.clipId); exactly that clip is sent. */
+  voiceClipId?: string;
 }
 
 /** A style observation from this send's edit, offered back to the creator ("Noted: you open with 'Heyy'"). */
@@ -456,6 +458,8 @@ export interface AudioPreviewResponse {
   url: string;
   mimeType: string;
   expiresAt: string;
+  /** A preview of a draft's voice note: the clip to approve (SendRequest.voiceClipId). */
+  clipId?: string;
 }
 
 // ── Offers & rate card (draft context; public only through a rate-card link) ──

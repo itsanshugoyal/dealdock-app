@@ -856,6 +856,8 @@ model SpeakingVoice {
   consentedAt       DateTime
   consentSeatId     String?
   disclosureEnabled Boolean             @default(true)
+  // Bumped on every re-recording; an approved voice-note clip is bound to one revision.
+  revision          Int                 @default(1)
   sampleSeconds     Float               @default(0)
   sampleAssetIds    String[]            @default([])
   lastError         String?
@@ -911,6 +913,9 @@ model AudioAsset {
   durationMs Int?
   text       String? // TTS source text or transcript snapshot
   sha256     String
+  // A voice-note clip's binding: hash of the draft, voice, voice revision and spoken text.
+  // Unique, so one approval has one clip and concurrent previews never synthesize twice.
+  bindingKey String?  @unique
 
   createdAt DateTime  @default(now())
   expiresAt DateTime?

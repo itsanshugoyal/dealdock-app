@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
 
@@ -14,7 +14,19 @@ vi.mock("@dealdock/db", async (importOriginal) => ({
   setSpeakingVoiceDisclosure: vi.fn(async () => undefined),
   getSpeakingVoiceSummary: vi.fn(async () => ({ status: "none" })),
   startSpeakingVoice: vi.fn(async () => { throw new Error("must not record"); }),
+  getDraftForSend: vi.fn(async () => draft),
+  getReadySpeakingVoice: vi.fn(async () => voice),
+  claimVoiceNoteClip: vi.fn(),
+  fillVoiceNoteClip: vi.fn(async () => true),
+  releaseVoiceNoteClip: vi.fn(async () => undefined),
+  takeApprovedVoiceNoteClip: vi.fn(async () => true),
+  findSendIntentForRetry: vi.fn(async () => null),
+  getConnectedAccount: vi.fn(async () => ({ accountId: "ig_1", platformUserId: "1784", handle: "asha", accessToken: "token" })),
+  createSendIntentClaim: vi.fn(async () => ({ claimed: false, status: "pending", intentId: "intent_1" })),
 }));
+
+const draft = { id: "draft_1", body: "Hello there", invoiceId: null, thread: { id: "thread_1", igThreadId: "t", participantIgId: "p", lastInboundAt: new Date(), igAccount: { id: "ig_1", igUserId: "1784", handle: "asha", provider: "mock", status: "active" } } };
+const voice = { id: "sv_1", revision: 3, disclosureEnabled: true, externalVoiceId: "mock-voice-1", provider: "mock", status: "ready" };
 
 vi.mock("../src/queues", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/queues")>()),
@@ -85,6 +97,59 @@ describe("consent ownership", () => {
     seat.role = "creator";
     vi.mocked(db.isConsentSeat).mockResolvedValue(false);
     expect((await app.inject({ method: "DELETE", url: "/voice/speaking" })).statusCode).toBe(200);
+  });
+});
+
+describe("voice-note approval", () => {
+  const spoken = "This is an AI-generated voice note. Hello there";
+  const binding = { draftId: "draft_1", voiceId: "sv_1", voiceRevision: 3, text: spoken };
+  const preview = () => app.inject({ method: "POST", url: "/voice/speaking/preview", payload: { draftId: "draft_1", text: "Hello there" } });
+  const send = (body: Record<string, unknown>) => app.inject({
+    method: "POST",
+    url: "/threads/thread_1/send",
+    payload: { draftId: "draft_1", finalText: "Hello there", idempotencyKey: "voice-send-key-0001", asVoice: true, ...body },
+  });
+
+  beforeEach(() => vi.stubEnv("SPEECH_PROVIDER", "mock"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("previews a draft's whole voice note once, bound to the draft, voice revision and spoken words", async () => {
+    vi.mocked(db.claimVoiceNoteClip).mockResolvedValueOnce({ status: "claimed", clipId: "clip_1" });
+    const response = await preview();
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ clipId: "clip_1", mimeType: "audio/wav" });
+    expect(db.claimVoiceNoteClip).toHaveBeenCalledWith("org_1", binding);
+    expect(db.fillVoiceNoteClip).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses a clip already made for the same words, and never synthesizes alongside a request making it", async () => {
+    vi.mocked(db.claimVoiceNoteClip)
+      .mockResolvedValueOnce({ status: "ready", clipId: "clip_1", mimeType: "audio/wav", expiresAt: new Date(Date.now() + 60_000) })
+      .mockResolvedValueOnce({ status: "busy" });
+    expect((await preview()).json()).toMatchObject({ clipId: "clip_1" });
+    const busy = await preview();
+    expect([busy.statusCode, busy.json().error]).toEqual([409, "voice_preview_in_progress"]);
+    expect(db.fillVoiceNoteClip).not.toHaveBeenCalled();
+  });
+
+  it("refuses a voice send nobody listened to", async () => {
+    const response = await send({});
+    expect([response.statusCode, response.json().error]).toEqual([409, "voice_preview_required"]);
+    expect(db.getDraftForSend).not.toHaveBeenCalled();
+  });
+
+  it("refuses a clip whose words or voice changed after the preview, before anything is claimed", async () => {
+    vi.mocked(db.takeApprovedVoiceNoteClip).mockResolvedValueOnce(false);
+    const response = await send({ voiceClipId: "clip_1", finalText: "Hello there!" });
+    expect([response.statusCode, response.json().error]).toEqual([409, "voice_preview_stale"]);
+    expect(db.takeApprovedVoiceNoteClip).toHaveBeenCalledWith("org_1", "clip_1", { ...binding, text: `${spoken}!` }, expect.any(Date));
+    expect(db.createSendIntentClaim).not.toHaveBeenCalled();
+  });
+
+  it("sends exactly the approved clip", async () => {
+    expect((await send({ voiceClipId: "clip_1" })).statusCode).toBe(202);
+    expect(db.takeApprovedVoiceNoteClip).toHaveBeenCalledWith("org_1", "clip_1", binding, expect.any(Date));
+    expect(db.createSendIntentClaim).toHaveBeenCalledWith("org_1", expect.objectContaining({ asVoice: true, audioAssetId: "clip_1" }));
   });
 });
 

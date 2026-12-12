@@ -14,6 +14,8 @@ export const VOICE_CLIP_LIMITS = {
   totalMaxMs: 180_000,
   /** "Listen in your voice" preview text. */
   previewMaxChars: 300,
+  /** A voice-note reply, about a minute spoken (F9); its preview is the whole note. */
+  noteMaxChars: 1000,
 } as const;
 
 /** Take 1, read aloud: the creator's own consent and 18+ attestation (vendor use policy). */
