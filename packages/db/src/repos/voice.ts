@@ -201,7 +201,7 @@ export async function setVoiceConsent(
   await requireSeatInOrg(orgId, seatId);
   return prisma.$transaction(async (tx) => {
     await requireIgAccountInOrg(orgId, igAccountId, tx);
-    if (consented) await requireConsentSeat(orgId, igAccountId, seatId, tx);
+    if (consented) await requireConsentSeat(orgId, igAccountId, seatId, "writing", tx);
 
     const now = new Date();
     const profile = await tx.voiceProfile.upsert({

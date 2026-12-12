@@ -261,7 +261,8 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
   it("takes writing and speaking consent only from the person the creator account belongs to", async () => {
     const solo = await organization();
     // One creator per solo workspace: the creator seat is the account's person by default, and the grant records it.
-    expect(await db.consentSeatOf(solo.orgId, solo.igAccount.id)).toBe(solo.seat.id);
+    expect(await db.consentSeatOf(solo.orgId, solo.igAccount.id, "writing")).toBe(solo.seat.id);
+    expect(await db.consentSeatOf(solo.orgId, solo.igAccount.id, "speaking")).toBe(solo.seat.id);
     await db.setVoiceConsent(solo.orgId, solo.igAccount.id, solo.seat.id, true);
     expect(await prisma.voiceProfile.findUniqueOrThrow({ where: { igAccountId: solo.igAccount.id } })).toMatchObject({ enabled: true, consentSeatId: solo.seat.id });
 
@@ -278,15 +279,19 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
       consentTake: take(15_000), sampleTakes: [take(35_000), take(35_000)],
     });
 
-    // The org role alone is not enough: nobody may consent until the account's person is set.
-    expect(await db.consentSeatOf(agency.orgId, agency.igAccount.id)).toBeNull();
-    await expect(db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, true)).rejects.toMatchObject({ code: "consent_person_required", status: 403 });
-    await expect(record(agency.seat.id)).rejects.toThrow("consent_person_required");
+    // Unmapped: writing consent stays the agency owner's call (as before), but nobody may
+    // clone a voice by org role alone until the account's person is set.
+    expect(await db.consentSeatOf(agency.orgId, agency.igAccount.id, "writing")).toBe(agency.seat.id);
+    expect(await db.consentSeatOf(agency.orgId, agency.igAccount.id, "speaking")).toBeNull();
+    await db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, true);
+    await expect(record(agency.seat.id)).rejects.toMatchObject({ code: "consent_person_required", status: 403 });
+    await db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, false);
 
     await db.setAccountConsentSeat(agency.orgId, other.id, talent.id);
-    expect(await db.consentSeatOf(agency.orgId, inbox.id)).toBe(talent.id); // a channel inbox answers to its creator account
+    expect(await db.consentSeatOf(agency.orgId, inbox.id, "speaking")).toBe(talent.id); // a channel inbox answers to its creator account
     await expect(db.setAccountConsentSeat(agency.orgId, inbox.id, talent.id)).rejects.toThrow("consent_person_on_creator_account");
-    expect(await db.isConsentSeat(agency.orgId, other.id, agency.seat.id)).toBe(false);
+    // Once mapped, only that person may grant either consent.
+    expect(await db.isConsentSeat(agency.orgId, other.id, agency.seat.id, "writing")).toBe(false);
     await expect(db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, true)).rejects.toThrow("consent_person_required");
     await db.setVoiceConsent(agency.orgId, other.id, talent.id, true);
     expect(await prisma.voiceProfile.findUniqueOrThrow({ where: { igAccountId: other.id } })).toMatchObject({ enabled: true, consentSeatId: talent.id });

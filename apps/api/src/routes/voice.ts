@@ -148,7 +148,7 @@ async function voiceStudio(orgId: OrgId, account: { id: string; handle: string }
     listVoiceRules(orgId, account.id),
     getVoiceMetrics(orgId, account.id),
     getSpeakingVoiceSummary(orgId, account.id),
-    isConsentSeat(orgId, account.id, seatId),
+    isConsentSeat(orgId, account.id, seatId, "writing"),
   ]);
   const samples = state.consent.granted ? studioSamples(await loadVoiceCorpus(orgId, account.id), state.excludedMessageIds) : [];
   return {
@@ -356,7 +356,7 @@ export async function voiceRoutes(app: FastifyInstance) {
     const auth = req.auth!;
     const account = await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
     if (!account) return reply;
-    if (!(await isConsentSeat(auth.orgId, account.id, auth.seatId))) {
+    if (!(await isConsentSeat(auth.orgId, account.id, auth.seatId, "writing"))) {
       if (parsed.data.consented) return reply.code(403).send({ error: "consent_person_required", hint: CONSENT_PERSON_HINT });
       if (!can(auth.role, "manage_settings")) return reply.code(403).send({ error: "forbidden", action: "manage_settings" });
     }

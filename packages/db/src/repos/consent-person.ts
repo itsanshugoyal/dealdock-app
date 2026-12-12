@@ -7,34 +7,38 @@ import { creatorAccountOf, requireSeatInOrg } from "../seat-scope";
 
 type ScopeClient = Pick<Prisma.TransactionClient, "seat" | "igAccount">;
 
+/** Writing consent lets DealDock learn how an account writes; speaking consent clones a person's voice. */
+export type ConsentPurpose = "writing" | "speaking";
+
 /**
  * Consent ownership: writing- and speaking-voice consent for a creator account
- * comes from the person the account belongs to, never from an org role alone.
- * IgAccount.consentSeatId names that person. Without it, a solo or studio
- * workspace (one creator by design) falls back to its creator seat. An agency
- * (roster) workspace has no fallback: its owner may manage several creators,
- * so nobody can consent for an account until its own person is set.
+ * comes from the person the account belongs to. IgAccount.consentSeatId names
+ * that person. Without it, a solo or studio workspace (one creator by design)
+ * falls back to its creator seat. An agency (roster) workspace falls back to
+ * it for writing only, the agency's own call as it already runs the account;
+ * speaking consent there needs the account's own person to be set.
+ * shortcut: roster writing consent falls back to the owner seat until an in-app way to name the account's person exists (pending.md).
  * A channel inbox (Gmail) answers to its creator account.
  */
-export async function consentSeatOf(orgId: OrgId, igAccountId: string, client: ScopeClient = prisma): Promise<string | null> {
+export async function consentSeatOf(orgId: OrgId, igAccountId: string, purpose: ConsentPurpose, client: ScopeClient = prisma): Promise<string | null> {
   const creatorId = await creatorAccountOf(orgId, igAccountId, client);
   const account = await client.igAccount.findFirst({
     where: { id: creatorId, orgId },
     select: { consentSeatId: true, org: { select: { tier: true } } },
   });
   if (account?.consentSeatId) return account.consentSeatId;
-  if (!account || account.org.tier === "roster") return null;
+  if (!account || (account.org.tier === "roster" && purpose === "speaking")) return null;
   const creator = await client.seat.findFirst({ where: { orgId, role: "creator" }, orderBy: { createdAt: "asc" }, select: { id: true } });
   return creator?.id ?? null;
 }
 
-export async function isConsentSeat(orgId: OrgId, igAccountId: string, seatId: string, client: ScopeClient = prisma) {
-  return (await consentSeatOf(orgId, igAccountId, client)) === seatId;
+export async function isConsentSeat(orgId: OrgId, igAccountId: string, seatId: string, purpose: ConsentPurpose, client: ScopeClient = prisma) {
+  return (await consentSeatOf(orgId, igAccountId, purpose, client)) === seatId;
 }
 
 /** Granting consent needs the account's own person; anyone else gets 403 consent_person_required. */
-export async function requireConsentSeat(orgId: OrgId, igAccountId: string, seatId: string, client: ScopeClient = prisma) {
-  if (!(await isConsentSeat(orgId, igAccountId, seatId, client))) throw new DomainError("consent_person_required", 403);
+export async function requireConsentSeat(orgId: OrgId, igAccountId: string, seatId: string, purpose: ConsentPurpose, client: ScopeClient = prisma) {
+  if (!(await isConsentSeat(orgId, igAccountId, seatId, purpose, client))) throw new DomainError("consent_person_required", 403);
 }
 
 /**

@@ -113,7 +113,7 @@ export async function startSpeakingVoice(
     await requireSeatInOrg(orgId, input.seatId, tx);
     const igAccountId = await lockAccount(tx, orgId, input.igAccountId);
     // Only the person the account belongs to may clone their own voice (research 03 §5), never an org role.
-    await requireConsentSeat(orgId, igAccountId, input.seatId, tx);
+    await requireConsentSeat(orgId, igAccountId, input.seatId, "speaking", tx);
     const previous = await tx.speakingVoice.findFirst({ where: { orgId, igAccountId } });
     const takes = [
       { kind: "consent" as const, ...input.consentTake },

@@ -88,7 +88,7 @@ const CONSENT_PERSON_HINT = "Only the creator this account belongs to can record
 
 /** Revoking and the disclosure setting: the voice's own person, or the workspace owner (manage_voice). */
 async function mayManageVoice(auth: AuthContext, igAccountId: string) {
-  return can(auth.role, "manage_voice") || isConsentSeat(auth.orgId, igAccountId, auth.seatId);
+  return can(auth.role, "manage_voice") || isConsentSeat(auth.orgId, igAccountId, auth.seatId, "speaking");
 }
 
 export async function speakingRoutes(app: FastifyInstance) {
@@ -114,7 +114,7 @@ export async function speakingRoutes(app: FastifyInstance) {
     if (!account) return reply;
     const igAccountId = account.id;
     // Checked again under the account lock in startSpeakingVoice.
-    if (!(await isConsentSeat(auth.orgId, igAccountId, auth.seatId))) {
+    if (!(await isConsentSeat(auth.orgId, igAccountId, auth.seatId, "speaking"))) {
       return reply.code(403).send({ error: "consent_person_required", hint: CONSENT_PERSON_HINT });
     }
 
