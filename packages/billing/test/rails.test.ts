@@ -106,6 +106,38 @@ describe("Razorpay rail", () => {
     expect(new PaddleRail({ apiKey: "a", priceIds: { solo: "p1", studio: "p2", roster: "" } }).configured).toBe(false);
   });
 
+  describe("finds a stale claim's subscription", () => {
+    const since = new Date("2026-11-21T09:45:00Z");
+    const other = (i: number) => ({ id: `sub_other${i}`, status: "created", notes: { orgId: "org_other" } });
+    const lookup = (pages: Array<{ status?: number; body: unknown }>, urls: string[] = []) =>
+      new RazorpayRail({ keyId: "k", keySecret: "s", fetchImpl: fakeFetch((url) => { urls.push(url); return pages[urls.length - 1]!; }) });
+
+    it("pages through everything created since the claim and returns the org's live one", async () => {
+      const urls: string[] = [];
+      const rail = lookup([
+        { body: { items: Array.from({ length: 100 }, (_, i) => other(i)) } },
+        { body: { items: [
+          { id: "sub_old", status: "cancelled", notes: { orgId: "org1" } },
+          { id: "sub_live", status: "created", short_url: "https://rzp.io/i/live", notes: { orgId: "org1" } },
+          { id: "sub_nonotes", status: "created", notes: [] },
+        ] } },
+      ], urls);
+      await expect(rail.findCreated("org1", since)).resolves.toEqual({ externalId: "sub_live", checkoutUrl: "https://rzp.io/i/live" });
+      expect(urls[0]).toContain(`from=${since.getTime() / 1000}&count=100&skip=0`);
+      expect(urls[1]).toContain("skip=100");
+    });
+
+    it("returns null when the rail definitely has none", async () => {
+      await expect(lookup([{ body: { entity: "collection", count: 1, items: [other(1)] } }]).findCreated("org1", since)).resolves.toBeNull();
+    });
+
+    it("throws when the lookup fails or finds more than one", async () => {
+      await expect(lookup([{ status: 503, body: { error: { description: "down" } } }]).findCreated("org1", since)).rejects.toThrow(/lookup failed/);
+      const two = { body: { items: [{ id: "sub_a", status: "created", notes: { orgId: "org1" } }, { id: "sub_b", status: "authenticated", notes: { orgId: "org1" } }] } };
+      await expect(lookup([two]).findCreated("org1", since)).rejects.toThrow(/2 live subscriptions/);
+    });
+  });
+
   it("returns a reconciliation snapshot with period end rather than an invented event", async () => {
     const rail = new RazorpayRail({
       keyId: "k",
@@ -185,7 +217,9 @@ describe("Paddle rail", () => {
       priceIds: { solo: "pri_solo_usd" },
       fetchImpl: fakeFetch((url, init) => {
         expect(url).toContain("/transactions");
-        expect(init?.headers).toMatchObject({ "Idempotency-Key": "first-invoice-org2-20261028" });
+        // Paddle ignores client idempotency keys; the key rides in custom_data for the dashboard instead.
+        expect(init?.headers).not.toHaveProperty("Idempotency-Key");
+        expect(JSON.parse(String(init?.body)).custom_data).toEqual({ orgId: "org2", tier: "solo", requestKey: "first-invoice-org2-20261028" });
         return {
           body: { data: { id: "txn_9", checkout: { url: "https://pay.paddle.com/x" } } },
         };
@@ -199,6 +233,38 @@ describe("Paddle rail", () => {
       requestKey: "first-invoice-org2-20261028",
     });
     expect(created).toEqual({ externalId: "txn_9", checkoutUrl: "https://pay.paddle.com/x" });
+  });
+
+  describe("finds a stale claim's checkout transaction", () => {
+    const since = new Date("2026-11-21T09:45:00.123Z");
+    const lookup = (pages: Array<{ status?: number; body: unknown }>, urls: string[] = []) =>
+      new PaddleRail({ apiKey: "pk", fetchImpl: fakeFetch((url) => { urls.push(url); return pages[urls.length - 1]!; }) });
+    const next = "https://api.paddle.com/transactions?after=txn_page1&created_at%5BGTE%5D=2026-11-21T09%3A45%3A00Z";
+
+    it("follows pagination from the claim time and returns the org's live one", async () => {
+      const urls: string[] = [];
+      const rail = lookup([
+        { body: { data: [{ id: "txn_other", status: "draft", custom_data: { orgId: "org_other" } }, { id: "txn_none", status: "draft", custom_data: null }], meta: { pagination: { has_more: true, next } } } },
+        { body: { data: [
+          { id: "txn_old", status: "canceled", custom_data: { orgId: "org2" } },
+          { id: "txn_live", status: "draft", custom_data: { orgId: "org2" }, checkout: { url: "https://pay.paddle.com/live" } },
+        ], meta: { pagination: { has_more: false, next: "https://api.paddle.com/transactions?after=txn_live" } } } },
+      ], urls);
+      await expect(rail.findCreated("org2", since)).resolves.toEqual({ externalId: "txn_live", checkoutUrl: "https://pay.paddle.com/live" });
+      expect(new URL(urls[0]!).searchParams.get("created_at[GTE]")).toBe("2026-11-21T09:45:00Z");
+      expect(urls[1]).toBe(next);
+    });
+
+    it("returns null when the rail definitely has none", async () => {
+      await expect(lookup([{ body: { data: [], meta: { pagination: { has_more: false } } } }]).findCreated("org2", since)).resolves.toBeNull();
+    });
+
+    it("throws when the lookup fails, can't page on, or finds more than one", async () => {
+      await expect(lookup([{ status: 500, body: { error: { detail: "x" } } }]).findCreated("org2", since)).rejects.toThrow(/lookup failed/);
+      await expect(lookup([{ body: { data: [], meta: { pagination: { has_more: true } } } }]).findCreated("org2", since)).rejects.toThrow(/lookup failed/);
+      const two = { body: { data: [{ id: "txn_a", status: "draft", custom_data: { orgId: "org2" } }, { id: "txn_b", status: "ready", custom_data: { orgId: "org2" } }], meta: { pagination: { has_more: false } } } };
+      await expect(lookup([two]).findCreated("org2", since)).rejects.toThrow(/2 live transactions/);
+    });
   });
 
   it("returns a Paddle reconciliation snapshot with current-period boundary", async () => {

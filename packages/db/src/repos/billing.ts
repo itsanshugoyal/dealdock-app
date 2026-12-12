@@ -117,11 +117,28 @@ export async function claimFirstInvoice(orgId: OrgId, gateDays = FREE_DAYS, now 
   }).then((subscription) => subscription ? { ...subscription, claimedAt: now } : null);
 }
 
+/**
+ * Clears the claim in any status: a cancelled org can't be claimed again, and clearing
+ * its claim stops the stale-claim sweep from revisiting it.
+ */
 export async function releaseFirstInvoiceClaim(orgId: OrgId, claimedAt: Date) {
   await prisma.subscription.updateMany({
-    where: { orgId, status: "pending_first_invoice", externalId: null, firstInvoiceRequestedAt: claimedAt },
+    where: { orgId, externalId: null, firstInvoiceRequestedAt: claimedAt },
     data: { firstInvoiceRequestedAt: null },
   });
+}
+
+/**
+ * SYSTEM CONTEXT (stale-claim sweep): claims made before `claimedBefore` that never saved a
+ * rail id, because the create was ambiguous or its save failed. Includes orgs cancelled
+ * since the claim: a checkout created for them still has to be found and cancelled.
+ */
+export async function listStaleFirstInvoiceClaims(claimedBefore: Date) {
+  const subs = await prisma.subscription.findMany({
+    where: { externalId: null, firstInvoiceRequestedAt: { lte: claimedBefore } },
+    select: { orgId: true, rail: true, firstInvoiceRequestedAt: true },
+  });
+  return subs.map((s) => ({ orgId: s.orgId, rail: s.rail, claimedAt: s.firstInvoiceRequestedAt as Date }));
 }
 
 /** Normalized webhook/reconciliation event → state transition. Replay-tolerant. */

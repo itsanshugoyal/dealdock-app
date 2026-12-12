@@ -65,14 +65,15 @@ export class PaddleRail implements BillingProvider {
 
     const res = await this.fetchImpl(`${API_BASE()}/transactions`, {
       method: "POST",
+      // No Idempotency-Key: Paddle doesn't support client idempotency keys
+      // (developer.paddle.com/sdks/libraries). The claim sweep finds an ambiguous create via findCreated.
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         "Content-Type": "application/json",
-        "Idempotency-Key": input.requestKey,
       },
       body: JSON.stringify({
         items: [{ price_id: priceId, quantity: 1 }],
-        custom_data: { orgId: input.orgId, tier: input.tier },
+        custom_data: { orgId: input.orgId, tier: input.tier, requestKey: input.requestKey },
         checkout: { url: null }, // Paddle default hosted checkout
       }),
     });
@@ -133,6 +134,33 @@ export class PaddleRail implements BillingProvider {
       default:
         return { kind: "unknown", ...snapshot };
     }
+  }
+
+  async findCreated(orgId: string, since: Date): Promise<CreatedSubscription | null> {
+    // Paddle can't filter by custom_data, so page through every transaction created since the claim.
+    const matches: CreatedSubscription[] = [];
+    let url: string | undefined = `${API_BASE()}/transactions?${new URLSearchParams({
+      "created_at[GTE]": `${since.toISOString().slice(0, 19)}Z`,
+    })}`;
+    while (url) {
+      const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.apiKey}` } });
+      const body = (await res.json()) as {
+        data?: Array<{ id: string; status?: string; custom_data?: { orgId?: string } | null; checkout?: { url?: string } | null }>;
+        meta?: { pagination?: { has_more?: boolean; next?: string } };
+      };
+      const page = body.meta?.pagination;
+      if (!res.ok || !Array.isArray(body.data) || (page?.has_more && !page.next)) {
+        throw new Error(`Paddle transaction lookup failed: ${res.status}`);
+      }
+      for (const t of body.data) {
+        if (t.custom_data?.orgId === orgId && t.status !== "canceled") {
+          matches.push({ externalId: t.id, checkoutUrl: t.checkout?.url ?? null });
+        }
+      }
+      url = page?.has_more ? page.next : undefined;
+    }
+    if (matches.length > 1) throw new Error(`Paddle has ${matches.length} live transactions for org ${orgId}`);
+    return matches[0] ?? null;
   }
 
   /** Paddle-Signature: ts=<unix>;h1=<hmac sha256 of "<ts>:<rawBody>">. */
