@@ -123,6 +123,27 @@ export class RazorpayRail implements BillingProvider {
     }
   }
 
+  async findCreated(orgId: string, since: Date): Promise<CreatedSubscription | null> {
+    // Razorpay can't filter by notes, so page through everything created since the claim.
+    // Keyed by id: a create during paging shifts skip offsets and repeats an item.
+    const matches = new Map<string, CreatedSubscription>();
+    for (let skip = 0; ; skip += 100) {
+      const res = await this.fetchImpl(`${API_BASE}/subscriptions?from=${Math.floor(since.getTime() / 1000)}&count=100&skip=${skip}`, {
+        headers: { Authorization: this.authHeader() },
+      });
+      const body = (await res.json()) as { items?: Array<{ id: string; status?: string; short_url?: string; notes?: { orgId?: string } }> };
+      if (!res.ok || !Array.isArray(body.items)) throw new Error(`Razorpay subscription lookup failed: ${res.status}`);
+      for (const s of body.items) {
+        if (s.notes?.orgId === orgId && !["cancelled", "completed", "expired"].includes(s.status ?? "")) {
+          matches.set(s.id, { externalId: s.id, checkoutUrl: s.short_url ?? null });
+        }
+      }
+      if (body.items.length < 100) break;
+    }
+    if (matches.size > 1) throw new Error(`Razorpay has ${matches.size} live subscriptions for org ${orgId}`);
+    return [...matches.values()][0] ?? null;
+  }
+
   verifyWebhook(req: BillingWebhookRequest): boolean {
     if (!this.webhookSecret) return false;
     const header = req.headers["x-razorpay-signature"];
