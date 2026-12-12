@@ -5,6 +5,7 @@ import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
 import { requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
 import { audioAssetData } from "./media";
+import { requireConsentSeat } from "./consent-person";
 
 /**
  * Cloned speaking voice (F9). Read helpers shared by the voice studio, thread
@@ -88,10 +89,10 @@ export async function startSpeakingVoice(
   }
 ) {
   return prisma.$transaction(async (tx) => {
-    const seat = await requireSeatInOrg(orgId, input.seatId, tx);
-    // Only the account owner may clone their own voice (research 03 §5).
-    if (seat.role !== "creator") throw Object.assign(new DomainError("creator_seat_required", 403), { statusCode: 403 });
+    await requireSeatInOrg(orgId, input.seatId, tx);
     const igAccountId = await lockAccount(tx, orgId, input.igAccountId);
+    // Only the person the account belongs to may clone their own voice (research 03 §5), never an org role.
+    await requireConsentSeat(orgId, igAccountId, input.seatId, tx);
     const previous = await tx.speakingVoice.findFirst({ where: { orgId, igAccountId } });
     const takes = [
       { kind: "consent" as const, ...input.consentTake },

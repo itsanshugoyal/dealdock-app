@@ -30,6 +30,7 @@ import {
   getSpeakingVoiceSummary,
   getVoiceMetrics,
   getVoiceProfileState,
+  isConsentSeat,
   listVoiceAccounts,
   listVoiceRules,
   loadVoiceCorpus,
@@ -46,6 +47,9 @@ import {
 import { requireAuth } from "../auth";
 import { isSpeechConfigured } from "../feature-flags";
 import { AccountRef, IgAccountId, requireIgAccount, requirePermission, requireWritable } from "../guards";
+import { can } from "../permissions";
+
+const CONSENT_PERSON_HINT = "Only the creator this account belongs to can allow this, signed in as themselves.";
 
 /**
  * Your voice (F2): the Voice Studio read model, the creator's controls over
@@ -137,13 +141,14 @@ function studioSamples(corpus: VoiceCorpusRow[], excludedIds: string[]): VoiceSa
   ].sort((a, b) => b.sentAt.localeCompare(a.sentAt));
 }
 
-async function voiceStudio(orgId: OrgId, account: { id: string; handle: string }): Promise<VoiceStudio> {
-  const [accounts, state, rules, metrics, speaking] = await Promise.all([
+async function voiceStudio(orgId: OrgId, account: { id: string; handle: string }, seatId: string): Promise<VoiceStudio> {
+  const [accounts, state, rules, metrics, speaking, canConsent] = await Promise.all([
     listVoiceAccounts(orgId),
     getVoiceProfileState(orgId, account.id),
     listVoiceRules(orgId, account.id),
     getVoiceMetrics(orgId, account.id),
     getSpeakingVoiceSummary(orgId, account.id),
+    isConsentSeat(orgId, account.id, seatId),
   ]);
   const samples = state.consent.granted ? studioSamples(await loadVoiceCorpus(orgId, account.id), state.excludedMessageIds) : [];
   return {
@@ -155,6 +160,7 @@ async function voiceStudio(orgId: OrgId, account: { id: string; handle: string }
       consentedAt: state.consent.consentedAt?.toISOString() ?? null,
       revokedAt: state.consent.revokedAt?.toISOString() ?? null,
     },
+    canConsent,
     learningPaused: state.learningPaused,
     refreshedAt: state.refreshedAt?.toISOString() ?? null,
     lastDistilledAt: state.lastDistilledAt?.toISOString() ?? null,
@@ -229,7 +235,7 @@ export async function voiceRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "invalid_query" });
     const account = await requireIgAccount(req.auth!.orgId, parsed.data.igAccountId, reply);
     if (!account) return reply;
-    return voiceStudio(req.auth!.orgId, account);
+    return voiceStudio(req.auth!.orgId, account, req.auth!.seatId);
   });
 
   /** The creator's own edits to the style card; PUT replaces the whole override set. */
@@ -240,7 +246,7 @@ export async function voiceRoutes(app: FastifyInstance) {
     const account = await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
     if (!account) return reply;
     await setStyleOverrides(auth.orgId, auth.seatId, account.id, parsed.data.overrides);
-    return voiceStudio(auth.orgId, account);
+    return voiceStudio(auth.orgId, account, auth.seatId);
   });
 
   /** A rule the creator wrote, or a learned-style hint they kept ("Yes, keep it"). */
@@ -339,13 +345,21 @@ export async function voiceRoutes(app: FastifyInstance) {
 
   // ── Settings-era paths, same contract (moved here from routes/settings.ts) ──
 
-  /** Explicit per-account consent; granting it starts the first style read automatically. */
-  app.put("/settings/voice/consent", settingsWrite, async (req, reply) => {
+  /**
+   * Explicit per-account consent; granting it starts the first style read
+   * automatically. Only the account's own person may grant it (an org role is
+   * not enough, setVoiceConsent checks); they or the owner may withdraw it.
+   */
+  app.put("/settings/voice/consent", { preHandler: [requireAuth, requireWritable] }, async (req, reply) => {
     const parsed = z.object({ igAccountId: IgAccountId.optional(), consented: z.boolean() }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
     const auth = req.auth!;
     const account = await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
     if (!account) return reply;
+    if (!(await isConsentSeat(auth.orgId, account.id, auth.seatId))) {
+      if (parsed.data.consented) return reply.code(403).send({ error: "consent_person_required", hint: CONSENT_PERSON_HINT });
+      if (!can(auth.role, "manage_settings")) return reply.code(403).send({ error: "forbidden", action: "manage_settings" });
+    }
     await setVoiceConsent(auth.orgId, account.id, auth.seatId, parsed.data.consented);
     if (parsed.data.consented) await enqueueVoiceRefresh(auth.orgId, account.id, { reason: "consent" });
     return { consented: parsed.data.consented };

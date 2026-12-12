@@ -409,6 +409,8 @@ export interface VoiceStudio {
   handle: string;
   accounts: Array<{ id: string; handle: string }>;
   consent: { granted: boolean; consentedAt: string | null; revokedAt: string | null };
+  /** This seat is the person the account belongs to: it may grant writing consent and record the speaking voice. */
+  canConsent: boolean;
   learningPaused: boolean;
   refreshedAt: string | null;
   lastDistilledAt: string | null;

@@ -5,6 +5,7 @@ import {
   completeSpeakingVoice,
   getReadySpeakingVoice,
   getSpeakingVoiceSummary,
+  isConsentSeat,
   revokeSpeakingVoice,
   setSpeakingVoiceDisclosure,
   settleVendorVoiceDeletion,
@@ -17,17 +18,19 @@ import {
   validateVoiceClip,
   type SpeechProvider,
 } from "@dealdock/speech";
-import { requireAuth } from "../auth";
+import { requireAuth, type AuthContext } from "../auth";
 import { AccountRef, IgAccountId, requireIgAccount, requirePermission, requireWritable } from "../guards";
+import { can } from "../permissions";
 import { synthesizeVoiceClip } from "../voice-clip";
 
 /**
  * Speaking voice (F9): the creator's cloned voice for voice-note replies.
  * Consent is its own record — the creator reads a consent statement aloud
- * as take 1 — and only the creator's own seat may create, change or revoke
- * it (manage_voice). Sending a voice note stays behind the human send gate
- * (threads.ts). Audio and text never enter logs; vendor failures log their
- * code only.
+ * as take 1 — and only the person the account belongs to may record it
+ * (consent-person.ts; an org role alone is not enough). That person or the
+ * workspace owner (manage_voice) may change or revoke it. Sending a voice
+ * note stays behind the human send gate (threads.ts). Audio and text never
+ * enter logs; vendor failures log their code only.
  */
 
 /** Three base64 WAV takes (~90 s) fit comfortably; nothing larger is accepted. */
@@ -101,12 +104,19 @@ export async function revokeSpeakingVoiceFully(orgId: OrgId, igAccountId: string
   return deleted;
 }
 
+const CONSENT_PERSON_HINT = "Only the creator this account belongs to can record its speaking voice, signed in as themselves.";
+
+/** Revoking and the disclosure setting: the voice's own person, or the workspace owner (manage_voice). */
+async function mayManageVoice(auth: AuthContext, igAccountId: string) {
+  return can(auth.role, "manage_voice") || isConsentSeat(auth.orgId, igAccountId, auth.seatId);
+}
+
 export async function speakingRoutes(app: FastifyInstance) {
-  // Team seats may not record, change or revoke a creator's voice (research 03 §5): manage_voice is creator-only.
-  const creatorWrite = { preHandler: [requireAuth, requireWritable, requirePermission("manage_voice")] };
+  // Team seats may not record, change or revoke a creator's voice (research 03 §5) unless it is their own.
+  const voiceWrite = { preHandler: [requireAuth, requireWritable] };
 
   /** Create (or re-record) the voice from in-app takes: take 1 is the spoken consent. */
-  app.post("/voice/speaking", { ...creatorWrite, bodyLimit: MAX_BODY_BYTES }, async (req, reply) => {
+  app.post("/voice/speaking", { ...voiceWrite, bodyLimit: MAX_BODY_BYTES }, async (req, reply) => {
     const auth = req.auth!;
     const parsed = CreateBody.safeParse(req.body);
     // Never echo validation detail: it would carry recorded audio.
@@ -123,6 +133,10 @@ export async function speakingRoutes(app: FastifyInstance) {
     const account = await requireIgAccount(auth.orgId, body.igAccountId, reply);
     if (!account) return reply;
     const igAccountId = account.id;
+    // Checked again under the account lock in startSpeakingVoice.
+    if (!(await isConsentSeat(auth.orgId, igAccountId, auth.seatId))) {
+      return reply.code(403).send({ error: "consent_person_required", hint: CONSENT_PERSON_HINT });
+    }
 
     const takes: Array<{ bytes: Buffer; mimeType: string; durationMs: number }> = [];
     for (const [index, clip] of [body.consentClip, ...body.samples].entries()) {
@@ -182,12 +196,13 @@ export async function speakingRoutes(app: FastifyInstance) {
   });
 
   /** Revoke: provider voice + recordings deleted; idempotent, and retries a pending vendor deletion. */
-  app.delete("/voice/speaking", creatorWrite, async (req, reply) => {
+  app.delete("/voice/speaking", voiceWrite, async (req, reply) => {
     const auth = req.auth!;
     const parsed = AccountRef.safeParse(req.query ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "invalid_query" });
     const account = await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
     if (!account) return reply;
+    if (!(await mayManageVoice(auth, account.id))) return reply.code(403).send({ error: "forbidden", action: "manage_voice" });
     const vendorDeleted = await revokeSpeakingVoiceFully(auth.orgId, account.id, auth.seatId, req.log);
     return vendorDeleted
       ? { revoked: true }
@@ -195,12 +210,13 @@ export async function speakingRoutes(app: FastifyInstance) {
   });
 
   /** AI-voice disclosure text after each voice note (on by default). */
-  app.put("/voice/speaking/settings", creatorWrite, async (req, reply) => {
+  app.put("/voice/speaking/settings", voiceWrite, async (req, reply) => {
     const auth = req.auth!;
     const parsed = SettingsBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
     const account = await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
     if (!account) return reply;
+    if (!(await mayManageVoice(auth, account.id))) return reply.code(403).send({ error: "forbidden", action: "manage_voice" });
     await setSpeakingVoiceDisclosure(auth.orgId, account.id, auth.seatId, parsed.data.disclosureEnabled);
     return (await getSpeakingVoiceSummary(auth.orgId, account.id)) satisfies SpeakingVoiceDto;
   });

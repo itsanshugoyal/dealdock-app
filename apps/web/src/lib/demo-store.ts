@@ -329,6 +329,8 @@ class DemoStore implements AppStoreApi {
       handle: account.handle,
       accounts: DEMO_ACCOUNTS,
       consent,
+      // The demo signs in as every creator's own person.
+      canConsent: true,
       learningPaused: state.learningPausedBy?.[account.id] ?? false,
       refreshedAt: primary ? state.refreshedAt : null,
       lastDistilledAt: primary ? state.lastDistilledAt : null,

@@ -29,6 +29,7 @@ export * from "./repos/push";
 export * from "./repos/settings";
 export * from "./repos/retention";
 export * from "./repos/speaking-voice";
+export * from "./repos/consent-person";
 export * from "./repos/offers";
 export * from "./repos/insights";
 export * from "./repos/audit";

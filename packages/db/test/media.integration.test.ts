@@ -217,8 +217,49 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     await expect(db.startSpeakingVoice(orgId, {
       igAccountId: igAccount.id, seatId: assistant.id, provider: "mock", consentStatement: "x".repeat(30),
       consentTake: take(15_000), sampleTakes: [take(35_000)],
-    })).rejects.toThrow("creator_seat_required");
+    })).rejects.toThrow("consent_person_required");
   });
+
+  it("takes writing and speaking consent only from the person the creator account belongs to", async () => {
+    const solo = await organization();
+    // One creator per solo workspace: the creator seat is the account's person by default, and the grant records it.
+    expect(await db.consentSeatOf(solo.orgId, solo.igAccount.id)).toBe(solo.seat.id);
+    await db.setVoiceConsent(solo.orgId, solo.igAccount.id, solo.seat.id, true);
+    expect(await prisma.voiceProfile.findUniqueOrThrow({ where: { igAccountId: solo.igAccount.id } })).toMatchObject({ enabled: true, consentSeatId: solo.seat.id });
+
+    // An agency: the owner seat manages two creators and is neither of them.
+    const agency = await organization();
+    await prisma.organization.update({ where: { id: agency.orgId }, data: { tier: "roster" } });
+    const other = await prisma.igAccount.create({ data: { orgId: agency.orgId, igUserId: `other-${agency.orgId}`, handle: `other_${agency.orgId}`, accountType: "creator" } });
+    const inbox = await prisma.igAccount.create({ data: { orgId: agency.orgId, platform: "email", provider: "gmail", igUserId: `inbox-${agency.orgId}@example.test`, handle: "inbox", accountType: "creator", ownerAccountId: other.id } });
+    const user = await prisma.user.create({ data: { clerkUserId: `talent-${agency.orgId}`, email: `talent-${agency.orgId}@example.test` } });
+    const talent = await prisma.seat.create({ data: { orgId: agency.orgId, userId: user.id, role: "manager" } });
+    const take = (durationMs: number) => ({ bytes: clip(16), mimeType: "audio/wav", durationMs });
+    const record = (seatId: string) => db.startSpeakingVoice(agency.orgId, {
+      igAccountId: other.id, seatId, provider: "mock", consentStatement: "I'm over 18 and I consent to an AI copy of my voice.",
+      consentTake: take(15_000), sampleTakes: [take(35_000), take(35_000)],
+    });
+
+    // The org role alone is not enough: nobody may consent until the account's person is set.
+    expect(await db.consentSeatOf(agency.orgId, agency.igAccount.id)).toBeNull();
+    await expect(db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, true)).rejects.toMatchObject({ code: "consent_person_required", status: 403 });
+    await expect(record(agency.seat.id)).rejects.toThrow("consent_person_required");
+
+    await db.setAccountConsentSeat(agency.orgId, other.id, talent.id);
+    expect(await db.consentSeatOf(agency.orgId, inbox.id)).toBe(talent.id); // a channel inbox answers to its creator account
+    await expect(db.setAccountConsentSeat(agency.orgId, inbox.id, talent.id)).rejects.toThrow("consent_person_on_creator_account");
+    expect(await db.isConsentSeat(agency.orgId, other.id, agency.seat.id)).toBe(false);
+    await expect(db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, true)).rejects.toThrow("consent_person_required");
+    await db.setVoiceConsent(agency.orgId, other.id, talent.id, true);
+    expect(await prisma.voiceProfile.findUniqueOrThrow({ where: { igAccountId: other.id } })).toMatchObject({ enabled: true, consentSeatId: talent.id });
+    const started = await record(talent.id);
+    expect(await prisma.speakingVoice.findUniqueOrThrow({ where: { id: started.voiceId } })).toMatchObject({ consentSeatId: talent.id });
+    // The owner can still withdraw; withdrawing is never blocked.
+    await db.setVoiceConsent(agency.orgId, other.id, agency.seat.id, false);
+    // A seat of another workspace can't be named, and the change is audited.
+    await expect(db.setAccountConsentSeat(agency.orgId, other.id, solo.seat.id)).rejects.toThrow("seat_not_in_org");
+    expect(await prisma.auditLog.count({ where: { orgId: agency.orgId, action: "voice.consent_person_set", entityId: other.id } })).toBe(1);
+  }, 60_000);
 
   it("serves only unexpired clips through the signed-link read", async () => {
     const { orgId } = await organization();
