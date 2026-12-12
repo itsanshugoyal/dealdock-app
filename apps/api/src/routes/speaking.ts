@@ -8,19 +8,14 @@ import {
   isConsentSeat,
   revokeSpeakingVoice,
   setSpeakingVoiceDisclosure,
-  settleVendorVoiceDeletion,
   startSpeakingVoice,
   type OrgId,
 } from "@dealdock/db";
-import {
-  SpeechProviderError,
-  createSpeechProvider,
-  validateVoiceClip,
-  type SpeechProvider,
-} from "@dealdock/speech";
+import { SpeechProviderError, createSpeechProvider, validateVoiceClip } from "@dealdock/speech";
 import { requireAuth, type AuthContext } from "../auth";
 import { AccountRef, IgAccountId, requireIgAccount, requirePermission, requireWritable } from "../guards";
 import { can } from "../permissions";
+import { enqueueVendorVoiceDeletions } from "../queues";
 import { synthesizeVoiceClip } from "../voice-clip";
 
 /**
@@ -76,32 +71,14 @@ const CLONE_ERRORS = {
   transient: "provider_unavailable",
 } as const;
 
-/** Best-effort vendor deletion; true when the vendor no longer holds the voice. */
-async function deleteVendorVoice(provider: SpeechProvider | null, externalVoiceId: string, log: FastifyBaseLogger) {
-  if (!provider) {
-    log.warn("speaking voice vendor not configured; vendor copy not deleted");
-    return false;
-  }
-  try {
-    await provider.deleteVoice(externalVoiceId);
-    return true;
-  } catch (error) {
-    log.warn({ code: error instanceof SpeechProviderError ? error.code : "delete_error" }, "speaking voice vendor deletion failed");
-    return false;
-  }
-}
-
 /**
- * Revoke an account's cloned voice: unusable at once and recordings deleted,
- * then the vendor copy deleted. False when the vendor copy still awaits
- * deletion — the row keeps the vendor id, so revoking again retries.
+ * Revoke an account's cloned voice: unusable at once and recordings deleted;
+ * the vendor copy is queued for deletion in the same transaction and deleted
+ * by the worker, retried until the vendor confirms.
  */
 export async function revokeSpeakingVoiceFully(orgId: OrgId, igAccountId: string, seatId: string, log: FastifyBaseLogger) {
   const revoked = await revokeSpeakingVoice(orgId, igAccountId, seatId);
-  if (!revoked?.externalVoiceId) return true;
-  const deleted = await deleteVendorVoice(createSpeechProvider({ kind: revoked.provider }), revoked.externalVoiceId, log);
-  await settleVendorVoiceDeletion(orgId, revoked.voiceId, revoked.externalVoiceId, deleted);
-  return deleted;
+  await enqueueVendorVoiceDeletions([revoked?.deletionId], log);
 }
 
 const CONSENT_PERSON_HINT = "Only the creator this account belongs to can record its speaking voice, signed in as themselves.";
@@ -167,35 +144,29 @@ export async function speakingRoutes(app: FastifyInstance) {
         description: "DealDock creator voice, recorded in-app with spoken consent",
         clips: takes.map((take, i) => ({ ...take, filename: i === 0 ? "consent.wav" : `sample-${i}.wav` })),
       });
-      if (clone.requiresVerification) {
-        // No verification flow exists here; an unusable vendor voice must not linger.
-        error = "provider_requires_verification";
-        await deleteVendorVoice(provider, clone.externalVoiceId, req.log);
-      } else {
-        externalVoiceId = clone.externalVoiceId;
-      }
+      externalVoiceId = clone.externalVoiceId;
+      // No verification flow exists here; completeSpeakingVoice queues the unusable vendor voice for deletion.
+      if (clone.requiresVerification) error = "provider_requires_verification";
     } catch (failure) {
       error = failure instanceof SpeechProviderError ? CLONE_ERRORS[failure.kind] : "provider_unavailable";
       req.log.warn({ code: failure instanceof SpeechProviderError ? failure.code : "clone_error" }, "speaking voice clone failed");
     }
 
+    // A vendor voice that isn't kept (a newer recording or a revocation won the race, or it
+    // needs verification) is queued for deletion here, like the one this recording replaced.
     const completed = await completeSpeakingVoice(auth.orgId, {
       voiceId: started.voiceId,
       seatId: auth.seatId,
       assetIds: started.assetIds,
+      provider: provider.kind,
       externalVoiceId,
       error,
     });
-    // A newer recording or a revocation won the race: this vendor voice must not linger.
-    if (!completed.applied && externalVoiceId) await deleteVendorVoice(provider, externalVoiceId, req.log);
-    // Re-recording replaced an earlier vendor voice.
-    if (started.previous) {
-      await deleteVendorVoice(createSpeechProvider({ kind: started.previous.provider }), started.previous.externalVoiceId, req.log);
-    }
+    await enqueueVendorVoiceDeletions([started.replacedDeletionId, completed.deletionId], req.log);
     return (await getSpeakingVoiceSummary(auth.orgId, igAccountId)) satisfies SpeakingVoiceDto;
   });
 
-  /** Revoke: provider voice + recordings deleted; idempotent, and retries a pending vendor deletion. */
+  /** Revoke: voice off and recordings deleted now; the vendor copy is deleted in the background, retried until it succeeds. Idempotent. */
   app.delete("/voice/speaking", voiceWrite, async (req, reply) => {
     const auth = req.auth!;
     const parsed = AccountRef.safeParse(req.query ?? {});
@@ -203,10 +174,8 @@ export async function speakingRoutes(app: FastifyInstance) {
     const account = await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
     if (!account) return reply;
     if (!(await mayManageVoice(auth, account.id))) return reply.code(403).send({ error: "forbidden", action: "manage_voice" });
-    const vendorDeleted = await revokeSpeakingVoiceFully(auth.orgId, account.id, auth.seatId, req.log);
-    return vendorDeleted
-      ? { revoked: true }
-      : { revoked: true, hint: "Your voice is off and its recordings are deleted. Removing the copy at the speech provider failed; delete again to retry." };
+    await revokeSpeakingVoiceFully(auth.orgId, account.id, auth.seatId, req.log);
+    return { revoked: true };
   });
 
   /** AI-voice disclosure text after each voice note (on by default). */

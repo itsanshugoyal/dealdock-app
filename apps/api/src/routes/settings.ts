@@ -103,7 +103,8 @@ export async function settingsRoutes(app: FastifyInstance) {
     { preHandler: [requireAuth, requireWritable, requirePermission("manage_settings")] },
     async (req) => {
       // Cloned voices go first: the vendor copy lives outside our database, so
-      // the hard-delete cascade cannot reach it. Best effort; logs carry no content.
+      // it is queued for deletion there now. If this fails, the hard delete
+      // queues whatever is left before its cascade. Logs carry no content.
       for (const { igAccountId } of await listSpeakingVoicesToRevoke(req.auth!.orgId)) {
         await revokeSpeakingVoiceFully(req.auth!.orgId, igAccountId, req.auth!.seatId, req.log).catch(() =>
           req.log.warn({ igAccountId }, "speaking voice revocation failed during account deletion")

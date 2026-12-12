@@ -177,22 +177,25 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     });
 
     const first = await start();
-    expect(first.previous).toBeNull();
+    expect(first.replacedDeletionId).toBeNull();
     expect(await db.getSpeakingVoiceSummary(orgId, igAccount.id)).toMatchObject({ status: "pending", sampleSeconds: 85, disclosureEnabled: true });
-    expect(await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, externalVoiceId: "mock-voice-1" })).toEqual({ applied: true });
+    expect(await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, provider: "mock", externalVoiceId: `mock-voice-1-${orgId}` })).toEqual({ applied: true, deletionId: null });
     expect(await db.isSpeakingVoiceReady(orgId, igAccount.id)).toBe(true);
     expect(await db.isSpeakingVoiceReady(orgId, igAccount.id, "mock")).toBe(true);
     expect(await db.isSpeakingVoiceReady(orgId, igAccount.id, "elevenlabs")).toBe(false);
-    expect(await db.getReadySpeakingVoice(orgId, igAccount.id, "mock")).toMatchObject({ status: "ready", provider: "mock", externalVoiceId: "mock-voice-1" });
+    expect(await db.getReadySpeakingVoice(orgId, igAccount.id, "mock")).toMatchObject({ status: "ready", provider: "mock", externalVoiceId: `mock-voice-1-${orgId}` });
     expect(await db.getReadySpeakingVoice(orgId, igAccount.id, null)).toBeNull();
+    const deletion = (id: string | null) => prisma.vendorVoiceDeletion.findUniqueOrThrow({ where: { id: id! } });
 
-    // Re-recording replaces the recordings and hands back the old vendor voice for deletion.
+    // Re-recording replaces the recordings and queues the old vendor voice for deletion in the same transaction.
     const second = await start();
-    expect(second.previous).toEqual({ provider: "mock", externalVoiceId: "mock-voice-1" });
+    expect(await deletion(second.replacedDeletionId)).toMatchObject({ orgId, provider: "mock", externalVoiceId: `mock-voice-1-${orgId}`, reason: "replaced", deletedAt: null });
     expect(await prisma.audioAsset.count({ where: { id: { in: first.assetIds } } })).toBe(0);
-    // A late answer for the superseded attempt is ignored.
-    expect(await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, externalVoiceId: "stale" })).toEqual({ applied: false });
-    await db.completeSpeakingVoice(orgId, { voiceId: second.voiceId, seatId: seat.id, assetIds: second.assetIds, externalVoiceId: "mock-voice-2" });
+    // A late answer for the superseded attempt is ignored, and its vendor voice is queued for deletion, not forgotten.
+    const stale = await db.completeSpeakingVoice(orgId, { voiceId: first.voiceId, seatId: seat.id, assetIds: first.assetIds, provider: "mock", externalVoiceId: `stale-${orgId}` });
+    expect(stale.applied).toBe(false);
+    expect(await deletion(stale.deletionId)).toMatchObject({ externalVoiceId: `stale-${orgId}`, reason: "discarded" });
+    await db.completeSpeakingVoice(orgId, { voiceId: second.voiceId, seatId: seat.id, assetIds: second.assetIds, provider: "mock", externalVoiceId: `mock-voice-2-${orgId}` });
 
     // This org is INR: India's IT Rules require the spoken AI disclosure, so it can't be switched off.
     await expect(db.setSpeakingVoiceDisclosure(orgId, igAccount.id, seat.id, false)).rejects.toMatchObject({ message: "disclosure_required" });
@@ -200,13 +203,20 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     expect(await db.getSpeakingVoiceSummary(orgId, igAccount.id)).toMatchObject({ status: "ready", disclosureEnabled: true });
 
     const revoked = await db.revokeSpeakingVoice(orgId, igAccount.id, seat.id);
-    expect(revoked).toMatchObject({ provider: "mock", externalVoiceId: "mock-voice-2" });
+    expect(await deletion(revoked!.deletionId)).toMatchObject({ externalVoiceId: `mock-voice-2-${orgId}`, reason: "revoked", deletedAt: null });
+    expect(await prisma.speakingVoice.findUniqueOrThrow({ where: { id: revoked!.voiceId } })).toMatchObject({ status: "revoked", externalVoiceId: null });
     expect(await prisma.audioAsset.count({ where: { id: { in: second.assetIds } } })).toBe(0);
     expect(await db.isSpeakingVoiceReady(orgId, igAccount.id)).toBe(false);
     expect(await db.getReadySpeakingVoice(orgId, igAccount.id)).toBeNull();
-    expect(await db.listSpeakingVoicesToRevoke(orgId)).toHaveLength(1); // vendor copy still pending
-    await db.settleVendorVoiceDeletion(orgId, revoked!.voiceId, "mock-voice-2", true);
     expect(await db.listSpeakingVoicesToRevoke(orgId)).toHaveLength(0);
+    expect((await db.revokeSpeakingVoice(orgId, igAccount.id, seat.id))?.deletionId).toBeNull(); // idempotent
+    // A failed vendor call keeps the vendor id; only the vendor's confirmation settles it.
+    await db.settleVendorVoiceDeletion(revoked!.deletionId!, { error: "server_error" });
+    expect(await deletion(revoked!.deletionId)).toMatchObject({ externalVoiceId: `mock-voice-2-${orgId}`, attempts: 1, lastError: "server_error", deletedAt: null });
+    expect((await db.listPendingVendorVoiceDeletions(10_000)).map((row) => row.id)).toContain(revoked!.deletionId);
+    await db.settleVendorVoiceDeletion(revoked!.deletionId!, { deleted: true });
+    expect(await deletion(revoked!.deletionId)).toMatchObject({ attempts: 2, lastError: null, deletedAt: expect.any(Date) });
+    expect((await db.listPendingVendorVoiceDeletions(10_000)).map((row) => row.id)).not.toContain(revoked!.deletionId);
     const actions = (await prisma.auditLog.findMany({ where: { orgId, entityType: "speaking_voice" } })).map((row) => row.action);
     expect(actions).toEqual(expect.arrayContaining(["voice.clone_created", "voice.disclosure_enabled", "voice.clone_revoked"]));
     expect(actions).not.toContain("voice.disclosure_disabled");
@@ -218,7 +228,33 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
       igAccountId: igAccount.id, seatId: assistant.id, provider: "mock", consentStatement: "x".repeat(30),
       consentTake: take(15_000), sampleTakes: [take(35_000)],
     })).rejects.toThrow("consent_person_required");
-  });
+  }, 60_000);
+
+  it("queues a cloned voice for vendor deletion before an account or workspace delete cascades it away", async () => {
+    const take = (durationMs: number) => ({ bytes: clip(16), mimeType: "audio/wav", durationMs });
+    async function readyVoice(created: Awaited<ReturnType<typeof organization>>, externalVoiceId: string) {
+      const started = await db.startSpeakingVoice(created.orgId, {
+        igAccountId: created.igAccount.id, seatId: created.seat.id, provider: "mock",
+        consentStatement: "I'm over 18 and I consent to an AI copy of my voice.",
+        consentTake: take(15_000), sampleTakes: [take(35_000), take(35_000)],
+      });
+      await db.completeSpeakingVoice(created.orgId, { voiceId: started.voiceId, seatId: created.seat.id, assetIds: started.assetIds, provider: "mock", externalVoiceId });
+    }
+
+    const workspace = await organization();
+    await readyVoice(workspace, `org-voice-${workspace.orgId}`);
+    expect((await db.hardDeleteOrg(workspace.orgId)).queuedVendorVoiceDeletions).toBe(1);
+    expect(await prisma.organization.count({ where: { id: workspace.orgId } })).toBe(0);
+    expect(await prisma.vendorVoiceDeletion.findFirstOrThrow({ where: { externalVoiceId: `org-voice-${workspace.orgId}` } }))
+      .toMatchObject({ orgId: workspace.orgId, reason: "org_deleted", deletedAt: null });
+
+    const account = await organization();
+    await readyVoice(account, `account-voice-${account.orgId}`);
+    await db.deleteInstagramAccountData(account.igAccount.id);
+    expect(await prisma.speakingVoice.count({ where: { igAccountId: account.igAccount.id } })).toBe(0);
+    expect(await prisma.vendorVoiceDeletion.findFirstOrThrow({ where: { externalVoiceId: `account-voice-${account.orgId}` } }))
+      .toMatchObject({ orgId: account.orgId, reason: "account_deleted", deletedAt: null });
+  }, 60_000);
 
   it("takes writing and speaking consent only from the person the creator account belongs to", async () => {
     const solo = await organization();

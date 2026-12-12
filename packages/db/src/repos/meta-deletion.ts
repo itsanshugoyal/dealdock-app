@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "../client";
 import { writeAudit } from "../audit-log";
+import { queueVendorVoiceDeletionsFor } from "./speaking-voice";
 
 /**
  * Meta's deauthorize and data-deletion callbacks (App Review requirement).
@@ -113,6 +114,8 @@ export async function deleteInstagramAccountData(igAccountId: string) {
           UNION SELECT "id" FROM "Offer" WHERE "igAccountId" = ${id}
         )`;
       await tx.$executeRaw`DELETE FROM "OutboxEvent" WHERE "orgId" = ${orgId} AND "payload"->>'igAccountId' = ${id}`;
+      // The cascade can't reach a cloned voice at the speech vendor: queue it for deletion there.
+      await queueVendorVoiceDeletionsFor(tx, { orgId, igAccountId: id }, "account_deleted");
       await tx.igAccount.delete({ where: { id } });
       await writeAudit(tx, {
         orgId,

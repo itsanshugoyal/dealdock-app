@@ -16,6 +16,12 @@ vi.mock("@dealdock/db", async (importOriginal) => ({
   startSpeakingVoice: vi.fn(async () => { throw new Error("must not record"); }),
 }));
 
+vi.mock("../src/queues", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/queues")>()),
+  enqueueVendorVoiceDeletions: vi.fn(async () => undefined),
+}));
+import { enqueueVendorVoiceDeletions } from "../src/queues";
+
 const seat = { role: "creator" as "creator" | "assistant" | "manager" };
 vi.mock("../src/auth", () => ({
   requireAuth: async (req: { auth?: unknown }) => {
@@ -79,5 +85,14 @@ describe("consent ownership", () => {
     seat.role = "creator";
     vi.mocked(db.isConsentSeat).mockResolvedValue(false);
     expect((await app.inject({ method: "DELETE", url: "/voice/speaking" })).statusCode).toBe(200);
+  });
+});
+
+describe("speaking-voice deletion", () => {
+  it("revoking starts the durable vendor deletion the revocation queued", async () => {
+    vi.mocked(db.revokeSpeakingVoice).mockResolvedValueOnce({ voiceId: "sv_1", deletionId: "vvd_1" });
+    const response = await app.inject({ method: "DELETE", url: "/voice/speaking" });
+    expect([response.statusCode, response.json()]).toEqual([200, { revoked: true }]);
+    expect(enqueueVendorVoiceDeletions).toHaveBeenCalledWith(["vvd_1"], expect.anything());
   });
 });

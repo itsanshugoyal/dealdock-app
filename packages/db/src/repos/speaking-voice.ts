@@ -71,11 +71,32 @@ async function lockAccount(tx: Prisma.TransactionClient, orgId: OrgId, igAccount
   return account.id;
 }
 
+export type VendorVoiceDeletionReason = "replaced" | "revoked" | "discarded" | "account_deleted" | "org_deleted";
+
+/**
+ * Hand a vendor voice to durable deletion inside the caller's transaction, the
+ * same one that stops DealDock using it, so the vendor id is never forgotten
+ * before the vendor confirms (VendorVoiceDeletion). Idempotent per vendor id.
+ */
+export async function queueVendorVoiceDeletion(
+  tx: Prisma.TransactionClient,
+  input: { orgId: string; provider: string; externalVoiceId: string; reason: VendorVoiceDeletionReason },
+) {
+  const row = await tx.vendorVoiceDeletion.upsert({
+    where: { provider_externalVoiceId: { provider: input.provider, externalVoiceId: input.externalVoiceId } },
+    create: input,
+    update: {},
+    select: { id: true },
+  });
+  return row.id;
+}
+
 /**
  * Begin (re)creating an account's cloned voice: store the spoken consent and
  * the sample takes, and mark the voice "pending" with the statement the
  * creator read aloud. Earlier recordings are replaced; the earlier vendor
- * voice (if any) is returned so the caller deletes it at the vendor.
+ * voice (if any) is queued for deletion, and its deletion id returned so the
+ * caller can start the job.
  */
 export async function startSpeakingVoice(
   orgId: OrgId,
@@ -125,22 +146,23 @@ export async function startSpeakingVoice(
       update: data, // keeps the creator's disclosure choice
       select: { id: true },
     });
-    return {
-      voiceId: voice.id,
-      assetIds,
-      previous: previous?.externalVoiceId ? { provider: previous.provider, externalVoiceId: previous.externalVoiceId } : null,
-    };
+    const replacedDeletionId = previous?.externalVoiceId
+      ? await queueVendorVoiceDeletion(tx, { orgId, provider: previous.provider, externalVoiceId: previous.externalVoiceId, reason: "replaced" })
+      : null;
+    return { voiceId: voice.id, assetIds, replacedDeletionId };
   });
 }
 
 /**
  * Record the vendor's answer for the attempt identified by its recordings.
- * A newer recording or a revocation in the meantime wins: nothing is written
- * and the caller must delete the vendor voice it just created.
+ * A newer recording or a revocation in the meantime wins: nothing is written.
+ * A vendor voice that isn't kept (that race, or an error such as the vendor
+ * wanting verification) is queued for deletion; its id comes back as
+ * `deletionId` for the caller to start the job.
  */
 export async function completeSpeakingVoice(
   orgId: OrgId,
-  input: { voiceId: string; seatId: string; assetIds: string[]; externalVoiceId?: string; error?: string }
+  input: { voiceId: string; seatId: string; assetIds: string[]; provider: string; externalVoiceId?: string; error?: string }
 ) {
   return prisma.$transaction(async (tx) => {
     const ready = Boolean(input.externalVoiceId) && !input.error;
@@ -150,7 +172,11 @@ export async function completeSpeakingVoice(
         ? { status: "ready", externalVoiceId: input.externalVoiceId, lastError: null }
         : { status: "failed", externalVoiceId: null, lastError: input.error ?? "clone_failed" },
     });
-    if (!updated.count) return { applied: false as const };
+    const kept = ready && updated.count > 0;
+    const deletionId = input.externalVoiceId && !kept
+      ? await queueVendorVoiceDeletion(tx, { orgId, provider: input.provider, externalVoiceId: input.externalVoiceId, reason: "discarded" })
+      : null;
+    if (!updated.count) return { applied: false as const, deletionId };
     await writeAudit(tx, {
       orgId,
       seatId: input.seatId,
@@ -159,15 +185,15 @@ export async function completeSpeakingVoice(
       entityId: input.voiceId,
       detail: ready ? { recordings: input.assetIds.length } : { error: input.error ?? "clone_failed" },
     });
-    return { applied: true as const };
+    return { applied: true as const, deletionId };
   });
 }
 
 /**
- * Revoke the cloned voice: unusable at once, recordings deleted, audit row.
- * The vendor id is kept until settleVendorVoiceDeletion confirms the vendor
- * deleted it, so a failed vendor call is retried by revoking again. Null when
- * the account never had a speaking voice.
+ * Revoke the cloned voice: unusable at once, recordings deleted, audit row,
+ * and the vendor voice queued for deletion in the same transaction (its
+ * deletion id comes back for the caller to start the job). Null when the
+ * account never had a speaking voice.
  */
 export async function revokeSpeakingVoice(orgId: OrgId, igAccountId: string, seatId: string) {
   await requireSeatInOrg(orgId, seatId);
@@ -178,31 +204,79 @@ export async function revokeSpeakingVoice(orgId: OrgId, igAccountId: string, sea
     if (voice.sampleAssetIds.length) {
       await tx.audioAsset.deleteMany({ where: { orgId, id: { in: voice.sampleAssetIds } } });
     }
-    if (voice.status !== "revoked") {
+    const deletionId = voice.externalVoiceId
+      ? await queueVendorVoiceDeletion(tx, { orgId, provider: voice.provider, externalVoiceId: voice.externalVoiceId, reason: "revoked" })
+      : null;
+    if (voice.status !== "revoked" || voice.externalVoiceId) {
       await tx.speakingVoice.update({
         where: { id: voice.id },
-        data: { status: "revoked", revokedAt: new Date(), sampleAssetIds: [], lastError: null },
+        data: { status: "revoked", revokedAt: voice.revokedAt ?? new Date(), externalVoiceId: null, sampleAssetIds: [], lastError: null },
       });
+    }
+    if (voice.status !== "revoked") {
       await writeAudit(tx, { orgId, seatId, action: "voice.clone_revoked", entityType: "speaking_voice", entityId: voice.id });
     }
-    return { voiceId: voice.id, provider: voice.provider, externalVoiceId: voice.externalVoiceId };
+    return { voiceId: voice.id, deletionId };
   });
 }
 
-/** After the vendor call on a revoked voice: forget the vendor id once deleted, else flag it for a retry. */
-export async function settleVendorVoiceDeletion(orgId: OrgId, voiceId: string, externalVoiceId: string, deleted: boolean) {
-  await prisma.speakingVoice.updateMany({
-    where: { id: voiceId, orgId, status: "revoked", externalVoiceId },
-    data: deleted ? { externalVoiceId: null, lastError: null } : { lastError: "provider_delete_pending" },
-  });
-}
-
-/** Accounts whose voice still needs revoking or vendor deletion (account deletion sweep). */
+/** Accounts whose voice still needs revoking (account deletion). */
 export async function listSpeakingVoicesToRevoke(orgId: OrgId) {
   return prisma.speakingVoice.findMany({
     where: { orgId, OR: [{ status: { not: "revoked" } }, { externalVoiceId: { not: null } }] },
     select: { igAccountId: true },
   });
+}
+
+/** Queue every vendor voice an org or one account still holds, inside a hard delete's transaction. */
+export async function queueVendorVoiceDeletionsFor(
+  tx: Prisma.TransactionClient,
+  where: { orgId: string; igAccountId?: string },
+  reason: "account_deleted" | "org_deleted",
+) {
+  const voices = await tx.speakingVoice.findMany({
+    where: { ...where, externalVoiceId: { not: null } },
+    select: { orgId: true, provider: true, externalVoiceId: true },
+  });
+  for (const voice of voices) {
+    await queueVendorVoiceDeletion(tx, { orgId: voice.orgId, provider: voice.provider, externalVoiceId: voice.externalVoiceId!, reason });
+  }
+  return voices.length;
+}
+
+/** SYSTEM-CONTEXT (worker): one queued vendor deletion. */
+export async function getVendorVoiceDeletion(id: string) {
+  return prisma.vendorVoiceDeletion.findUnique({ where: { id } });
+}
+
+/** SYSTEM-CONTEXT (worker): vendor deletions not yet confirmed, oldest first. */
+export async function listPendingVendorVoiceDeletions(limit = 100) {
+  return prisma.vendorVoiceDeletion.findMany({
+    where: { deletedAt: null },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+    select: { id: true },
+  });
+}
+
+/**
+ * SYSTEM-CONTEXT (worker): record one vendor call. Only the vendor's
+ * confirmation sets deletedAt; a failure keeps the row (and the vendor id)
+ * for the next retry, with the vendor's machine code, never prose.
+ */
+export async function settleVendorVoiceDeletion(id: string, outcome: { deleted: true } | { error: string }) {
+  await prisma.vendorVoiceDeletion.updateMany({
+    where: { id, deletedAt: null },
+    data: "deleted" in outcome
+      ? { deletedAt: new Date(), lastError: null, attempts: { increment: 1 } }
+      : { lastError: outcome.error.slice(0, 200), attempts: { increment: 1 } },
+  });
+}
+
+/** SYSTEM-CONTEXT (worker): drop deletion receipts once the vendor confirmed them long enough ago. */
+export async function purgeConfirmedVendorVoiceDeletions(now = new Date(), keepDays = 30) {
+  const { count } = await prisma.vendorVoiceDeletion.deleteMany({ where: { deletedAt: { lt: new Date(now.getTime() - keepDays * 864e5) } } });
+  return count;
 }
 
 /** The AI-voice disclosure (on by default), spoken at the start of each voice note. Required in India. */

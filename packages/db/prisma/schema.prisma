@@ -870,6 +870,33 @@ model SpeakingVoice {
 }
 
 /**
+ * A cloned voice to delete at its speech vendor. Written in the same
+ * transaction that stops DealDock using the voice (re-recorded, revoked, a
+ * discarded clone, the account or workspace deleted), so the vendor id is
+ * never forgotten before the vendor confirms. No foreign keys: the row
+ * outlives the account and organization it came from. The worker deletes it
+ * (retention queue, retried with backoff) and the daily retention tick sweeps
+ * what is left. deletedAt is the vendor's confirmation; the receipt is
+ * purged 30 days later.
+ */
+model VendorVoiceDeletion {
+  id              String    @id @default(cuid())
+  orgId           String
+  provider        String
+  externalVoiceId String
+  reason          String // replaced | revoked | discarded | account_deleted | org_deleted
+  attempts        Int       @default(0)
+  lastError       String?
+  deletedAt       DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, externalVoiceId])
+  @@index([deletedAt, createdAt])
+}
+
+/**
  * Audio bytes in Postgres (pilot scale; move to object storage past a few GB).
  * Never included in JSON exports. Rows past expiresAt are purged by the
  * retention job (purgeExpiredAudioAssets).
