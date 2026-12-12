@@ -146,6 +146,8 @@ interface DemoState {
   commentKeywords?: Record<string, string[]>;
   commentLeads?: CommentLeadDto[];
   refreshedAt: string;
+  /** A style rebuild still running (Your voice). Sessions saved before it lack it. */
+  rebuildingSince?: string | null;
   lastDistilledAt: string;
   consent: Record<string, { granted: boolean; consentedAt: string | null; revokedAt: string | null }>;
   speaking: SpeakingVoiceDto;
@@ -332,7 +334,8 @@ class DemoStore implements AppStoreApi {
       learningPaused: state.learningPausedBy?.[account.id] ?? false,
       refreshedAt: primary ? state.refreshedAt : null,
       lastDistilledAt: primary ? state.lastDistilledAt : null,
-      styleCard: included.length >= 3 ? styleCardFrom(included) : null,
+      // As the API: a rebuild clears the card until it is measured again.
+      styleCard: included.length >= 3 && !state.rebuildingSince ? styleCardFrom(included) : null,
       overrides: primary ? state.overrides : {},
       measured: included.length ? [
         measureStyle(included, "all"),
@@ -363,6 +366,7 @@ class DemoStore implements AppStoreApi {
       } : { sentCount: 0, voiceMatchPct: null, sentAsIsPct: null, avgEditRatio: null, weekly: [], byLabel: [] },
       speaking: primary ? state.speaking : { status: "none", provider: null, consentedAt: null, sampleSeconds: 0, disclosureEnabled: true, lastError: null, createdAt: null },
       speechAvailable: state.settings.speechAvailable,
+      rebuildingSince: primary ? state.rebuildingSince ?? null : null,
     };
   }
 
@@ -413,6 +417,8 @@ class DemoStore implements AppStoreApi {
       // One saved before comment leads gains the sample keywords and leads.
       data.commentKeywords ??= seedCommentKeywords();
       data.commentLeads ??= seedCommentLeads(Date.now(), data.offers, data.money);
+      // A style rebuild cut off by the reload lost its timer: it ends here.
+      data.rebuildingSince = null;
       return data;
     } catch {
       return null;
@@ -1130,6 +1136,24 @@ class DemoStore implements AppStoreApi {
     if (this.s.samples.filter((sample) => !sample.excluded).length < 3) throw demoError(409, "not_enough_samples", "Not enough replies yet — send a few more first.");
     this.s.refreshedAt = new Date().toISOString();
     this.emit();
+  }
+  async rebuildVoice() {
+    // As the API: a second click while one runs joins it.
+    if (this.s.rebuildingSince) return;
+    this.s.rebuildingSince = new Date().toISOString();
+    // Learned rules go; the creator's own, pinned and muted ones stay.
+    this.s.rules = this.s.rules.filter((rule) => rule.source === "user" || rule.status === "pinned" || rule.status === "muted");
+    this.audit("voice.style_rebuilt");
+    this.emit();
+    // Demo stand-in for the worker's refresh: the habits measured from the kept replies come back a moment later.
+    setTimeout(() => {
+      if (!this.s.rebuildingSince) return;
+      const kept = new Set(this.s.rules.map((rule) => `${rule.scope}:${rule.key}`));
+      this.s.rules = [...this.s.rules, ...seedRules(Date.now()).filter((rule) => rule.source === "samples" && !kept.has(`${rule.scope}:${rule.key}`))];
+      this.s.refreshedAt = new Date().toISOString();
+      this.s.rebuildingSince = null;
+      this.emit();
+    }, 2_500);
   }
   async setLearningPaused(paused: boolean, igAccountId?: string) {
     this.s.learningPausedBy = { ...this.s.learningPausedBy, [igAccountId ?? this.voiceAccount]: paused };

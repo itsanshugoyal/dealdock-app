@@ -153,14 +153,15 @@ async function distillIfDue(orgId: OrgId, igAccountId: string, now: Date): Promi
  * re-seed the "samples" rules. Skipped without consent or below 3 usable
  * samples. Consent, history-scan and weekly refreshes also skip while
  * learning is paused; one the creator asked for (handed over by the API as
- * "manual") still re-measures the card then, but seeds no rules.
+ * "manual", or a style "rebuild") still re-measures the card then, but seeds
+ * no rules.
  */
 export async function refreshVoice(data: z.infer<typeof VoiceRefreshJob>, now = new Date()) {
   const result = await refreshVoiceProfile(
     asOrgId(data.orgId),
     data.igAccountId,
     {
-      mode: data.reason === "manual" ? "manual" : "automatic",
+      mode: data.reason === "manual" || data.reason === "rebuild" ? "manual" : "automatic",
       minSamples: MIN_VOICE_SAMPLES,
       plan: planVoiceRefresh,
       extract: (plan) => extractStyleCard(plan.extractionTexts),
