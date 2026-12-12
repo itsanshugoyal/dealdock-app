@@ -141,6 +141,15 @@ export interface VoiceProfileState {
   excludedMessageIds: string[];
   /** Consent version; saveStyleCard refuses a card computed under an older one. */
   version: number;
+  /** When a style rebuild that hasn't landed yet was asked for (rebuildVoiceProfile). */
+  rebuildingSince: Date | null;
+}
+
+/** A rebuild still unfinished after this is taken as lost (its job failed for good): it stops showing and can be asked again. */
+const REBUILD_STALE_MS = 15 * 60_000;
+
+function pendingRebuild(requestedAt: Date | null | undefined, now: Date): Date | null {
+  return requestedAt && now.getTime() - requestedAt.getTime() < REBUILD_STALE_MS ? requestedAt : null;
 }
 
 export async function getVoiceProfileState(orgId: OrgId, igAccountId: string): Promise<VoiceProfileState> {
@@ -157,6 +166,7 @@ export async function getVoiceProfileState(orgId: OrgId, igAccountId: string): P
     styleOverrides: granted ? ((profile?.styleOverrides as Partial<StyleCard> | null) ?? {}) : {},
     excludedMessageIds: profile?.excludedMessageIds ?? [],
     version: profile?.version ?? 0,
+    rebuildingSince: granted ? pendingRebuild(profile?.rebuildRequestedAt, new Date()) : null,
   };
 }
 
@@ -219,6 +229,7 @@ export async function setVoiceConsent(
             sampleMessageIds: [],
             excludedMessageIds: [],
             styleOverrides: Prisma.DbNull,
+            rebuildRequestedAt: null,
             version: { increment: 1 },
           },
     });
@@ -344,16 +355,52 @@ export const VOICE_REFRESH_OUTBOX_KIND = "voice.refresh";
  */
 export async function enqueueVoiceRefresh(orgId: OrgId, igAccountId: string, options: { reason: string; delayMs?: number }) {
   await requireIgAccountInOrg(orgId, igAccountId);
+  return prisma.outboxEvent.create({ data: voiceRefreshEvent(orgId, igAccountId, options), select: { id: true } });
+}
+
+function voiceRefreshEvent(orgId: OrgId, igAccountId: string, options: { reason: string; delayMs?: number }) {
   const now = Date.now();
-  return prisma.outboxEvent.create({
-    data: {
-      orgId,
-      kind: VOICE_REFRESH_OUTBOX_KIND,
-      dedupeKey: `${VOICE_REFRESH_OUTBOX_KIND}:${igAccountId}:${options.reason}:${now}:${Math.random().toString(36).slice(2, 10)}`,
-      payload: withOutboxTrace({ orgId, igAccountId, reason: options.reason }),
-      ...(options.delayMs ? { leaseExpiresAt: new Date(now + options.delayMs) } : {}),
-    },
-    select: { id: true },
+  return {
+    orgId,
+    kind: VOICE_REFRESH_OUTBOX_KIND,
+    dedupeKey: `${VOICE_REFRESH_OUTBOX_KIND}:${igAccountId}:${options.reason}:${now}:${Math.random().toString(36).slice(2, 10)}`,
+    payload: withOutboxTrace({ orgId, igAccountId, reason: options.reason }),
+    ...(options.delayMs ? { leaseExpiresAt: new Date(now + options.delayMs) } : {}),
+  };
+}
+
+export type VoiceRebuildResult = { status: "started" | "running"; startedAt: Date };
+
+/**
+ * "Rebuild my writing style from the samples I've kept." Exclusion only keeps
+ * a sample out of future learning; this also removes what it already taught.
+ * A rule's evidence is a decayed sum that keeps at most 20 supporting refs and
+ * none for sample-measured or contradicting evidence, so one sample's share
+ * can't be subtracted. Instead every learned rule (not one the creator wrote,
+ * pinned or muted) and the style card are reset, and the worker's refresh
+ * re-measures both from the included samples only. The version bump rejects
+ * learning computed before the reset; clearing lastDistilledAt lets the next
+ * distillation re-read recent edited sends, minus excluded ones. A second
+ * call while one is pending reports that one instead of starting another.
+ */
+export async function rebuildVoiceProfile(orgId: OrgId, seatId: string, igAccountId: string, now = new Date()): Promise<VoiceRebuildResult> {
+  await requireSeatInOrg(orgId, seatId);
+  return prisma.$transaction(async (tx) => {
+    await requireIgAccountInOrg(orgId, igAccountId, tx);
+    // The row lock serialises two clicks: the second sees the first's request.
+    const profile = await lockConsentedVoiceProfile(tx, orgId, igAccountId);
+    const running = pendingRebuild(profile.rebuildRequestedAt, now);
+    if (running) return { status: "running", startedAt: running };
+    const removed = await tx.voiceRule.deleteMany({ where: { orgId, igAccountId, source: { not: "user" }, status: { in: ["candidate", "active"] } } });
+    await tx.voiceProfile.update({
+      where: { id: profile.id },
+      data: { styleCard: Prisma.JsonNull, sampleMessageIds: [], lastDistilledAt: null, rebuildRequestedAt: now, version: { increment: 1 } },
+    });
+    await tx.outboxEvent.create({ data: voiceRefreshEvent(orgId, igAccountId, { reason: "rebuild" }), select: { id: true } });
+    await writeAudit(tx, {
+      orgId, seatId, action: "voice.style_rebuilt", entityType: "voice_profile", entityId: profile.id, detail: { rulesRemoved: removed.count },
+    });
+    return { status: "started", startedAt: now };
   });
 }
 
@@ -439,7 +486,10 @@ export async function refreshVoiceProfile<Plan extends VoiceRefreshPlanShape>(
   if (steps.mode === "automatic" && state.learningPaused) return { status: "paused" };
   const plan = steps.plan(await loadVoiceCorpus(orgId, igAccountId), state.excludedMessageIds);
   const sampleCount = plan.eligibleCount;
-  if (sampleCount < steps.minSamples) return { status: "not_enough_samples", sampleCount };
+  if (sampleCount < steps.minSamples) {
+    await finishRebuild(orgId, igAccountId, state.rebuildingSince);
+    return { status: "not_enough_samples", sampleCount };
+  }
   if (steps.maxInlineSamples !== undefined && sampleCount > steps.maxInlineSamples) {
     return { status: "deferred", sampleCount, styleCard: state.styleCard };
   }
@@ -451,5 +501,11 @@ export async function refreshVoiceProfile<Plan extends VoiceRefreshPlanShape>(
   const seeded = state.learningPaused
     ? 0
     : (await applyVoiceLearning(orgId, igAccountId, { expectedVersion: saved.version, plan: (rules) => steps.seed(rules, plan, now) }, now)).changed;
+  await finishRebuild(orgId, igAccountId, state.rebuildingSince);
   return { status: "refreshed", sampleCount, styleCard, modelVersion: extracted.modelVersion, seeded };
+}
+
+/** A refresh that read a pending rebuild (so ran on the reset profile) completes it; one that started earlier leaves it pending. */
+async function finishRebuild(orgId: OrgId, igAccountId: string, requestedAt: Date | null) {
+  if (requestedAt) await prisma.voiceProfile.updateMany({ where: { orgId, igAccountId, rebuildRequestedAt: requestedAt }, data: { rebuildRequestedAt: null } });
 }

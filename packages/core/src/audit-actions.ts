@@ -50,6 +50,7 @@ export const AUDIT_ACTIONS = [
   "voice.style_overridden",
   "voice.sample_excluded",
   "voice.sample_included",
+  "voice.style_rebuilt",
   "voice.rule_created",
   "voice.rule_updated",
   "voice.rule_pinned",

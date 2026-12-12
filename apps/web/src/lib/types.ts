@@ -512,6 +512,8 @@ export interface AppStoreApi {
   deleteRule(ruleId: string): Promise<void>;
   setSampleExcluded(messageId: string, excluded: boolean, igAccountId?: string): Promise<void>;
   refreshVoice(igAccountId?: string): Promise<void>;
+  /** Re-learn the writing style from the kept replies only; the studio's rebuildingSince shows it until it lands. */
+  rebuildVoice(igAccountId?: string): Promise<void>;
   setLearningPaused(paused: boolean, igAccountId?: string): Promise<void>;
   previewVoice(request: VoicePreviewRequest): Promise<VoicePreviewResponse>;
 

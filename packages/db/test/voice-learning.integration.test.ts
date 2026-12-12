@@ -401,4 +401,95 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice learn
     await db.setVoiceConsent(orgId, igAccountId, seat, false);
     expect(await db.refreshVoiceProfile(orgId, igAccountId, steps("manual"))).toEqual({ status: "no_consent" });
   });
+
+  it("rebuilds the style from kept samples: one reset per request, the creator's own rules stay, stale work is refused, the refresh finishes it", async () => {
+    const created = await organization("rebuild");
+    const orgId = db.asOrgId(created.org.id);
+    const account = created.igAccount.id;
+    const seat = created.seat.id;
+    const sampleIds: string[] = [];
+    for (const n of [1, 2, 3, 4]) {
+      const row = await db.upsertInboundMessage(orgId, {
+        igAccountId: account, igThreadId: "voice-thread-rebuild", participantHandle: "buyer_rebuild", participantIgId: "buyer-rebuild",
+        igMessageId: `voice-rebuild-${n}-${created.org.id}`, direction: "outbound", text: `Heyy! Reply number ${n}`, sentAt: new Date(Date.now() - n * 1_000),
+      });
+      if (!("messageId" in row)) throw new Error("sample fixture failed");
+      sampleIds.push(row.messageId);
+    }
+    const rule = (key: string, status: "candidate" | "active" | "pinned" | "muted", source: "samples" | "edits" | "feedback") => ({
+      key, text: key, scope: "all" as const, status, source, evidence: 3, against: 0, distinctDrafts: 3, distinctThreads: 2, creatorEvidence: 3, examples: [], lastEvidenceAt: new Date(),
+    });
+    await db.applyVoiceLearning(orgId, account, {
+      plan: () => ({
+        upserts: [rule("length:short", "active", "samples"), rule("greeting:heyy", "candidate", "edits"), rule("signoff:d", "pinned", "edits"), rule("emoji:none", "muted", "feedback")],
+        deletes: [],
+      }),
+    });
+    await db.createUserVoiceRule(orgId, seat, { igAccountId: account, key: "user:brief-first", text: "Ask for the brief first", scope: "all", status: "active" });
+    await db.saveStyleCard(orgId, account, { greeting: "Heyy" }, sampleIds, (await db.getVoiceProfileState(orgId, account)).version);
+    await db.setSampleExcluded(orgId, seat, account, sampleIds[0]!, true);
+    const before = await db.getVoiceProfileState(orgId, account);
+    expect(before.rebuildingSince).toBeNull();
+
+    const other = await organization("rebuild-other");
+    const otherOrg = db.asOrgId(other.org.id);
+    await db.createUserVoiceRule(otherOrg, other.seat.id, { igAccountId: other.igAccount.id, key: "user:x", text: "Theirs", scope: "all", status: "active" });
+    await expect(db.rebuildVoiceProfile(otherOrg, other.seat.id, account)).rejects.toThrow("ig_account_not_in_org");
+    await expect(db.rebuildVoiceProfile(orgId, other.seat.id, account)).rejects.toThrow("seat_not_in_org");
+    expect(await db.getVoiceProfileState(orgId, account)).toEqual(before);
+
+    // Two clicks: one reset, one queued refresh, one audit row.
+    const first = await db.rebuildVoiceProfile(orgId, seat, account);
+    expect(first.status).toBe("started");
+    expect(await db.rebuildVoiceProfile(orgId, seat, account)).toEqual({ status: "running", startedAt: first.startedAt });
+    const queued = await prisma.outboxEvent.findMany({ where: { orgId: created.org.id, kind: "voice.refresh" } });
+    expect(queued.map((event) => event.payload)).toEqual([expect.objectContaining({ orgId: created.org.id, igAccountId: account, reason: "rebuild" })]);
+    expect(await prisma.auditLog.count({ where: { orgId: created.org.id, action: "voice.style_rebuilt" } })).toBe(1);
+
+    const after = await db.getVoiceProfileState(orgId, account);
+    expect(after).toMatchObject({ styleCard: null, lastDistilledAt: null, version: before.version + 1, rebuildingSince: first.startedAt, excludedMessageIds: [sampleIds[0]] });
+    expect((await db.listVoiceRules(orgId, account)).map((r) => `${r.key}:${r.status}`).sort()).toEqual(["emoji:none:muted", "signoff:d:pinned", "user:brief-first:active"]);
+    expect(await db.listVoiceRules(otherOrg, other.igAccount.id)).toHaveLength(1);
+    expect((await db.applyVoiceLearning(orgId, account, { expectedVersion: before.version, plan: greetingPlan })).outcome).toBe("voice_changed");
+
+    type Plan = { eligibleCount: number; sampleIds: string[] };
+    const steps = (minSamples = 3) => ({
+      mode: "manual" as const,
+      minSamples,
+      plan: (corpus: Array<{ messageId: string }>, excluded: string[]): Plan => {
+        const usable = corpus.filter((row) => !excluded.includes(row.messageId));
+        return { eligibleCount: usable.length, sampleIds: usable.map((row) => row.messageId) };
+      },
+      extract: async () => ({ styleCard: { greeting: "Heyy" }, modelVersion: "test-model" }),
+      compose: (card: Record<string, unknown>, plan: Plan) => ({ ...card, sampleCount: plan.eligibleCount }),
+      seed: (rules: Parameters<Planner>[0]) => ({ upserts: rules.some((r) => r.key === "length:short") ? [] : [rule("length:short", "active", "samples")], deletes: [] }),
+    });
+
+    // The refresh the rebuild queued re-measures from kept samples only, re-seeds, and finishes it.
+    expect(await db.refreshVoiceProfile(orgId, account, steps())).toMatchObject({ status: "refreshed", sampleCount: 3, seeded: 1 });
+    const rebuilt = await prisma.voiceProfile.findUniqueOrThrow({ where: { igAccountId: account } });
+    expect(rebuilt.sampleMessageIds.sort()).toEqual(sampleIds.slice(1).sort());
+    expect(rebuilt.rebuildRequestedAt).toBeNull();
+    expect((await db.listVoiceRules(orgId, account)).map((r) => r.key)).toContain("length:short");
+
+    // A refresh that read the profile before a rebuild can't save over it, and leaves that rebuild pending.
+    const second = await db.rebuildVoiceProfile(orgId, seat, account);
+    const restartedAt = new Date(second.startedAt.getTime() + 16 * 60_000);
+    const overtaken = { ...steps(), extract: async () => {
+      expect((await db.rebuildVoiceProfile(orgId, seat, account, restartedAt)).status).toBe("started");
+      return { styleCard: { greeting: "Hi" }, modelVersion: "test-model" };
+    } };
+    await expect(db.refreshVoiceProfile(orgId, account, overtaken)).rejects.toThrow("voice_consent_changed");
+    expect((await db.getVoiceProfileState(orgId, account)).rebuildingSince).toEqual(restartedAt);
+
+    // Too few kept samples also finishes it; a rebuild whose job never landed stops blocking after 15 minutes.
+    expect(await db.refreshVoiceProfile(orgId, account, steps(10))).toEqual({ status: "not_enough_samples", sampleCount: 3 });
+    expect((await db.getVoiceProfileState(orgId, account)).rebuildingSince).toBeNull();
+    const lost = await db.rebuildVoiceProfile(orgId, seat, account);
+    expect((await db.rebuildVoiceProfile(orgId, seat, account, new Date(lost.startedAt.getTime() + 16 * 60_000))).status).toBe("started");
+
+    // Revoking consent ends a pending rebuild with everything else.
+    await db.setVoiceConsent(orgId, account, seat, false);
+    expect((await prisma.voiceProfile.findUniqueOrThrow({ where: { igAccountId: account } })).rebuildRequestedAt).toBeNull();
+  });
 });

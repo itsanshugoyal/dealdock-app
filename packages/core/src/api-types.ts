@@ -421,6 +421,14 @@ export interface VoiceStudio {
   speaking: SpeakingVoiceDto;
   /** A speech provider (ElevenLabs / self-hosted) is configured server-side. */
   speechAvailable: boolean;
+  /** When a style rebuild was asked for, while it hasn't landed yet. */
+  rebuildingSince: string | null;
+}
+
+/** POST /voice/rebuild: "running" when one asked for earlier hasn't landed yet (nothing new starts). */
+export interface VoiceRebuildResponse {
+  status: "started" | "running";
+  startedAt: string;
 }
 
 /** POST /voice/preview — a draft for a sample message, never saved or sendable. */
