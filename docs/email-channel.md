@@ -12,9 +12,11 @@ reply as a threaded Gmail reply. Nothing is sent without a person approving it.
    `https://www.googleapis.com/auth/gmail.readonly` and
    `https://www.googleapis.com/auth/gmail.send`.
    The two Gmail scopes are **restricted**: production use needs Google's OAuth
-   verification, including a third-party security assessment. Until then keep
-   the app in **Testing** mode, where up to 100 listed test users can connect
-   (their refresh tokens expire after 7 days in Testing mode).
+   verification, including a third-party security assessment. Until then set
+   the publishing status to **In production** (unverified): up to 100 users can
+   connect and see a warning screen. Avoid **Testing** mode, where refresh
+   tokens expire after 7 days. Keep Gmail in its own Google Cloud project, apart
+   from the sign-in client Clerk uses, so the Gmail review never touches sign-in.
 3. Credentials → OAuth client ID, type **Web application**, authorized redirect
    URI `https://<api-host>/email/callback`.
 4. Set on the **API only** (the worker refuses `GOOGLE_CLIENT_SECRET` at startup):
