@@ -18,7 +18,7 @@ Rules for anyone (human or agent) changing this repo. Architecture lives in ARCH
 One registry, `packages/core/src/feature-flags.ts` (`FEATURE_FLAGS`, exported from `@dealdock/core`). Every flag in the repo goes there; don't read `process.env` for a feature anywhere else.
 
 - **Server:** `isFeatureEnabled("name")` (or `featureFlags()` for all of them). The value must be exactly `"true"` or `"false"`. Anything else gives the default.
-- **Web:** never reads env. The API sends the flags as `features` on `GET /dashboard`. The web stores them in `AppSnapshot.features` and screens read them with `useFeature("name")` / `useFeatures()` (`apps/web/src/lib/use-demo.ts`). Until the API answers, and in demo mode, the web uses the registry defaults.
+- **Web:** never reads env. The API sends the flags as `features` on `GET /dashboard`. The web stores them in `AppSnapshot.features` and screens read them with `useFeature("name")` / `useFeatures()` (`apps/web/src/lib/use-demo.ts`). Until the API answers, every flag reads as off, so flagged UI stays hidden rather than showing and then vanishing. Demo mode uses the registry defaults.
 
 **Adding a flag:** add an entry `{ env, default, description }` to `FEATURE_FLAGS`, document the env var in `.env.example` under "Feature flags", gate the API routes and every UI entry point, and test both states.
 

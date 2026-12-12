@@ -10,6 +10,7 @@ import {
   dueFromPaymentDays,
   editDistance,
   exclusivitiesAgainst,
+  featureFlags,
   formatInvoiceNumber,
   forwardStage,
   GST_INVOICE_NUMBER_MAX,
@@ -196,7 +197,7 @@ class DemoStore implements AppStoreApi {
     return () => { this.listeners.delete(fn); };
   };
   getSnapshot = (): AppSnapshot => {
-    if (!this.snapshotCache) this.snapshotCache = this.state ? this.project(this.state, Date.now()) : emptySnapshot("idle", 1);
+    if (!this.snapshotCache) this.snapshotCache = this.state ? this.project(this.state, Date.now()) : { ...emptySnapshot("idle", 1), features: featureFlags({}) };
     return this.snapshotCache;
   };
 
@@ -239,6 +240,8 @@ class DemoStore implements AppStoreApi {
     const has = (key: SliceKey) => this.requested.has(key);
     return {
       ...emptySnapshot("ready", 1),
+      // Demo has no API to ask: the registry defaults.
+      features: featureFlags({}),
       threads: rows,
       ledger,
       money: state.money,
