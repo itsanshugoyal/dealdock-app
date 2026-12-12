@@ -48,7 +48,7 @@ Business Verification is approved (7 Dec). Until App Review passes, only account
 ## 5. While the pilot runs
 
 - Add each pilot creator as an Instagram Tester within a day of their email (App roles → Roles → Add people → Instagram Tester).
-- On every `BillingNeedsManualCheck` alert, until the stale-claim sweep exists: look the org up in the rail's dashboard, then save the subscription or clear `firstInvoiceRequestedAt`.
+- On every `BillingNeedsManualCheck` alert: look the org up in the rail's dashboard, then save the subscription or clear `firstInvoiceRequestedAt` ([runbook item 14](docs/launch-runbook.md#14-when-a-billingneedsmanualcheck-email-arrives-ongoing)). Once #20 is deployed, the hourly sweep settles most of these itself, and the alert fires only when it can't.
 
 ## Done and verified
 

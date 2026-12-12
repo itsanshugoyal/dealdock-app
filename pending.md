@@ -1,6 +1,6 @@
 # Pending (not blocking launch)
 
-Launch blockers are in [launch-pending.md](launch-pending.md). This file holds what is optional, comes later, or waits on a trigger. Updated 7 December 2026. The full history up to 7 December is in git (`git log -p pending.md`).
+Launch blockers are in [launch-pending.md](launch-pending.md). This file holds what is optional, comes later, or waits on a trigger. Updated 12 December 2026. The full history up to 7 December is in git (`git log -p pending.md`).
 
 ## Reviews: not needed for the pilot, each has a trigger
 
@@ -11,7 +11,7 @@ Launch blockers are in [launch-pending.md](launch-pending.md). This file holds w
 
 Setup and Google verification are launch items ([launch-pending.md](launch-pending.md#2-gmail)).
 
-- Optional: a Pub/Sub topic with Gmail push permission (`GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_VERIFICATION_TOKEN`), so new mail appears within a minute instead of on the 2-minute poll.
+- Optional: a Pub/Sub topic with Gmail push permission (`GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_VERIFICATION_TOKEN`), so new mail appears within a minute instead of on the 2-minute poll. The code already handles it; this is setup only, in the Gmail Google Cloud project from launch item 2, so it waits for that project to exist.
 - Ways around the paid CASA assessment, if it's too costly or stalls (recommended, not yet decided: pilot on the free unverified tier, then CASA Tier 2 before the 100-user cap or public signup):
   - Stay on the unverified tier: free, up to 100 users, warning screen.
   - A provider's pre-verified Google app (Unipile on its self-serve plans; Nylas only on its annual Pro plan with the Accelerator add-on): no CASA of our own, but Google's consent screen names the provider, it becomes a subprocessor reading creators' mail, and the Gmail adapter has to be rewritten against its API.
@@ -52,9 +52,11 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 ## Engineering
 
 - [ ] **E6** Nightly database dump stored off the host. Needed before real creators if Railway Hobby has no restorable backup.
-- [ ] Stale first-invoice claim sweep that reconciles by `requestKey`; confirm Paddle honours `Idempotency-Key`.
-- [ ] Hide flagged UI until flags load (invoice buttons flash before `/dashboard` answers while the flag is off).
-- [ ] Clerk: an expired session after Meta's login didn't recover through the server-side handshake. The in-app `/sign-in` covers it; check the `x-clerk-auth-reason` header on such a redirect, and try `@clerk/nextjs` 6.39.11.
+- [ ] Stale first-invoice claim sweep that reconciles by `requestKey`. **In review: #20.** Paddle has no client `Idempotency-Key`, so #20 drops the header and finds the transaction by `custom_data.requestKey` instead. Left after merge: check the Razorpay and Paddle lookups against each rail's sandbox once.
+- [ ] Hide flagged UI until flags load (invoice buttons flash before `/dashboard` answers while the flag is off). **In review: #19.**
+- [ ] Clerk: an expired session after Meta's login didn't recover through the server-side handshake. The in-app `/sign-in` covers it. **In review: #21** (logs `x-clerk-auth-reason` on every Clerk redirect, `@clerk/nextjs` 6.39.12). After merge, read that log line the next time it happens.
+- [ ] Clerk advisory [GHSA-wpqf-h9rq-rg73](https://github.com/clerk/javascript/security/advisories/GHSA-wpqf-h9rq-rg73) in the API: `@clerk/backend` 1.34.0 is in the affected range, and the fix needs a major bump to 2.x. Only exploitable if the Clerk instance issues OIDC ID tokens (an OAuth application using Clerk as the identity provider), which DealDock doesn't today. Do it before adding one.
+- [ ] Remove each feature flag once its feature is fully live in production (AGENTS.md "Feature flags"). The trigger for each is listed with its item: invoices after the CA sign-off, the `META_*` flags after Meta's reviews.
 - [ ] Previously learned influence: offer a provenance-aware reset or rebuild after sample exclusion. Forward filtering and stale-result rejection exist; exclusion doesn't erase rules or style-card influence already learned.
 - [ ] Hosting files (Dockerfiles, compose, Caddy, backup cron), only if moving to a VPS.
 

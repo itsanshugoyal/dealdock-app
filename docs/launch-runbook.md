@@ -72,7 +72,7 @@ Vendor dashboards rename their menus often. If a label below doesn't match exact
 
 **A. Pick the Google account that owns DealDock's Google projects.**
 - Best: the account that already holds Clerk's Google sign-in client. To find it, sign in to [console.cloud.google.com](https://console.cloud.google.com) with each Google account you use. Open **APIs & Services → Credentials** in each project and look for the client id starting `473366092399-`. Your personal `itsanshugoyalgmail.com` doesn't have it.
-- If you can't find it: create a Google account on `hellodealdock.io` ("Create account → use my current email address instead"), so DealDock's Google setup doesn't live in a personal Gmail.
+- If you can't find it: create a Google account on `hello@dealdock.io` ("Create account → use my current email address instead"), so DealDock's Google setup doesn't live in a personal Gmail.
 
 **B. Create the project and turn on the Gmail API.**
 1. Console → project picker (top bar) → **New project** → name `DealDock Gmail` → Create, then select it.
@@ -222,8 +222,8 @@ You need: your tester Instagram account (the one added as Instagram Tester), a *
 3. Add English captions: open the video in **Clipchamp** (built into Windows) → Captions → auto-generate → export MP4.
 
 **B. Reviewer access.**
-1. Zoho Mail admin → Users → `hellodealdock.io` → **Email alias** → add `meta-reviewdealdock.io`, so its mail lands in your inbox.
-2. In the app (as yourself): Settings → **Team → Invite someone** → `meta-reviewdealdock.io`, with a role that can approve and send.
+1. Zoho Mail admin → Users → `hello@dealdock.io` → **Email alias** → add `meta-review@dealdock.io`, so its mail lands in your inbox.
+2. In the app (as yourself): Settings → **Team → Invite someone** → `meta-review@dealdock.io`, with a role that can approve and send.
 3. In a private window, open the invite email → accept → sign up with a strong password. Save it in your password manager.
 4. Sign in as the reviewer: the inbox and the connected tester account show.
 5. **I** draft the reviewer instructions (numbered steps: URL, login, which Instagram account to DM, where the draft appears, where Approve & send is, how to disconnect). You add one screenshot per step.
@@ -299,7 +299,7 @@ If Meta rejects, forward me the reason. Most fixes are a re-recorded screencast 
 
 ### 13. Adding each pilot creator (ongoing)
 
-*You, 5 minutes per creator, within a day of their email to hellodealdock.io.*
+*You, 5 minutes per creator, within a day of their email to `hello@dealdock.io`.*
 
 1. [developers.facebook.com/apps](https://developers.facebook.com/apps) → DealDock → **App roles → Roles** → **Add people** → **Instagram Tester** → their Instagram username → Submit.
 2. Reply to the creator: *"Open instagram.com on a computer or phone browser → Settings → Website permissions → Apps and websites → Tester invites → Accept DealDock. Then connect Instagram in DealDock."*
@@ -310,6 +310,8 @@ If Meta rejects, forward me the reason. Most fixes are a re-recorded screencast 
 *You forward it; I fix it.*
 
 The billing worker sends this when it can't tell whether Razorpay or Paddle created a subscription. Forward the email (it has the rail and the workspace id) to me. I check the rail's dashboard: if the subscription exists, I record it; if not, I clear the claim so the next hourly run retries. Nothing is charged twice in the meantime.
+
+Once #20 is deployed, the hourly run first looks up such claims on the rail by their request key and settles them itself; until then every ambiguous create sends this email. After #20 it means the lookup failed or found more than one match, and the steps above still apply.
 
 ---
 
@@ -354,7 +356,7 @@ Use an authenticator app (or passkeys where offered). Save each service's **reco
 
 | Service | Where |
 |---|---|
-| **Zoho Mail** (`hellodealdock.io`) | accounts.zoho.com → Security → Multi-factor authentication |
+| **Zoho Mail** (`hello@dealdock.io`) | accounts.zoho.com → Security → Multi-factor authentication |
 | **Doppler** | dashboard → avatar → Security → Two-factor; then Workplace settings → Security → **require 2FA** for everyone |
 | **Meta** | Facebook: Accounts Center → Password and security → Two-factor; Business portfolio: business.facebook.com → Settings → Security Center → require 2FA for everyone |
 | **Instagram tester account** | Accounts Center → Password and security → Two-factor |
