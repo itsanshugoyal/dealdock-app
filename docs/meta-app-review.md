@@ -46,7 +46,7 @@ Justification framing (from the PRD, use verbatim ideas): human-in-the-loop assi
 ## 4. Tech Provider status
 
 - ☐ Apply as **Meta Tech Provider** (we process data on behalf of other businesses — the creators).
-- ☐ Data-handling questionnaire: encryption at rest/in transit, retention (delete on account deletion + 30-day post-cancel window — PRD §5.7), subprocessors (Anthropic — API data not used for training; Neon; Railway; Vercel).
+- ☐ Data-handling questionnaire: encryption at rest/in transit, retention (delete on account deletion + 30-day post-cancel window — PRD §5.7), subprocessors (OpenAI and Groq: classification and drafts, business API data not used for training; Railway: API, worker, database; Vercel: web app; Clerk: sign-in; Sentry and PostHog: no message content; ElevenLabs only if voice is turned on). Keep it identical to the privacy policy's provider list.
 
 ## 5. Screencast (the thing reviews fail on)
 
