@@ -137,8 +137,9 @@ export async function releaseVoiceNoteClip(orgId: OrgId, clipId: string) {
 /**
  * The send gate's check: the clip the approver previewed is still bound to
  * this draft, voice revision and spoken text, and still live. It is kept
- * until keepUntil for the platform to fetch. False: the approval no longer
- * matches (text or voice changed, or the clip expired) and needs a new preview.
+ * until keepUntil for the platform to fetch, and its stored source text comes
+ * back for the disclosure check. Null: the approval no longer matches (text
+ * or voice changed, or the clip expired) and needs a new preview.
  */
 export async function takeApprovedVoiceNoteClip(orgId: OrgId, clipId: string, binding: VoiceNoteBinding, keepUntil: Date, now = new Date()) {
   const taken = await prisma.audioAsset.updateMany({
@@ -147,13 +148,14 @@ export async function takeApprovedVoiceNoteClip(orgId: OrgId, clipId: string, bi
       orgId,
       kind: "tts",
       bindingKey: voiceNoteBindingKey(orgId, binding),
-      text: binding.text,
       sizeBytes: { gt: 0 },
       expiresAt: { gt: now },
     },
     data: { expiresAt: keepUntil },
   });
-  return taken.count === 1;
+  if (taken.count !== 1) return null;
+  const clip = await prisma.audioAsset.findUniqueOrThrow({ where: { id: clipId }, select: { text: true } });
+  return { text: clip.text ?? "" };
 }
 
 /**

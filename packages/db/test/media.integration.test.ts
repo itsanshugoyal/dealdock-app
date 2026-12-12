@@ -313,25 +313,25 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     expect(claims.map((claim) => claim.status).sort()).toEqual(["busy", "claimed"]);
     const clipId = claimedId(claims.find((claim) => claim.status === "claimed")!);
     // Nothing is sendable or served before its audio is stored.
-    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBe(false);
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBeNull();
     expect(await db.getAudioAssetForDelivery(clipId)).toBeNull();
     expect(await db.fillVoiceNoteClip(orgId, clipId, { bytes: clip(), mimeType: "audio/wav", durationMs: 900 }, keep())).toBe(true);
     // The same draft, revision and words reuse the clip: nothing is synthesized again.
     expect(await db.claimVoiceNoteClip(orgId, binding)).toMatchObject({ status: "ready", clipId, mimeType: "audio/wav" });
 
     // Any change since the preview voids the approval.
-    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, text: `${binding.text}!` }, keep())).toBe(false);
-    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, voiceRevision: 2 }, keep())).toBe(false);
-    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, draftId: `other-${orgId}` }, keep())).toBe(false);
-    expect(await db.takeApprovedVoiceNoteClip((await organization()).orgId, clipId, binding, keep())).toBe(false);
-    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBe(true);
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, text: `${binding.text}!` }, keep())).toBeNull();
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, voiceRevision: 2 }, keep())).toBeNull();
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, { ...binding, draftId: `other-${orgId}` }, keep())).toBeNull();
+    expect(await db.takeApprovedVoiceNoteClip((await organization()).orgId, clipId, binding, keep())).toBeNull();
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toEqual({ text: binding.text });
 
     // A failed synthesis frees its claim at once, and an expired clip is made again.
     const edited = { ...binding, text: "This is an AI-generated voice note. Rates attached." };
     await db.releaseVoiceNoteClip(orgId, claimedId(await db.claimVoiceNoteClip(orgId, edited)));
     expect((await db.claimVoiceNoteClip(orgId, edited)).status).toBe("claimed");
     await prisma.audioAsset.update({ where: { id: clipId }, data: { expiresAt: new Date(Date.now() - 1_000) } });
-    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBe(false);
+    expect(await db.takeApprovedVoiceNoteClip(orgId, clipId, binding, keep())).toBeNull();
     expect(await db.claimVoiceNoteClip(orgId, binding)).toEqual({ status: "claimed", clipId });
   }, 60_000);
 

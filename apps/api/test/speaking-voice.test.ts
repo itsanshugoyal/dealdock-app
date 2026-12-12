@@ -19,7 +19,7 @@ vi.mock("@dealdock/db", async (importOriginal) => ({
   claimVoiceNoteClip: vi.fn(),
   fillVoiceNoteClip: vi.fn(async () => true),
   releaseVoiceNoteClip: vi.fn(async () => undefined),
-  takeApprovedVoiceNoteClip: vi.fn(async () => true),
+  takeApprovedVoiceNoteClip: vi.fn(async () => ({ text: "This is an AI-generated voice note. Hello there" })),
   findSendIntentForRetry: vi.fn(async () => null),
   getConnectedAccount: vi.fn(async () => ({ accountId: "ig_1", platformUserId: "1784", handle: "asha", accessToken: "token" })),
   createSendIntentClaim: vi.fn(async () => ({ claimed: false, status: "pending", intentId: "intent_1" })),
@@ -139,7 +139,7 @@ describe("voice-note approval", () => {
   });
 
   it("refuses a clip whose words or voice changed after the preview, before anything is claimed", async () => {
-    vi.mocked(db.takeApprovedVoiceNoteClip).mockResolvedValueOnce(false);
+    vi.mocked(db.takeApprovedVoiceNoteClip).mockResolvedValueOnce(null);
     const response = await send({ voiceClipId: "clip_1", finalText: "Hello there!" });
     expect([response.statusCode, response.json().error]).toEqual([409, "voice_preview_stale"]);
     expect(db.takeApprovedVoiceNoteClip).toHaveBeenCalledWith("org_1", "clip_1", { ...binding, text: `${spoken}!` }, expect.any(Date));
@@ -150,6 +150,28 @@ describe("voice-note approval", () => {
     expect((await send({ voiceClipId: "clip_1" })).statusCode).toBe(202);
     expect(db.takeApprovedVoiceNoteClip).toHaveBeenCalledWith("org_1", "clip_1", binding, expect.any(Date));
     expect(db.createSendIntentClaim).toHaveBeenCalledWith("org_1", expect.objectContaining({ asVoice: true, audioAssetId: "clip_1" }));
+  });
+});
+
+describe("synthetic-audio disclosure", () => {
+  beforeEach(() => vi.stubEnv("SPEECH_PROVIDER", "mock"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("speaks the disclosure in Hindi, in the same take, before a reply written in Hindi", async () => {
+    vi.mocked(db.claimVoiceNoteClip).mockResolvedValueOnce({ status: "claimed", clipId: "clip_hi" });
+    await app.inject({ method: "POST", url: "/voice/speaking/preview", payload: { draftId: "draft_1", text: "नमस्ते! रेट ₹50,000 है।" } });
+    expect(vi.mocked(db.claimVoiceNoteClip).mock.calls[0]![1].text).toBe("यह AI से बनाया गया वॉइस नोट है। नमस्ते! रेट ₹50,000 है।");
+  });
+
+  it("fails the send when the approved clip doesn't open with a required disclosure", async () => {
+    vi.mocked(db.takeApprovedVoiceNoteClip).mockResolvedValueOnce({ text: "Hello there" });
+    const response = await app.inject({
+      method: "POST",
+      url: "/threads/thread_1/send",
+      payload: { draftId: "draft_1", finalText: "Hello there", idempotencyKey: "voice-send-key-0002", asVoice: true, voiceClipId: "clip_1" },
+    });
+    expect([response.statusCode, response.json().error]).toEqual([409, "voice_disclosure_missing"]);
+    expect(db.createSendIntentClaim).not.toHaveBeenCalled();
   });
 });
 

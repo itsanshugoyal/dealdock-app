@@ -19,7 +19,7 @@ import {
   TokenExpiredError,
   type MessagingProvider,
 } from "@dealdock/messaging";
-import { DEAL_TYPES, VOICE_CLIP_LIMITS, computeReplyWindow, needsHumanAgentTag, type SendResponse } from "@dealdock/core";
+import { DEAL_TYPES, VOICE_CLIP_LIMITS, computeReplyWindow, hasSpokenDisclosure, needsHumanAgentTag, type SendResponse } from "@dealdock/core";
 import { summarizeLearnedSignals } from "@dealdock/ai";
 import { attachVoiceNoteToMessage, getInvoice, getReadySpeakingVoice, takeApprovedVoiceNoteClip } from "@dealdock/db";
 import { createSpeechProvider } from "@dealdock/speech";
@@ -196,10 +196,18 @@ export async function threadRoutes(app: FastifyInstance) {
     let audio: { assetId: string; url: string } | null = null;
     if (voice && voiceClipId) {
       const binding = voiceNoteBinding(draftId, voice, finalText);
-      if (!(await takeApprovedVoiceNoteClip(auth.orgId, voiceClipId, binding, new Date(Date.now() + VOICE_NOTE_KEEP_MS)))) {
+      const approved = await takeApprovedVoiceNoteClip(auth.orgId, voiceClipId, binding, new Date(Date.now() + VOICE_NOTE_KEEP_MS));
+      if (!approved) {
         return reply.code(409).send({
           error: "voice_preview_stale",
           hint: "The reply or the voice changed since you listened, or the preview expired. Listen again, then send.",
+        });
+      }
+      // Synthetic audio must say so out loud (research 03 §5; India's IT Rules): a clip without it never goes.
+      if (voice.disclosureEnabled && !hasSpokenDisclosure(approved.text)) {
+        return reply.code(409).send({
+          error: "voice_disclosure_missing",
+          hint: "This voice note doesn't open with the AI-voice disclosure, so nothing was sent. Listen again to make a new one.",
         });
       }
       // Mock accounts never fetch the clip, so they need no public origin.

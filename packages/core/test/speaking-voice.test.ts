@@ -21,7 +21,7 @@ describe("speaking voice consent", () => {
 
 describe("voice clip limits", () => {
   it("match the API's recording bounds", () => {
-    expect(VOICE_CLIP_LIMITS).toEqual({ takeMinMs: 5_000, takeMaxMs: 60_000, totalMinMs: 30_000, totalMaxMs: 180_000, previewMaxChars: 300 });
+    expect(VOICE_CLIP_LIMITS).toEqual({ takeMinMs: 5_000, takeMaxMs: 60_000, totalMinMs: 30_000, totalMaxMs: 180_000, previewMaxChars: 300, noteMaxChars: 1_000 });
   });
 });
 
@@ -65,5 +65,14 @@ describe("spoken AI disclosure", () => {
     expect(voiceDisclosureRequired("INR")).toBe(true);
     expect(voiceDisclosureRequired("USD")).toBe(false);
     expect(withSpokenDisclosure("Hey! Rate is ₹50,000.")).toBe(`${SPOKEN_AI_DISCLOSURE} Hey! Rate is ₹50,000.`);
+  });
+
+  it("speaks in the reply's language where the script shows it, otherwise English", async () => {
+    const { withSpokenDisclosure, hasSpokenDisclosure, SPOKEN_AI_DISCLOSURE, SPOKEN_AI_DISCLOSURE_HI } = await import("../src/speaking-voice");
+    expect(withSpokenDisclosure("नमस्ते! रेट ₹50,000 है।")).toBe(`${SPOKEN_AI_DISCLOSURE_HI} नमस्ते! रेट ₹50,000 है।`);
+    expect(withSpokenDisclosure("Haan, rate ₹50,000 hai")).toBe(`${SPOKEN_AI_DISCLOSURE} Haan, rate ₹50,000 hai`);
+    expect(hasSpokenDisclosure(withSpokenDisclosure("नमस्ते"))).toBe(true);
+    expect(hasSpokenDisclosure(withSpokenDisclosure("Hey!"))).toBe(true);
+    expect(hasSpokenDisclosure("Hey! This is an AI-generated voice note.")).toBe(false);
   });
 });
