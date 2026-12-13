@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { ArrowRight, MessageCircle, MessagesSquare } from "lucide-react";
+import { ArrowRight, MessageCircle } from "lucide-react";
+import { Docky } from "../../../components/docky";
 import { byValueDesc, displayName, needsYou } from "../../../lib/format";
 import { conversationHref, inboxView } from "../../../lib/inbox-navigation";
 import { useApp } from "../../../lib/use-demo";
@@ -35,9 +36,9 @@ function Placeholder() {
 function PickConversation({ children }: { children?: ReactNode }) {
   return (
     <>
-      <span aria-hidden className="mb-5 flex h-16 w-16 items-center justify-center rounded-[20px] bg-surface text-ink-3 shadow-card"><MessagesSquare size={28} /></span>
+      <Docky mood="happy" size={104} className="mb-4" />
       <p className="text-title text-ink">Pick a conversation</p>
-      <p className="mt-2 max-w-sm text-body text-ink-2">Open a conversation from this view to see its messages and next steps.</p>
+      <p className="mt-2 max-w-sm text-body text-ink-2">They&apos;re sorted biggest first. Open one for the messages, Docky&apos;s read and a draft in your voice.</p>
       {children}
       <p className="mt-4 max-w-sm text-caption text-ink-3">Press <Kbd keys="j" /> to open the first result, then <Kbd keys="j" /> and <Kbd keys="k" /> to move through this view.</p>
     </>

@@ -345,6 +345,9 @@ model IgAccount {
   rateCardToken   String?  @unique
   // Comment words that make a commenter a lead ("PRICE", "LINK"), matched case-insensitively.
   commentKeywords String[] @default([])
+  // About you (flag creatorKnowledge): what drafts know about this creator (CreatorKnowledgeSchema). Null until saved.
+  knowledge          Json?
+  knowledgeUpdatedAt DateTime?
 
   org        Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner      IgAccount?           @relation("ChannelOwner", fields: [ownerAccountId], references: [id], onDelete: SetNull)
@@ -464,6 +467,9 @@ model Classification {
   currencyCode String
   // One-line model explanation (DESIGN.md principle 9).
   rationale     String?
+  // Docky's read of a money message (flag dealRead): only what the message said
+  // (core DealReadExtractSchema). Prices and clashes are computed when served.
+  dealRead      Json?
   modelVersion  String
   promptVersion String
   routedTo      RoutedTo

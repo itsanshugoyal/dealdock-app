@@ -154,6 +154,8 @@ export const useBillingProfile = (igAccountId?: string, enabled = true) => useLa
 /** Closed threads load on demand (e.g. the Inbox "Closed" group's first expand). */
 export const useClosedThreads = (enabled = true) => useLazy("closed", () => appStore.loadClosed(), [], enabled);
 export const useSettings = () => useLazy("settings", () => appStore.loadSettings());
+/** About you (flag creatorKnowledge): the asked-for creator, else the solo one. */
+export const useKnowledge = (igAccountId?: string, enabled = true) => useLazy("knowledge", () => appStore.loadKnowledge(igAccountId), [igAccountId], enabled);
 export const useMe = () => useLazy("me", () => appStore.loadMe());
 export const useNotificationPrefs = () => useLazy("notificationPrefs", () => appStore.loadNotificationPrefs());
 export const useBilling = () => useLazy("billing", () => appStore.loadBilling());

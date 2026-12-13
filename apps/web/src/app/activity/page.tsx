@@ -57,6 +57,7 @@ const ACTIONS: Record<AuditAction, Described> = {
   "billing.updated": { kind: "settings", text: () => "updated the invoice details" },
   "offer.created": { kind: "studio", text: () => "added an offer" },
   "offer.updated": { kind: "studio", text: () => "edited an offer" },
+  "knowledge.updated": { kind: "studio", text: () => "updated About you" },
   "offer.deleted": { kind: "studio", text: () => "deleted an offer" },
   "rate_card.link_created": { kind: "studio", text: () => "made a new rate card link" },
   "rate_card.link_turned_off": { kind: "studio", text: () => "turned off a rate card link" },
@@ -198,7 +199,7 @@ function ActivityRow({ row, first, locale, timezone }: { row: AuditRow; first: b
   return (
     <li className={cx("px-4 py-3 md:px-5", !first && "border-t border-hairline")}>
       <div className="flex items-start gap-3">
-        {row.actor ? <Avatar handle={row.actor.name ?? row.actor.seatId} name={row.actor.name} size={32} /> : <Logo size={32} />}
+        {row.actor ? <Avatar handle={row.actor.name ?? row.actor.seatId} name={row.actor.name} size={32} /> : <Logo size={32} variant="tile" />}
         <div className="min-w-0 flex-1">
           {/* One line: who did what, with the time on the right like a message list. */}
           <div className="flex items-baseline gap-3">
@@ -229,7 +230,7 @@ function ActivityRow({ row, first, locale, timezone }: { row: AuditRow; first: b
                 <p className="mt-1 whitespace-pre-wrap break-words text-[14px] leading-5 text-ink-2">{row.originalDraft}</p>
               </div>
               <div className="rounded-2xl bg-brand-tint p-3">
-                <p className="text-micro uppercase text-recovered">Sent</p>
+                <p className="text-micro uppercase text-brand">Sent</p>
                 <p className="mt-1 whitespace-pre-wrap break-words text-[14px] leading-5 text-ink">{row.finalText}</p>
               </div>
             </div>

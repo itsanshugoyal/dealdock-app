@@ -152,10 +152,10 @@ const COUNTED = new RegExp(
   "giu",
 );
 
-type Counted = { kind: string; label: string; strong: boolean };
+export type Counted = { kind: string; label: string; strong: boolean };
 
 /** "1 reel + 2 stories", "ek reel aur do stories" → labelled items; "a" / "an" counts are weak. */
-function deliverablesIn(text: string): Counted[] {
+export function deliverablesIn(text: string): Counted[] {
   const hinglish = languageOf(text) !== "en";
   const found = new Map<string, Counted>();
   for (const m of text.matchAll(COUNTED)) {
@@ -227,7 +227,7 @@ function assignDates(
 // ── Terms ──────────────────────────────────────────────────────────────────
 
 /** The newest clause that states the term wins; a question settles nothing. */
-function latest<T>(texts: readonly string[], read: (clause: string) => T | null): T | null {
+export function latest<T>(texts: readonly string[], read: (clause: string) => T | null): T | null {
   for (let i = texts.length - 1; i >= 0; i--) {
     for (const clause of texts[i]!.toLowerCase().split(SENTENCE)) {
       if (clause.includes("?")) continue;
@@ -294,7 +294,7 @@ function durationNear(s: string, at: number): string | null {
 const USAGE_WORD = new RegExp(`${B}(?:usage|rights|organic|paid ads?|whitelist\\w*|boost\\w*|spark ads?|perpetu\\w*)${E}`, "u");
 
 /** "Organic only", "Paid ads, 3 months", "Usage rights, 6 months"; a bare "usage" settles nothing. */
-function usageIn(s: string): string | null {
+export function usageIn(s: string): string | null {
   const word = USAGE_WORD.exec(s);
   if (!word) return null;
   const paid = /paid (?:ads?|media|usage|promotion|social)|(?<![\p{L}])ads? usage|boost|spark ads?|whitelist|dark posts?/u.test(s);
@@ -349,7 +349,7 @@ function endOf(messages: ReadonlyArray<{ text: string; today: number }>, keyword
 }
 
 /** "No other skincare brands, 30 days", "Exclusivity, 1 month", or "None" when they said so. */
-function exclusivityIn(s: string): string | null {
+export function exclusivityIn(s: string): string | null {
   if (new RegExp(`${B}(?:no exclusivity|non[- ]exclusive)${E}`, "u").test(s)) return "None";
   const category = new RegExp(`${B}no (?:other|competing|competitor)\\s+((?:[\\p{L}-]+\\s+){0,2}?)brands?${E}`, "u").exec(s);
   const keyword = category ?? new RegExp(`${B}exclusiv\\w*`, "u").exec(s);

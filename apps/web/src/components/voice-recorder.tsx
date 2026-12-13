@@ -161,7 +161,7 @@ function TakeStep({ index, statement, take, onTake, onClear }: {
       {take && !recording ? (
         <div className="flex flex-col gap-3">
           <VoiceNote id={`take-${index}-${take.durationMs}`} url={take.url} durationMs={take.durationMs} tone="out" className="self-start" />
-          <p className="flex items-center gap-1.5 text-caption font-semibold text-recovered"><Check aria-hidden size={15} />Recorded · {clockDuration(take.durationMs)}</p>
+          <p className="flex items-center gap-1.5 text-caption font-semibold text-success"><Check aria-hidden size={15} />Recorded · {clockDuration(take.durationMs)}</p>
           {take.clipping > CLIPPING_LIMIT && (
             <p className="flex items-start gap-1.5 text-caption text-waiting"><TriangleAlert aria-hidden size={15} className="mt-px shrink-0" />Parts of this take are too loud. Move a little further from the mic and record it again for a cleaner voice.</p>
           )}
@@ -278,11 +278,11 @@ export function VoiceRecorderSheet({ open, onClose, handle, igAccountId, onCreat
   const back = () => setStep(step === "review" ? 2 : step === 0 ? "intro" : ((step as number) - 1) as Step);
 
   const footer = step === "intro" ? (
-    <Button variant="money" size="lg" fullWidth icon={Mic} onClick={() => setStep(0)}>Start</Button>
+    <Button variant="primary" size="lg" fullWidth icon={Mic} onClick={() => setStep(0)}>Start</Button>
   ) : step === "review" ? (
     <>
       <Button variant="ghost" onClick={back} disabled={submitting}>Back</Button>
-      <Button variant="money" onClick={() => void submit()} loading={submitting} loadingLabel="Uploading…" disabled={tooShort || tooLong || recorded < 3}>Create my voice</Button>
+      <Button variant="primary" onClick={() => void submit()} loading={submitting} loadingLabel="Uploading…" disabled={tooShort || tooLong || recorded < 3}>Create my voice</Button>
     </>
   ) : (
     <>
@@ -313,7 +313,7 @@ export function VoiceRecorderSheet({ open, onClose, handle, igAccountId, onCreat
               { icon: Trash2, text: "Delete it any time. Your recordings and the provider's copy are deleted too." },
             ].map(({ icon: Icon, text }) => (
               <li key={text} className="flex gap-3 text-[15px] leading-6 text-ink">
-                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-tint text-recovered"><Icon aria-hidden size={16} /></span>
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand"><Icon aria-hidden size={16} /></span>
                 {text}
               </li>
             ))}

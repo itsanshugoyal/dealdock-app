@@ -5,7 +5,7 @@
  * One token set for light and dark: components use the Tailwind classes that
  * @theme generates below (bg-canvas, text-ink-2, bg-brand …), never raw hex
  * and never `dark:` utilities. The look follows the platform: iOS-grade
- * neutrals, one emerald brand colour that means money, system colours for
+ * neutrals, the D mark's orange as the brand, emerald only for money, system colours for
  * state, Geist for every word and number.
  */
 
@@ -31,10 +31,16 @@
   --dd-on-ink: #FFFFFF;
   /* Brand = money. Emerald on every confirmed amount and money action. Light values are
      deep enough for AA small text on white, canvas and tints (axe-checked). */
-  --dd-brand: #077A51;
-  --dd-brand-strong: #05673F;
-  --dd-brand-tint: #E3F5EC;
+  /* Brand: the orange of the D mark and Docky (selection, links, toggles, progress). Never money. */
+  --dd-brand: #B63D0A;
+  --dd-brand-strong: #9A3412;
+  --dd-brand-tint: #FFF1E8;
   --dd-on-brand: #FFFFFF;
+  /* Money: emerald, only for money (estimates, recovered, paid, recording a deal). */
+  --dd-money: #077A51;
+  --dd-money-strong: #05673F;
+  --dd-money-tint: #E3F5EC;
+  --dd-on-money: #FFFFFF;
   --dd-recovered: #06744D;
   --dd-recovered-tint: #E3F5EC;
   --dd-estimate: #4A4A55;
@@ -43,6 +49,10 @@
   --dd-waiting-tint: #FFF3DF;
   --dd-review: #5B4FD6;
   --dd-review-tint: #EEECFC;
+  /* Docky: his avatar, his note header and tint. Never money, never a send button. */
+  --dd-docky: #F2661F;
+  --dd-docky-ink: #A3410B;
+  --dd-docky-tint: #FFF1E8;
   --dd-danger: #C8232F;
   --dd-danger-tint: #FDEBEC;
   --dd-on-danger: #FFFFFF;
@@ -75,6 +85,8 @@
   --dd-hero-money: #3BDD98;
   --dd-hero-accent: #2FD58E;
   --dd-hero-accent-strong: #4BE3A1;
+  /* The brand orange on the hero, for heroes that aren't money (Your voice). */
+  --dd-hero-brand: #FF8A4C;
   --dd-on-hero-accent: #04130D;
   --dd-hero-alert: #FF9AA0;
   --dd-hero-alert-tint: rgba(255, 107, 114, 0.15);
@@ -139,10 +151,14 @@
     --dd-text-3: #8C8C98;
     --dd-ink: #F4F4F6;
     --dd-on-ink: #0B0B10;
-    --dd-brand: #2FD58E;
-    --dd-brand-strong: #4BE3A1;
-    --dd-brand-tint: #0E2A1F;
-    --dd-on-brand: #04130D;
+    --dd-brand: #FF8A4C;
+    --dd-brand-strong: #FFA370;
+    --dd-brand-tint: #2B1A10;
+    --dd-on-brand: #1A0B03;
+    --dd-money: #2FD58E;
+    --dd-money-strong: #4BE3A1;
+    --dd-money-tint: #0E2A1F;
+    --dd-on-money: #04130D;
     --dd-recovered: #3BDD98;
     --dd-recovered-tint: #0E2A1F;
     --dd-estimate: #ABABB6;
@@ -150,6 +166,9 @@
     --dd-waiting-tint: #2E2112;
     --dd-review: #A79BFF;
     --dd-review-tint: #221F3D;
+    --dd-docky: #FF8A4C;
+    --dd-docky-ink: #FFA370;
+    --dd-docky-tint: #2B1A10;
     --dd-danger: #FF6B72;
     --dd-danger-tint: #35171A;
     --dd-on-danger: #12060A;
@@ -197,10 +216,14 @@
   --dd-text-3: #8C8C98;
   --dd-ink: #F4F4F6;
   --dd-on-ink: #0B0B10;
-  --dd-brand: #2FD58E;
-  --dd-brand-strong: #4BE3A1;
-  --dd-brand-tint: #0E2A1F;
-  --dd-on-brand: #04130D;
+  --dd-brand: #FF8A4C;
+  --dd-brand-strong: #FFA370;
+  --dd-brand-tint: #2B1A10;
+  --dd-on-brand: #1A0B03;
+  --dd-money: #2FD58E;
+  --dd-money-strong: #4BE3A1;
+  --dd-money-tint: #0E2A1F;
+  --dd-on-money: #04130D;
   --dd-recovered: #3BDD98;
   --dd-recovered-tint: #0E2A1F;
   --dd-estimate: #ABABB6;
@@ -208,6 +231,10 @@
   --dd-waiting-tint: #2E2112;
   --dd-review: #A79BFF;
   --dd-review-tint: #221F3D;
+  /* Docky (his surfaces only, never money) */
+  --dd-docky: #FF8A4C;
+  --dd-docky-ink: #FFA370;
+  --dd-docky-tint: #2B1A10;
   --dd-danger: #FF6B72;
   --dd-danger-tint: #35171A;
   --dd-on-danger: #12060A;
@@ -258,6 +285,10 @@
   --color-brand-strong: var(--dd-brand-strong);
   --color-brand-tint: var(--dd-brand-tint);
   --color-on-brand: var(--dd-on-brand);
+  --color-money: var(--dd-money);
+  --color-money-strong: var(--dd-money-strong);
+  --color-money-tint: var(--dd-money-tint);
+  --color-on-money: var(--dd-on-money);
   --color-recovered: var(--dd-recovered);
   --color-recovered-tint: var(--dd-recovered-tint);
   --color-estimate: var(--dd-estimate);
@@ -265,6 +296,9 @@
   --color-waiting-tint: var(--dd-waiting-tint);
   --color-review: var(--dd-review);
   --color-review-tint: var(--dd-review-tint);
+  --color-docky: var(--dd-docky);
+  --color-docky-ink: var(--dd-docky-ink);
+  --color-docky-tint: var(--dd-docky-tint);
   --color-danger: var(--dd-danger);
   --color-danger-tint: var(--dd-danger-tint);
   --color-on-danger: var(--dd-on-danger);
@@ -278,6 +312,7 @@
   --color-hero-money: var(--dd-hero-money);
   --color-hero-accent: var(--dd-hero-accent);
   --color-hero-accent-strong: var(--dd-hero-accent-strong);
+  --color-hero-brand: var(--dd-hero-brand);
   --color-on-hero-accent: var(--dd-on-hero-accent);
   --color-hero-alert: var(--dd-hero-alert);
   --color-hero-alert-tint: var(--dd-hero-alert-tint);
@@ -420,6 +455,7 @@
 
   /* HeroCard's corner glows; the component sizes and places them. */
   .dd-hero-glow { background: radial-gradient(closest-side, color-mix(in oklab, var(--dd-hero-accent) 32%, transparent), transparent); }
+  .dd-hero-glow-brand { background: radial-gradient(closest-side, color-mix(in oklab, var(--dd-hero-brand) 30%, transparent), transparent); }
   .dd-hero-glow-cool { background: radial-gradient(closest-side, color-mix(in oklab, var(--dd-hero-cool) 15%, transparent), transparent); }
 
   .dd-skeleton {
@@ -577,14 +613,14 @@
   .dd-summary { list-style: none; cursor: pointer; }
   .dd-summary::-webkit-details-marker { display: none; }
 
-  /* Conversation bubbles. The draft is the reply about to go out: an outgoing bubble with the
-     emerald "in your voice" ring, so it reads as "this is what they'll get" before approval. */
+  /* Conversation bubbles. A draft (comment replies, hand-offs) sits on a neutral surface with a
+     hairline ring: plainly not sent yet, and never in money green or the brand orange. */
   .dd-bubble-in { background: var(--dd-surface); box-shadow: var(--dd-shadow-1); border-radius: 20px 20px 20px 6px; }
   .dd-bubble-out { background: var(--dd-ink); color: var(--dd-on-ink); border-radius: 20px 20px 6px 20px; }
   .dd-bubble-draft {
     background: var(--dd-surface);
     border-radius: 20px 20px 6px 20px;
-    box-shadow: 0 0 0 1.5px var(--dd-brand), 0 10px 30px -14px color-mix(in oklab, var(--dd-brand) 55%, transparent);
+    box-shadow: 0 0 0 1px var(--dd-hairline), var(--dd-shadow-1);
   }
 
   /* Slide-to-send track. */
@@ -635,3 +671,6 @@
   .dd-skeleton, .dd-slide-hint { animation: none !important; }
   .dd-drain { animation-duration: var(--dd-drain, 5s) !important; }
 }
+
+/* Today's briefing: a soft wash of Docky's tint behind him, top left (DESIGN §4). */
+.dd-briefing { background-image: radial-gradient(90% 120% at 0% 0%, color-mix(in oklab, var(--dd-docky-tint) 85%, transparent) 0%, transparent 55%); }

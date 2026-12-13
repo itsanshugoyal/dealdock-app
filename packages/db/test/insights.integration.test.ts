@@ -154,7 +154,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Inbox v2, o
   it("reports the leak scan idle, running until its history is classified, then done", async () => {
     const org = await organization("leak");
     const other = await organization("leak-other");
-    expect(await db.getLeakScanSummary(org.orgId)).toEqual({ status: "idle", scannedCount: 0, commerceCount: 0, totalMinMinor: 0, topThreads: [] });
+    expect(await db.getLeakScanSummary(org.orgId)).toEqual({ status: "idle", scannedCount: 0, commerceCount: 0, totalMinMinor: 0, topThreads: [], byLabel: [] });
     await expect(db.markLeakScanStarted(org.orgId, other.igAccount.id)).rejects.toThrow("ig_account_not_in_org");
 
     await db.markLeakScanStarted(org.orgId, org.igAccount.id);
@@ -175,6 +175,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Inbox v2, o
     expect(await db.getLeakScanSummary(org.orgId)).toEqual({
       status: "done", scannedCount: 1, commerceCount: 1, totalMinMinor: 10_000_00,
       topThreads: [{ threadId: scanned.threadId, handle: "brand_leak", label: "brand_deal", estValueMaxMinor: 30_000_00 }],
+      byLabel: [{ label: "brand_deal", count: 1, totalMinMinor: 10_000_00 }],
     });
     expect((await db.getInsights(org.orgId)).leak.baselineMinMinor).toBe(10_000_00);
   });

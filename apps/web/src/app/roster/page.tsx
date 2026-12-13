@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowRight, AudioLines, ChartNoAxesCombined, Check, ChevronDown, ScanSearch, UsersRound } from "lucide-react";
+import { AlertTriangle, ArrowRight, AudioLines, BookUser, ChartNoAxesCombined, Check, ChevronDown, ScanSearch, UsersRound } from "lucide-react";
 import { byValueDesc, needsYou, pluralize, waitingLowMinor } from "../../lib/format";
 import { useMinuteClock } from "../../lib/keyboard";
-import { appStore, useApp, useRoster, useSettings } from "../../lib/use-demo";
-import { ConversationRow, Group, GroupLink, HeroCard, LargeTitle, ValueStrip } from "../../components/kit";
+import { appStore, useApp, useFeature, useRoster, useSettings } from "../../lib/use-demo";
+import { ConversationRow, Group, GroupLink, LargeTitle, MetricTile, ValueStrip } from "../../components/kit";
 import { buttonClasses } from "../../components/ui/button-classes";
-import { cx } from "../../components/ui/cx";
 import { EmptyState, ErrorState, Skeleton } from "../../components/ui/feedback";
 import { MoneyValue } from "../../components/ui/money-value";
 import { Avatar } from "../../components/ui/sender";
@@ -17,6 +16,7 @@ import { Avatar } from "../../components/ui/sender";
 export default function RosterPage() {
   const router = useRouter();
   const roster = useRoster();
+  const aboutYou = useFeature("creatorKnowledge");
   const settings = useSettings();
   const { threads } = useApp();
   const now = useMinuteClock();
@@ -59,12 +59,12 @@ export default function RosterPage() {
       />
 
       <div className="px-4 md:px-8">
-        <HeroCard aria-label="Totals across creators" glow="both" className="grid grid-cols-2 gap-x-4 gap-y-5 p-5 md:p-6 lg:grid-cols-4">
-          <Total label="Recovered this month" tone="money">{loading ? <Skeleton className="h-8 w-28 bg-on-hero/10" /> : <MoneyValue minor={totals.recovered} className="font-semibold text-hero-money" />}</Total>
-          <Total label="In DMs · lower estimate">{loading ? <Skeleton className="h-8 w-28 bg-on-hero/10" /> : <MoneyValue minor={totals.waiting} className="font-semibold text-on-hero" />}</Total>
-          <Total label="Need a reply">{loading ? <Skeleton className="h-8 w-12 bg-on-hero/10" /> : totals.needs}</Total>
-          <Total label="To check">{loading ? <Skeleton className="h-8 w-12 bg-on-hero/10" /> : totals.check}</Total>
-        </HeroCard>
+        <div className="grid grid-cols-2 gap-3 md:gap-5 lg:grid-cols-4">
+          <MetricTile href="/ledger" label="Recovered this month" value={loading ? <Skeleton className="h-8 w-28" /> : <MoneyValue minor={totals.recovered} mode="compact" kind="confirmed" />} sub="Confirmed by your team" />
+          <MetricTile href="/inbox" label="In DMs" value={loading ? <Skeleton className="h-8 w-28" /> : <MoneyValue minor={totals.waiting} mode="compact" kind="neutral" />} sub="Lower estimate" />
+          <MetricTile href="/inbox" label="Need a reply" value={loading ? <Skeleton className="h-8 w-12" /> : totals.needs} sub="Across every creator" />
+          <MetricTile href="/review" label="To check" value={loading ? <Skeleton className="h-8 w-12" /> : totals.check} sub="A tap each" />
+        </div>
 
         <h2 className="mb-3 mt-8 text-heading text-ink">Creators</h2>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -106,6 +106,7 @@ export default function RosterPage() {
                 </div>
                 <div className="mt-2 flex items-center justify-center gap-1 text-caption font-semibold text-ink-2">
                   <Link href={`/voice?account=${encodeURIComponent(row.igAccountId)}`} aria-label={`Voice for @${row.handle}`} className="dd-press inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 hover:bg-inset hover:text-ink"><AudioLines aria-hidden size={15} />Voice</Link>
+                  {aboutYou && <Link href={`/about-you?account=${encodeURIComponent(row.igAccountId)}`} aria-label={`About @${row.handle}`} className="dd-press inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 hover:bg-inset hover:text-ink"><BookUser aria-hidden size={15} />About</Link>}
                   <Link href={`/ledger?account=${encodeURIComponent(row.igAccountId)}`} aria-label={`Revenue for @${row.handle}`} className="dd-press inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 hover:bg-inset hover:text-ink"><ChartNoAxesCombined aria-hidden size={15} />Revenue</Link>
                 </div>
               </article>
@@ -149,11 +150,3 @@ export default function RosterPage() {
   );
 }
 
-function Total({ label, tone = "neutral", children }: { label: string; tone?: "neutral" | "money"; children: React.ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <p className="text-caption font-semibold text-on-hero/60">{label}</p>
-      <div className={cx("mt-1 text-[26px] font-semibold leading-8 tracking-[-0.025em] tabular-nums", tone === "money" ? "text-hero-money" : "text-on-hero")}>{children}</div>
-    </div>
-  );
-}

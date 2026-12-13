@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CloudOff, RefreshCw, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CloudOff, RefreshCw, type LucideIcon } from "lucide-react";
 import { formatTime } from "../../lib/format";
 import { useOnline } from "../../lib/keyboard";
 import { appStore, useApp } from "../../lib/use-demo";
+import { Docky, type DockyMood } from "../docky";
 import { Button } from "./button";
 import { cx } from "./cx";
 
@@ -14,8 +15,10 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 /** Empty state (DESIGN §3.5): an optional glyph, a plain title, what to do next and an optional action. */
-export function EmptyState({ icon: Icon, title, description, action, as: Title = "h2", className }: {
+export function EmptyState({ icon: Icon, docky, title, description, action, as: Title = "h2", className }: {
   icon?: LucideIcon;
+  /** Docky in this mood instead of the icon (DESIGN §3.1). */
+  docky?: DockyMood;
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
@@ -24,7 +27,7 @@ export function EmptyState({ icon: Icon, title, description, action, as: Title =
 }) {
   return (
     <div className={cx("flex flex-col items-center px-4 py-10 text-center", className)}>
-      {Icon && (
+      {docky ? <Docky mood={docky} size={88} className="mb-3" /> : Icon && (
         <span aria-hidden className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-inset text-ink-2">
           <Icon size={24} />
         </span>
@@ -49,7 +52,7 @@ export function ErrorState({ thing, reason, onRetry, retryLabel = "Try again", s
 }) {
   return (
     <div role="alert" className={cx("flex flex-col items-center px-4 py-10 text-center", className)}>
-      <TriangleAlert aria-hidden size={24} className="mb-3 text-danger" />
+      <Docky mood="sad" size={80} className="mb-3" />
       <Title className="text-heading text-ink">Couldn&apos;t load {thing}.</Title>
       {reason && <p className="mt-2 max-w-[44ch] text-body text-ink-2">{reason}</p>}
       {(onRetry || secondary) && (

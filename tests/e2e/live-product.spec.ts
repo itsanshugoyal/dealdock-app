@@ -80,9 +80,11 @@ test.describe("live product critical path", () => {
   });
 
   test("mobile settings exposes real data controls without accessibility violations", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/settings#data");
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your data" })).toBeVisible();
+    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    await page.goto("/settings#notifications");
     await expect(page.getByText("Push notifications are not configured or supported on this device.")).toBeVisible();
     await expect(page.getByRole("button", { name: /Enable notifications on this device|Enable or reconnect this device/ })).toHaveCount(0);
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);

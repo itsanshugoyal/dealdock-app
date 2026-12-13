@@ -3,7 +3,8 @@ import { ClassificationResult, HIGH_INTENT_LABELS, MINOR_PER_MAJOR, type DealSug
 import type { AiPipeline, ClassifyInput, DealSuggestionInput, DraftInput, DraftResult } from "./types";
 import { mergeDealSuggestion, suggestDealHeuristically } from "./deal-suggestion";
 import { HEURISTIC_MODEL_VERSION } from "./heuristic-pipeline";
-import { buildClassifySystem, buildDealPrompt, buildDraftPrompt, CLASSIFY_TOOL, classifyUserText, DEAL_TOOL, DRAFT_TOOL, mergeMissingFacts, parseDraftToolInput, PROMPT_VERSION } from "./prompts";
+import { classifyRead } from "./deal-read";
+import { buildClassifySystem, buildDealPrompt, buildDraftPrompt, CLASSIFY_READ_TOOL, CLASSIFY_TOOL, classifyUserText, DEAL_TOOL, DRAFT_TOOL, mergeMissingFacts, parseDraftToolInput, PROMPT_VERSION } from "./prompts";
 import { lintDraft, lintRetryInstruction } from "./style-learning";
 
 /**
@@ -33,16 +34,17 @@ export class ClaudePipeline implements AiPipeline {
     }
     const response = await this.client.messages.create({
       model: this.classifyModel,
-      max_tokens: 400,
+      // A read adds a few short lists to the same call (decision D5: no extra call).
+      max_tokens: input.withRead ? 1200 : 400,
       temperature: 0,
       system: [
         {
           type: "text",
-          text: buildClassifySystem(input.creator),
+          text: buildClassifySystem(input.creator, input.withRead),
           cache_control: { type: "ephemeral" },
         },
       ],
-      tools: [CLASSIFY_TOOL],
+      tools: [input.withRead ? CLASSIFY_READ_TOOL : CLASSIFY_TOOL],
       tool_choice: { type: "tool", name: CLASSIFY_TOOL.name },
       messages: [
         {
@@ -83,6 +85,7 @@ export class ClaudePipeline implements AiPipeline {
       rationale: String(raw.rationale ?? ""),
       modelVersion: this.classifyModel,
       promptVersion: PROMPT_VERSION,
+      ...(input.withRead ? { read: classifyRead(raw.deal_read, label, input) } : {}),
     });
   }
 

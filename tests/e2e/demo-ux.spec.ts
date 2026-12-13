@@ -15,24 +15,46 @@ test.describe("demo product UI regressions", () => {
     expect(results.violations).toEqual([]);
   }
 
+  test("a creator can start with Gmail alone and reach the reveal", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto("/onboarding");
+    await page.getByRole("button", { name: "Get started" }).click();
+    await expect(page.getByRole("heading", { name: "Where do your deals arrive?" })).toBeVisible();
+    // DemoStore.connectEmail returns a relative onboarding URL; no Google sign-in occurs.
+    await page.getByRole("button", { name: "Connect Gmail" }).click();
+    await expect(page).toHaveURL(/\/onboarding\?step=connect&email=connected$/);
+    await expect(page.getByText("Gmail · Connected", { exact: false })).toBeVisible();
+    // Instagram is still offered, not required.
+    await expect(page.getByRole("button", { name: "Continue with Instagram" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "What do you sell?" })).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByRole("heading", { name: "Listening to your last 30 days…" })).toBeVisible();
+    await expect(page).toHaveURL(/step=reveal/, { timeout: 30_000 });
+    await expect(page.getByText("in unanswered messages.", { exact: true })).toBeVisible();
+  });
+
   test("onboarding respects declining voice learning through the scan and reveal", async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     await page.goto("/onboarding");
-    await expect(page.getByRole("heading", { name: "Find the money hiding in your DMs." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Find the money hiding in your inbox." })).toBeVisible();
+    // Where you're paid sits on the welcome screen, open to change before the workspace exists.
+    await expect(page.getByText("Paid in Indian rupee")).toBeVisible();
+    await page.getByRole("button", { name: "Change" }).click();
+    await expect(page.getByRole("radio", { name: "Indian rupee" })).toHaveAttribute("aria-checked", "true");
     await page.getByRole("button", { name: "Get started" }).click();
-    await expect(page.getByRole("heading", { name: "Where do you get paid?" })).toBeVisible();
-    await expect(page.getByRole("radio", { name: /Indian rupee/ })).toHaveAttribute("aria-checked", "true");
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Connect your Instagram" })).toBeVisible();
+    // Instagram and Gmail are both offered on one step.
+    await expect(page.getByRole("heading", { name: "Where do your deals arrive?" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect Gmail" })).toBeVisible();
     // DemoStore.connectInstagram returns a relative onboarding URL; no external OAuth occurs.
     await page.getByRole("button", { name: "Continue with Instagram" }).click();
     await expect(page).toHaveURL(/\/onboarding\?step=connect&connected=diya\.moves/);
     await expect(page.getByText("Instagram · sample account")).toBeVisible();
     await page.waitForLoadState("networkidle"); // Full demo callback navigation must hydrate before the next click.
+    await expect(page.getByRole("heading", { name: "You're connected." })).toBeVisible();
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    // The demo has Gmail, so its optional step follows Instagram.
-    await expect(page.getByRole("heading", { name: "Add Gmail too?" })).toBeVisible();
-    await page.getByRole("button", { name: "Skip", exact: true }).click();
     await expect(page.getByRole("heading", { name: "What do you sell?" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Brand collaborations" })).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -41,11 +63,12 @@ test.describe("demo product UI regressions", () => {
     const decline = page.getByRole("button", { name: "Not now" });
     await expect(decline).toBeEnabled();
     await decline.click();
-    await expect(page.getByRole("heading", { name: "Scanning available recent DMs…" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Listening to your last 30 days…" })).toBeVisible();
     await expect(page).toHaveURL(/step=reveal/, { timeout: 30_000 });
     await expect(page.getByText("Review each conversation before replying. Nothing sends without you.")).toBeVisible();
     await expect(page.getByText("Upper estimate", { exact: true })).toHaveCount(3);
     await expect(page.getByText("Potential value · lower estimate", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Where it is" })).toBeVisible();
     await expect(page.getByText(/draft.*ready|ready.*draft/i)).toHaveCount(0);
     await page.screenshot({ path: `.turbo/ui-audit-${testInfo.project.name === "mobile" ? "mobile" : "desktop"}-onboarding.png`, fullPage: true, animations: "disabled" });
     await page.goto("/voice");
@@ -61,7 +84,7 @@ test.describe("demo product UI regressions", () => {
   test("all creators are identified and a conversation names its creator", async ({ page }) => {
     test.setTimeout(90_000); // Two full axe scans can be slow during local development builds.
     await page.goto("/inbox");
-    await expect(page.getByRole("group", { name: "Creator" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Creator: All creators" })).toBeVisible();
     // Conversation rows only; the reading pane's "Start with …" shortcut also links to a thread.
     const rows = page.locator("[data-thread-row]");
     await expect(rows.first()).toBeVisible();
@@ -74,11 +97,33 @@ test.describe("demo product UI regressions", () => {
     await noAxeViolations(page);
   });
 
+  test("the channel switch lists one channel and survives opening a conversation", async ({ page }) => {
+    await page.goto("/inbox");
+    await page.getByRole("radiogroup", { name: "Channel" }).getByRole("radio", { name: "Email" }).click();
+    await expect(page).toHaveURL(/channel=email/);
+    await expect(page.locator('[data-thread-row][data-channel="email"]').first()).toBeVisible();
+    await expect(page.locator('[data-thread-row][data-channel="instagram"]')).toHaveCount(0);
+    await page.locator('[data-thread-row][data-channel="email"]').first().click();
+    await expect(page).toHaveURL(/\/thread\/[^?]+\?(.*&)?channel=email/);
+  });
+
   test("invalid view falls back to the inbox", async ({ page }) => {
     await page.goto("/inbox?view=invalid");
     await expect(page.getByRole("tab", { name: /Needs you/ })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator('a[href^="/thread/"]').first()).toBeVisible();
     await expect(page.getByText(/application error/i)).toHaveCount(0);
+  });
+
+  test("the payment link is a public page with no workspace around it", async ({ page }) => {
+    // proxy.ts lets signed-out payers open /pay, so the shell must not wrap it in the workspace.
+    await page.goto("/pay");
+    await expect(page.getByRole("heading", { level: 1, name: "Checkout isn't available" })).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+    await expect(page.getByTestId("demo-mode")).toHaveCount(0);
+    await expect(page.getByRole("main")).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "Back to DealDock" })).toBeVisible();
+    await noHorizontalOverflow(page);
+    await noAxeViolations(page);
   });
 
   test("phone inbox filters provide 44px touch targets without overflow", async ({ page }, testInfo) => {
@@ -87,8 +132,9 @@ test.describe("demo product UI regressions", () => {
     const tabs = page.getByRole("tablist", { name: "Inbox views" }).getByRole("tab");
     // The demo has comment leads, so Comments joins the five views once they load (waiting avoids counting too early).
     await expect(tabs).toHaveCount(6);
-    const filters = page.getByRole("group", { name: "Creator" }).getByRole("button");
-    await expect(filters).toHaveCount(4);
+    // One creator picker beside the title (a menu of the three creators and "All creators").
+    const filters = page.getByRole("button", { name: /^Creator: / });
+    await expect(filters).toHaveCount(1);
     for (const control of [...await tabs.all(), ...await filters.all()]) {
       const box = await control.boundingBox();
       expect(box).not.toBeNull();
@@ -133,19 +179,25 @@ test.describe("demo product UI regressions", () => {
       await back.click();
       await expect(page.getByLabel("Search conversations")).toHaveValue("urban");
       await expect(page.getByRole("tab", { name: /Follow-ups/ })).toHaveAttribute("aria-selected", "true");
-      await expect(page.getByRole("button", { name: "@diya.moves" })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("button", { name: "Creator: @diya.moves" })).toBeVisible();
     }
   });
 
   test("draft controls are progressive and protect edits on regenerate", async ({ page }) => {
     await page.goto("/thread/t-monsoon");
     const group = page.getByRole("group", { name: "Steer the draft" });
-    await expect(group.getByRole("button", { name: "Shorter" })).toBeVisible();
-    await expect(group.getByRole("button", { name: "Add my rate" })).toBeVisible();
-    await expect(group.getByRole("button", { name: "Warmer" })).toBeHidden();
+    // Four steers up front; the rest behind "More reply options".
+    for (const name of ["Shorter", "Warmer", "More formal", "Add my rate"]) await expect(group.getByRole("button", { name })).toBeVisible();
+    await expect(group.getByRole("button", { name: "Ask their budget" })).toBeHidden();
     await group.getByText("More reply options").click();
-    await expect(group.getByRole("button", { name: "Warmer" })).toBeVisible();
+    await expect(group.getByRole("button", { name: "Ask their budget" })).toBeVisible();
     const composer = page.getByLabel("Review and edit before sending");
+    // A typed steer rewrites the draft; the editor says it hasn't gone anywhere.
+    await expect(page.getByRole("region", { name: "Reply draft" }).getByText("Not sent", { exact: true })).toBeVisible();
+    await group.getByLabel("Tell Docky what to change").fill("mention I'm free from the 20th");
+    await group.getByRole("button", { name: "Rewrite with this" }).click();
+    await expect(composer).toHaveValue(/I'm free from the 20th\./);
+    await expect(group.getByLabel("Tell Docky what to change")).toHaveValue("");
     await composer.fill("My edited draft stays here.");
     await page.getByRole("button", { name: "Regenerate draft" }).click();
     const alert = page.getByRole("alert").filter({ hasText: "Replace your edits" });
@@ -166,11 +218,22 @@ test.describe("demo product UI regressions", () => {
 
   test("Today prioritizes an actionable closing window", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("Across all creators in this workspace")).toBeVisible();
-    await expect(page.getByText("Money in all creators’ DMs right now")).toBeVisible();
-    const recommendation = page.getByRole("link", { name: "Reply before it closes" });
+    await expect(page.getByText("In your creators' DMs")).toBeVisible();
+    const recommendation = page.getByRole("list", { name: "Docky's brief" }).getByRole("link", { name: /Reply to @tiffintheory\.co before the window closes/ });
     await expect(recommendation).toHaveAttribute("href", "/thread/t-tiffin");
-    await expect(page.getByText(/@tiffintheory\.co.*Review this one first/)).toBeVisible();
+    await expect(recommendation).toContainText(/left/);
+  });
+
+  test("Docky briefs Today, rests on an empty list and asks for help on Check these", async ({ page }) => {
+    await page.goto("/");
+    // At most three things, the broken connection first, each a link to where it gets done.
+    await expect(page.getByRole("link", { name: /Replies are paused for @ira\.wanders/ })).toHaveAttribute("href", "/settings#instagram");
+    await expect(page.getByRole("link", { name: /Reply to @tiffintheory\.co before the window closes/ })).toHaveAttribute("href", "/thread/t-tiffin");
+    await expect(page.getByRole("heading", { name: "This week" })).toHaveCount(0);
+    await page.goto("/ledger");
+    await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
+    await page.goto("/review");
+    await expect(page.getByText("I'm not sure about these. Your answer teaches me.", { exact: false })).toBeVisible();
   });
 
   test("a disconnected creator's thread asks for reconnection before replying", async ({ page }) => {

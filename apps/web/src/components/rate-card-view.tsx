@@ -47,7 +47,7 @@ export function RateCardView({ token }: { token: string }) {
           </div>
         ) : load.status === "gone" ? (
           <section className="flex min-h-[60dvh] flex-col items-center justify-center text-center">
-            <Logo size={48} />
+            <Logo size={48} variant="tile" />
             <h1 className="mt-6 text-title text-ink">This rate card isn&apos;t available.</h1>
             <p className="mt-2 max-w-sm text-body text-ink-2">The link was turned off or replaced. Ask the creator for their current rate card.</p>
           </section>

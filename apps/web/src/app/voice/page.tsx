@@ -137,17 +137,17 @@ function ConsentGate({ studio }: { studio: VoiceStudio }) {
   return (
     <section aria-labelledby="consent-title" className="dd-rise mx-auto max-w-[640px] overflow-hidden rounded-[26px] bg-surface shadow-card">
       <HeroCard as="div" flat className="px-6 pb-6 pt-7">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-on-hero/10 text-hero-money"><AudioLines aria-hidden size={24} /></span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-on-hero/10 text-hero-brand"><AudioLines aria-hidden size={24} /></span>
         <h2 id="consent-title" className="mt-4 text-title">Teach DealDock how @{studio.handle} writes</h2>
         <p className="mt-2 max-w-md text-body text-on-hero/70">Use this account&apos;s sent replies to learn its greeting, tone, length and sign-off. Review the examples and rules, then test a draft before sending.</p>
       </HeroCard>
       <ul className="flex flex-col gap-3 px-6 py-5 text-[15px] leading-6 text-ink">
-        <li className="flex gap-3"><Check aria-hidden size={18} className="mt-0.5 shrink-0 text-recovered" />Only replies you sent are used, never your followers&apos; messages.</li>
-        <li className="flex gap-3"><Check aria-hidden size={18} className="mt-0.5 shrink-0 text-recovered" />Leave out any reply, pause learning, or turn it off. Turning it off deletes what was learned.</li>
-        <li className="flex gap-3"><Check aria-hidden size={18} className="mt-0.5 shrink-0 text-recovered" />Drafts are never sent without someone approving them.</li>
+        <li className="flex gap-3"><Check aria-hidden size={18} className="mt-0.5 shrink-0 text-brand" />Only replies you sent are used, never your followers&apos; messages.</li>
+        <li className="flex gap-3"><Check aria-hidden size={18} className="mt-0.5 shrink-0 text-brand" />Leave out any reply, pause learning, or turn it off. Turning it off deletes what was learned.</li>
+        <li className="flex gap-3"><Check aria-hidden size={18} className="mt-0.5 shrink-0 text-brand" />Drafts are never sent without someone approving them.</li>
       </ul>
       <div className="px-6 pb-6">
-        <Button variant="money" size="lg" fullWidth loading={busy} loadingLabel="Turning on…" onClick={() => void turnOn()}>Turn on voice learning</Button>
+        <Button variant="primary" size="lg" fullWidth loading={busy} loadingLabel="Turning on…" onClick={() => void turnOn()}>Turn on voice learning</Button>
       </div>
     </section>
   );
@@ -171,9 +171,9 @@ function MatchHero({ studio }: { studio: VoiceStudio }) {
   const scale = (value: number) => Math.max(8, ((value - floor) / Math.max(1, 100 - floor)) * 100);
 
   return (
-    <HeroCard aria-labelledby="match-title" className="p-5 md:p-6">
+    <HeroCard aria-labelledby="match-title" glow="brand" className="p-5 md:p-6">
       <div className="flex items-start justify-between gap-3">
-        <p id="match-title" className="flex items-center gap-2 text-label font-semibold text-on-hero/60"><AudioLines aria-hidden size={16} className="text-hero-money" />Drafts sent with light edits</p>
+        <p id="match-title" className="flex items-center gap-2 text-label font-semibold text-on-hero/60"><AudioLines aria-hidden size={16} className="text-hero-brand" />Drafts sent with light edits</p>
         {studio.learningPaused && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-on-hero/10 px-2.5 py-1 text-caption font-semibold text-on-hero/80"><Pause aria-hidden size={13} />Learning paused</span>}
       </div>
       <div className="mt-1 grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.9fr)] sm:items-end">
@@ -188,7 +188,7 @@ function MatchHero({ studio }: { studio: VoiceStudio }) {
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <p className="text-[48px] font-semibold leading-[52px] tracking-[-0.04em] tabular-nums">{match}<span className="text-[28px] text-on-hero/55">%</span></p>
                 {delta !== null && delta !== 0 && (
-                  <span className={cx("rounded-full px-2.5 py-1 text-caption font-semibold", delta > 0 ? "bg-hero-accent/15 text-hero-money" : "bg-on-hero/10 text-on-hero/70")}>
+                  <span className={cx("rounded-full px-2.5 py-1 text-caption font-semibold", delta > 0 ? "bg-hero-brand/15 text-hero-brand" : "bg-on-hero/10 text-on-hero/70")}>
                     {delta > 0 ? "+" : "−"}{Math.abs(delta)} pts in {weeks.length} weeks
                   </span>
                 )}
@@ -205,7 +205,7 @@ function MatchHero({ studio }: { studio: VoiceStudio }) {
                 return (
                   <span
                     key={week.weekStart}
-                    className={cx("block flex-1 rounded-t-[5px] rounded-b-[2px]", last ? "bg-hero-accent shadow-[0_0_20px_-4px_color-mix(in_oklab,var(--dd-hero-accent)_70%,transparent)]" : "bg-hero-accent/25")}
+                    className={cx("block flex-1 rounded-t-[5px] rounded-b-[2px]", last ? "bg-hero-brand shadow-[0_0_20px_-4px_color-mix(in_oklab,var(--dd-hero-brand)_70%,transparent)]" : "bg-hero-brand/25")}
                     style={{ height: `${scale(week.voiceMatchPct ?? 0)}%` }}
                   />
                 );
@@ -213,7 +213,7 @@ function MatchHero({ studio }: { studio: VoiceStudio }) {
             </div>
             <div aria-hidden className="mt-2 flex justify-between text-caption text-on-hero/45">
               <span>{formatDate(weeks[0]!.weekStart, locale, timezone, { day: "numeric", month: "short" })} · {first}%</span>
-              <span className="text-hero-money">This week · {weeks[weeks.length - 1]!.voiceMatchPct}%</span>
+              <span className="text-hero-brand">This week · {weeks[weeks.length - 1]!.voiceMatchPct}%</span>
             </div>
           </div>
         )}
@@ -261,7 +261,7 @@ function CandidateCard({ rule }: { rule: VoiceRuleDto }) {
   return (
     <li className="dd-rise rounded-[22px] bg-surface shadow-card p-4 md:p-5">
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-tint text-recovered"><MessageSquareQuote aria-hidden size={18} /></span>
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand"><MessageSquareQuote aria-hidden size={18} /></span>
         <div className="min-w-0 flex-1">
           <p className="text-[16px] font-semibold leading-6 text-ink">{rule.text}</p>
           <p className="mt-0.5 text-caption text-ink-3">{ruleSource(rule)} · {scopeText(rule.scope)}</p>
@@ -270,7 +270,7 @@ function CandidateCard({ rule }: { rule: VoiceRuleDto }) {
       {example && (
         <div className="mt-3 grid gap-2 rounded-2xl bg-inset p-3 text-[14px] leading-5">
           <p className="text-ink-3"><span className="mr-1.5 font-semibold text-ink-2">Draft said</span><span className="line-through decoration-ink-3/60">{example.before}</span></p>
-          <p className="text-ink"><span className="mr-1.5 font-semibold text-recovered">You sent</span>{example.after}</p>
+          <p className="text-ink"><span className="mr-1.5 font-semibold text-brand">You sent</span>{example.after}</p>
         </div>
       )}
       <div className="mt-4 flex gap-2">
@@ -336,7 +336,7 @@ function RuleRow({ rule, onEdit }: { rule: VoiceRuleDto; onEdit: () => void }) {
   ];
   return (
     <li className="flex items-center gap-3 px-4 py-3">
-      <span className={cx("flex h-8 w-8 shrink-0 items-center justify-center rounded-full", rule.status === "pinned" ? "bg-brand text-on-brand" : rule.status === "muted" ? "bg-inset text-ink-3" : "bg-brand-tint text-recovered")}>
+      <span className={cx("flex h-8 w-8 shrink-0 items-center justify-center rounded-full", rule.status === "pinned" ? "bg-brand text-on-brand" : rule.status === "muted" ? "bg-inset text-ink-3" : "bg-brand-tint text-brand")}>
         {rule.status === "pinned" ? <Pin aria-hidden size={15} /> : rule.status === "muted" ? <VolumeX aria-hidden size={15} /> : <Check aria-hidden size={15} />}
       </span>
       <div className="min-w-0 flex-1">
@@ -705,7 +705,7 @@ function SpeakingVoice({ studio }: { studio: VoiceStudio }) {
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex items-start gap-4">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-tint text-recovered"><Mic aria-hidden size={22} /></span>
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand"><Mic aria-hidden size={22} /></span>
               <p className="text-body text-ink-2">
                 {status === "failed"
                   ? <>That recording didn&apos;t work{speaking.lastError ? ` (${speaking.lastError})` : ""}. Record it again in a quiet room.</>
@@ -713,7 +713,7 @@ function SpeakingVoice({ studio }: { studio: VoiceStudio }) {
               </p>
             </div>
             {canRecord
-              ? <Button variant="money" icon={Mic} className="self-start" onClick={() => setRecording(true)}>{status === "failed" ? "Record again" : "Record my voice"}</Button>
+              ? <Button variant="primary" icon={Mic} className="self-start" onClick={() => setRecording(true)}>{status === "failed" ? "Record again" : "Record my voice"}</Button>
               : canManage === false && <p className="text-caption text-ink-3">Only @{studio.handle} can record their own voice.</p>}
           </div>
         )}

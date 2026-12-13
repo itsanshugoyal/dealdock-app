@@ -303,7 +303,7 @@ export function InvoiceDocument({ invoice, proof = null }: { invoice: InvoiceDto
   return (
     <div className="flex flex-col gap-3">
       {invoice.status === "paid" && invoice.paidAt ? (
-        <p className="rounded-2xl bg-brand-tint px-4 py-3 text-[14px] text-ink">
+        <p className="rounded-2xl bg-money-tint px-4 py-3 text-[14px] text-ink">
           <b className="font-semibold text-recovered">Paid {date(invoice.paidAt)}.</b> <MoneyValue minor={invoice.receivedMinor ?? 0} mode="exact" /> received{invoice.tdsMinor ? <>, <MoneyValue minor={invoice.tdsMinor} mode="exact" /> TDS withheld</> : null}.
         </p>
       ) : invoice.status === "void" ? (

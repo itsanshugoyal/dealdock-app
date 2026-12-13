@@ -1,10 +1,11 @@
 import { ClassificationResult, HIGH_INTENT_LABELS, MINOR_PER_MAJOR, type DealSuggestion } from "@dealdock/core";
 import { z } from "zod";
+import { classifyRead } from "./deal-read";
 import { mergeDealSuggestion, suggestDealHeuristically } from "./deal-suggestion";
 import { CHAT_VENDORS, groqStructured } from "./groq-client";
 import { HEURISTIC_MODEL_VERSION } from "./heuristic-pipeline";
 import { chatModel, type ChatVendor } from "./provider";
-import { buildClassifySystem, buildDealPrompt, buildDraftPrompt, CLASSIFY_TOOL, classifyUserText, DEAL_TOOL, DRAFT_TOOL, mergeMissingFacts, parseDraftToolInput, PROMPT_VERSION } from "./prompts";
+import { buildClassifySystem, buildDealPrompt, buildDraftPrompt, CLASSIFY_READ_TOOL, CLASSIFY_TOOL, classifyUserText, DEAL_TOOL, DRAFT_TOOL, mergeMissingFacts, parseDraftToolInput, PROMPT_VERSION } from "./prompts";
 import { lintDraft, lintRetryInstruction } from "./style-learning";
 import type { AiPipeline, ClassifyInput, DealSuggestionInput, DraftInput, DraftResult } from "./types";
 
@@ -33,12 +34,14 @@ export class GroqPipeline implements AiPipeline {
   }
   async classify(input: ClassifyInput): Promise<ClassificationResult> {
     if (input.isIgnoredHandle) throw new Error("classification is blocked for an ignored handle");
-    const raw = rawClassification.parse(await groqStructured({
-      model: this.classifyModel, name: CLASSIFY_TOOL.name, schema: CLASSIFY_TOOL.input_schema,
-      system: buildClassifySystem(input.creator).replace("Always respond by calling classify_message exactly once.", ""),
+    const tool = input.withRead ? CLASSIFY_READ_TOOL : CLASSIFY_TOOL;
+    const answer = await groqStructured({
+      model: this.classifyModel, name: tool.name, schema: tool.input_schema,
+      system: buildClassifySystem(input.creator, input.withRead).replace("Always respond by calling classify_message exactly once.", ""),
       user: classifyUserText(input),
       maxTokens: 2048, temperature: 0, apiKey: this.apiKey, fetchImpl: this.fetchImpl, vendor: this.vendor,
-    }));
+    });
+    const raw = rawClassification.parse(answer);
     const isCommerce = (HIGH_INTENT_LABELS as readonly string[]).includes(raw.label);
     let valueRange: { minMinor: number; maxMinor: number } | null = null;
     if (isCommerce && raw.value_min_major !== null && raw.value_max_major !== null) {
@@ -47,7 +50,8 @@ export class GroqPipeline implements AiPipeline {
       const minor = (amount: number) => Math.min(Math.max(0, Math.round(amount * MINOR_PER_MAJOR)), ceiling);
       valueRange = { minMinor: minor(Math.min(raw.value_min_major, raw.value_max_major)), maxMinor: minor(Math.max(raw.value_min_major, raw.value_max_major)) };
     }
-    return ClassificationResult.parse({ label: raw.label, confidence: Math.max(0, Math.min(1, raw.confidence)), language: raw.language, valueRange, rationale: raw.rationale, modelVersion: `${this.vendor}:${this.classifyModel}`, promptVersion: this.version });
+    return ClassificationResult.parse({ label: raw.label, confidence: Math.max(0, Math.min(1, raw.confidence)), language: raw.language, valueRange, rationale: raw.rationale, modelVersion: `${this.vendor}:${this.classifyModel}`, promptVersion: this.version,
+      ...(input.withRead ? { read: classifyRead((answer as Record<string, unknown> | null)?.deal_read, raw.label, input) } : {}) });
   }
   async draft(input: DraftInput): Promise<DraftResult> {
     if (input.isIgnoredHandle) throw new Error("drafting is blocked for an ignored handle");

@@ -129,6 +129,8 @@ export interface LeakScanSummary {
   totalMinMinor: number;
   /** Up to 3, largest estimate first. */
   topThreads: Array<{ threadId: string; handle: string; label: ClassificationLabel | null; estValueMaxMinor: number | null }>;
+  /** The same opportunities by label, biggest total first: the counts add up to `commerceCount`, the totals to `totalMinMinor`. */
+  byLabel: Array<{ label: ClassificationLabel; count: number; totalMinMinor: number }>;
 }
 
 // ── Thread detail ─────────────────────────────────────────────────────────
@@ -197,6 +199,17 @@ export interface DraftContextSummary {
   lessons: string[];
   /** Facts the model needed but the creator hasn't provided (e.g. "your coaching price"). */
   missingFacts: string[];
+  /** About you (flag creatorKnowledge): the FAQ answers and facts this draft was given. Absent on older drafts. */
+  knowledge?: string[];
+}
+
+/** GET/PUT /knowledge (flag creatorKnowledge): one creator account's About you, plus brands from their paid deals. */
+export interface KnowledgeResponse {
+  igAccountId: string;
+  knowledge: import("./creator-knowledge").CreatorKnowledge;
+  /** Filled from paid deals, newest first; never typed in. */
+  pastBrands: string[];
+  updatedAt: string | null;
 }
 
 export interface DraftDto {
@@ -274,6 +287,8 @@ export interface ThreadDetail {
   leadStage?: LeadStage | null;
   /** Payments a booking or payment tool reported for this conversation that aren't recorded or dismissed yet, newest first. */
   leadPayments?: LeadEventDto[];
+  /** Docky's read of the newest money message; absent while the dealRead flag is off. */
+  dealRead?: DealReadDto | null;
 }
 
 /** POST /threads/:id/draft */
@@ -577,13 +592,25 @@ export interface DeliverableMetrics {
   saves: number | null;
 }
 
+/** Where a deliverable is (flag dealsWorkspace): made, approved by the brand, live, results shared. */
+export type DeliverableStatus = "todo" | "drafting" | "approval" | "approved" | "posted" | "results";
+
 export interface DealDeliverable {
   id: string;
   /** "1 reel", "2 stories", "Usage report" */
   label: string;
   /** ISO date-time it is owed by, when agreed. */
   dueAt: string | null;
+  /** True once posted. With a status, it follows the status (posted or results sent). */
   done: boolean;
+  /** Deals workspace fields, all optional so deals saved before them stay valid. */
+  status?: DeliverableStatus | null;
+  format?: DeliverableFormat | null;
+  /** When the draft goes to the brand for approval. */
+  draftDueAt?: string | null;
+  /** When it goes live. */
+  goLiveAt?: string | null;
+  revisionsUsed?: number | null;
   /** The live post (https). Absent in deals saved before posts were tracked. */
   postUrl?: string | null;
   postedAt?: string | null;
@@ -610,6 +637,25 @@ export interface DealTerms {
   notes: string | null;
   /** Disclosure checklist items ticked (DISCLOSURE_ITEMS ids, after India's ASCI guidelines). */
   disclosure: string[];
+  /** What the brand's brief asks every post to carry (flag dealsWorkspace). Absent on older deals. */
+  brief?: DealBriefTerms | null;
+}
+
+/** The brand's brief, to check before posting. */
+export interface DealBriefTerms {
+  /** Talking points the post must cover. */
+  mustInclude: string[];
+  hashtags: string[];
+  mentions: string[];
+  links: string[];
+  promoCode: string | null;
+  /** What not to say or show. */
+  avoid: string[];
+  /** Gifting: the product was sent, and it arrived. */
+  productShipped: boolean;
+  productReceived: boolean;
+  /** Brief items ticked before posting (BRIEF_ITEMS ids). */
+  checked: string[];
 }
 
 export interface DealDto {
@@ -724,6 +770,59 @@ export interface DealSuggestion {
   /** What the conversation didn't settle, in plain words ("payment date", "usage rights"). */
   missing: string[];
   modelVersion: string;
+}
+
+// ── Docky's read of a money message (flag dealRead) ─────────────────────
+
+/** ✓ they said it, ○ a quote needs it and they didn't say, ✕ a red flag, ! worth asking about. */
+export type ReadCheckState = "ok" | "miss" | "bad" | "note";
+
+export interface ReadCheck {
+  text: string;
+  state: ReadCheckState;
+}
+
+/** What a format counts as on a rate card ("1 reel + 3 stories"). */
+export type DeliverableFormat = "reel" | "story" | "post" | "carousel" | "video" | "short" | "live" | "ugc" | "other";
+
+/** The creator's own price for what was asked, from their offers; never from the model. */
+export interface DealReadQuote {
+  offerName: string;
+  minMinor: number;
+  maxMinor: number | null;
+  /** The offer's formats match what they asked exactly; otherwise it is the closest package. */
+  exact: boolean;
+  /** Priced add-ons the message asks about (usage, partnership ads, exclusivity), per the offer's unit. */
+  addOns: Array<{ label: string; minor: number; unit: string | null }>;
+}
+
+/**
+ * GET /threads/:id `dealRead`: the newest money message read for what it asks,
+ * with the price and the exclusivity checks computed in core. Absent while the
+ * flag is off, for scams and for anything that isn't money.
+ */
+export interface DealReadDto {
+  /** The message it reads. */
+  messageId: string;
+  /** Their ask in a line, in their words where possible. */
+  summary: string;
+  asks: ReadCheck[];
+  missing: ReadCheck[];
+  /** Red flags (bad) and things worth asking about (note). */
+  flags: ReadCheck[];
+  deliverables: Array<{ format: DeliverableFormat; count: number }>;
+  usage: string | null;
+  exclusivity: string | null;
+  /** A budget the message names, org-currency minor units. */
+  budgetMinor: number | null;
+  giftingOnly: boolean;
+  dates: Array<{ label: string; text: string }>;
+  quote: DealReadQuote | null;
+  /** Running exclusivities with other brands this one could clash with. */
+  clashes: ExclusivityNote[];
+  mood: "excited" | "curious" | "concerned";
+  modelVersion: string;
+  generatedAt: string;
 }
 
 /** Drafts with a job beyond replying: restating agreed terms, asking to be paid, or sending an invoice. */

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { featureFlags } from "@dealdock/core";
-import { flowSteps, pilotInviteHelp, progressIndex, friendlyConnectError, nextStep, progressSteps, shouldRedirectToSetup, stepFromQuery, type FlowContext, type Step } from "../src/lib/onboarding-flow";
+import { currencyForTimeZone, flowSteps, pilotInviteHelp, progressIndex, friendlyConnectError, nextStep, progressSteps, shouldRedirectToSetup, stepFromQuery, type FlowContext, type Step } from "../src/lib/onboarding-flow";
 import { demoStore } from "../src/lib/demo-store";
 import { ApiStore } from "../src/lib/api-store";
 
@@ -17,37 +17,30 @@ afterEach(() => {
 });
 
 describe("onboarding steps", () => {
-  it("with Instagram and Gmail: the Gmail step follows Instagram, and the scan ends on the reveal", () => {
-    const context = { instagram: true, gmail: true };
-    expect(walk(context)).toEqual(["welcome", "region", "connect", "email", "business", "voice", "scan", "reveal"]);
-    expect(progressSteps(context).map((item) => item.label)).toEqual(["Region", "Connect", "Business", "Voice", "Scan"]);
-    // Gmail shares Connect's place on the bar.
-    expect(progressIndex("email", context)).toBe(progressIndex("connect", context));
+  it("with Instagram or Gmail connected: prices, voice, then the scan ends on the reveal", () => {
+    const context = { connected: true };
+    expect(walk(context)).toEqual(["welcome", "connect", "business", "voice", "scan", "reveal"]);
+    expect(progressSteps(context).map((item) => item.label)).toEqual(["Connect", "Business", "Voice", "Scan"]);
+    expect(progressIndex("welcome", context)).toBe(-1);
   });
 
-  it("without Gmail on this deployment the Gmail step never appears, and a stray visit moves on", () => {
-    const context = { instagram: true, gmail: false };
-    expect(walk(context)).toEqual(["welcome", "region", "connect", "business", "voice", "scan", "reveal"]);
-    expect(progressSteps(context).map((item) => item.label)).toEqual(["Region", "Connect", "Business", "Voice", "Scan"]);
-    expect(nextStep("email", context)).toBe("business");
+  it("connecting later skips voice and the scan, and ends on You're in", () => {
+    const context = { connected: false };
+    expect(walk(context)).toEqual(["welcome", "connect", "business", "done"]);
+    expect(progressSteps(context).map((item) => item.label)).toEqual(["Connect", "Business"]);
+    expect(progressIndex("done", context)).toBe(-1);
+    expect(nextStep("connect", context)).toBe("business");
   });
 
-  it("connecting Instagram later skips Gmail, voice and the scan, and ends on You're in", () => {
-    for (const gmail of [true, false]) {
-      const context = { instagram: false, gmail };
-      expect(walk(context)).toEqual(["welcome", "region", "connect", "business", "done"]);
-      expect(progressSteps(context).map((item) => item.label)).toEqual(["Region", "Connect", "Business"]);
-      expect(progressIndex("done", context)).toBe(-1);
-      expect(flowSteps(context)).not.toContain("email");
-    }
-  });
-
-  it("Instagram's callback, which only says connected or error, lands on the Connect step", () => {
+  it("Instagram's and Google's returns, and old links, land on a step that exists", () => {
     expect(stepFromQuery(null, true)).toBe("connect");
     expect(stepFromQuery(null, false)).toBe("welcome");
     expect(stepFromQuery("nonsense", false)).toBe("welcome");
-    expect(stepFromQuery("email", true)).toBe("email");
+    // Google returns to ?step=email; the region step now lives on the welcome screen.
+    expect(stepFromQuery("email", false)).toBe("connect");
+    expect(stepFromQuery("region", false)).toBe("welcome");
     expect(stepFromQuery("done", false)).toBe("done");
+    expect(flowSteps({ connected: true })).not.toContain("email");
   });
 });
 
@@ -104,8 +97,23 @@ describe("new users go to onboarding", () => {
 });
 
 describe("Gmail from onboarding", () => {
-  it("the demo consent screen returns to the onboarding Gmail step; Settings keeps its own return", async () => {
-    expect(await demoStore.connectEmail("ig-demo-rohan", "onboarding")).toEqual({ authorizeUrl: "/onboarding?step=email&email=connected" });
+  it("the demo consent screen returns to Connect, still naming the Instagram account it joined; Settings keeps its own return", async () => {
+    expect((await demoStore.connectEmail("ig-demo-rohan", "onboarding")).authorizeUrl).toMatch(/^\/onboarding\?step=connect&email=connected&connected=[^&]+$/);
+    // Gmail first: nothing says Instagram is connected.
+    expect(await demoStore.connectEmail(undefined, "onboarding")).toEqual({ authorizeUrl: "/onboarding?step=connect&email=connected" });
     expect(await demoStore.connectEmail("ig-demo-rohan")).toEqual({ authorizeUrl: "/settings?email=connected#email" });
+  });
+});
+
+describe("currency guessed from the time zone", () => {
+  it("picks the currency people there are usually paid in, rupees otherwise", () => {
+    expect(currencyForTimeZone("Asia/Kolkata")).toBe("INR");
+    expect(currencyForTimeZone("Asia/Calcutta")).toBe("INR");
+    expect(currencyForTimeZone("America/New_York")).toBe("USD");
+    expect(currencyForTimeZone("Europe/London")).toBe("GBP");
+    expect(currencyForTimeZone("Europe/Berlin")).toBe("EUR");
+    expect(currencyForTimeZone("Asia/Dubai")).toBe("AED");
+    expect(currencyForTimeZone("Australia/Sydney")).toBe("USD");
+    expect(currencyForTimeZone("")).toBe("INR");
   });
 });

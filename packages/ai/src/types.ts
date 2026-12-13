@@ -1,5 +1,6 @@
 import type {
   Channel,
+  CreatorKnowledge,
   ClassificationResult,
   DealDto,
   DealSuggestion,
@@ -69,6 +70,10 @@ export interface CreatorContext {
   measured?: MeasuredStyleInput[];
   /** Hand edits from Voice Studio, merged over the extracted card. */
   styleOverrides?: Partial<StyleCard> | null;
+  /** About you (flag creatorKnowledge, decided by whoever loads the context): facts and FAQs drafts may use. */
+  knowledge?: CreatorKnowledge | null;
+  /** Brands from paid deals, for social proof. */
+  pastBrands?: string[];
 }
 
 export interface ClassifyInput {
@@ -81,6 +86,8 @@ export interface ClassifyInput {
   channel?: Channel;
   /** Email subject line, read along with the message ("Paid collab: 1 reel, budget ₹50k"). */
   subject?: string | null;
+  /** Also read a money message for Docky's read (flag dealRead), in the same call. */
+  withRead?: boolean;
 }
 
 export type DraftKind = "reply" | "nudge";

@@ -4,14 +4,14 @@ import { useMemo, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Command } from "cmdk";
 import {
-  AudioLines, Banknote, CircleHelp, Command as CommandIcon, Download, HandCoins, Hourglass, Inbox, Keyboard, Monitor, Moon, Pause,
+  AudioLines, Banknote, BookUser, CircleHelp, Command as CommandIcon, Download, HandCoins, Hourglass, Inbox, Keyboard, Monitor, Moon, Pause,
   Handshake, RefreshCw, Search, Settings, Sun, Tag, Target, Users, type LucideIcon,
 } from "lucide-react";
 import { dispatchCommand } from "../lib/commands";
 import { accountBigOneThreshold, atHandle, byValueDesc, isBigOne, needsYou, toCheck } from "../lib/format";
 import { visibleSettingsSections, type SettingsSectionId } from "../lib/settings-sections";
 import { setUiPref, useUiPrefs } from "../lib/ui-prefs";
-import { appStore, useApp, useFeatures, useSettings, type DemoThread } from "../lib/use-demo";
+import { IS_DEMO_MODE, appStore, useApp, useFeatures, useSettings, type DemoThread } from "../lib/use-demo";
 import { Kbd } from "./ui/kbd";
 import { LabelChip } from "./ui/label-chip";
 import { MoneyValue } from "./ui/money-value";
@@ -40,6 +40,7 @@ const SECTION_KEYWORDS: Partial<Record<SettingsSectionId, string[]>> = {
   team: ["seats", "invite"],
   plan: ["billing", "subscription"],
   appearance: ["theme", "undo"],
+  previews: ["demo", "try", "beta", "preview"],
   data: ["export", "delete account"],
 };
 
@@ -47,7 +48,9 @@ const SECTION_KEYWORDS: Partial<Record<SettingsSectionId, string[]>> = {
 export default function PaletteContent({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { threads, money, offers } = useApp();
+  const { threads, money, offers, emailAccounts, commentLeads } = useApp();
+  // Read what's already loaded (no fetch from the palette): a section the API says isn't set up renders nothing.
+  const sectionAvailability = { email: emailAccounts.data?.available, commentLeads: commentLeads.data?.available };
   const settings = useSettings();
   const features = useFeatures();
   const prefs = useUiPrefs();
@@ -56,7 +59,13 @@ export default function PaletteContent({ onClose }: { onClose: () => void }) {
   const current = threadId ? threads.find((thread) => thread.id === threadId) ?? null : null;
   const roster = settings.data?.tier === "roster";
 
-  const go = (href: string) => { onClose(); router.push(href); };
+  const go = (href: string) => {
+    onClose();
+    const [path, hash] = href.split("#");
+    // On the same page a router push fires no hashchange, which Settings listens for to switch groups.
+    if (hash && path === window.location.pathname) window.location.hash = hash;
+    else router.push(href);
+  };
   const run = (action: () => void) => { onClose(); action(); };
 
   // The inbox's "Big ones" rule; offers count once they are loaded, the palette never fetches them.
@@ -124,13 +133,15 @@ export default function PaletteContent({ onClose }: { onClose: () => void }) {
         <Command.Group heading="Go to">
           <Item icon={Sun} value="Today" kbd="g t" onSelect={() => go("/")}>Today</Item>
           <Item icon={Inbox} value="Inbox" kbd="g i" onSelect={() => go("/inbox")}>Inbox</Item>
+          {features.dealsWorkspace && <Item icon={Handshake} value="Deals deliverables brief" onSelect={() => go("/deals")}>Deals</Item>}
           <Item icon={Banknote} value="Revenue ledger" kbd="g r" onSelect={() => go("/ledger")}>Revenue</Item>
           <Item icon={AudioLines} value="Your voice" kbd="g v" onSelect={() => go("/voice")}>Your voice</Item>
           <Item icon={Tag} value="Offers" kbd="g o" onSelect={() => go("/offers")}>Offers</Item>
+          {features.creatorKnowledge && <Item icon={BookUser} value="About you audience terms FAQs" onSelect={() => go("/about-you")}>About you</Item>}
           <Item icon={Settings} value="Settings" kbd="g s" onSelect={() => go("/settings")}>Settings</Item>
           <Item icon={CommandIcon} value="Activity audit" onSelect={() => go("/activity")}>Activity</Item>
           {roster && <Item icon={Users} value="All creators roster" onSelect={() => go("/roster")}>All creators</Item>}
-          {visibleSettingsSections(features).map((section) => (
+          {visibleSettingsSections(features, sectionAvailability, IS_DEMO_MODE).map((section) => (
             <Item key={section.id} icon={Settings} value={`Settings ${section.label}`} keywords={SECTION_KEYWORDS[section.id]} onSelect={() => go(`/settings#${section.id}`)}>Settings › {section.label}</Item>
           ))}
         </Command.Group>

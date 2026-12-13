@@ -5,14 +5,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { LucideProvider } from "lucide-react";
 import {
-  AudioLines, ChartNoAxesCombined, ChevronsUpDown, CircleUser, House, Keyboard, LogOut, MessagesSquare, Monitor, Moon, Settings, Sun, Tag, TriangleAlert, UsersRound, type LucideIcon,
+  AudioLines, BookUser, ChartNoAxesCombined, ChevronsUpDown, CircleUser, Handshake, House, Keyboard, LogOut, MessagesSquare, Monitor, Moon, Settings, Sun, Tag, TriangleAlert, UsersRound, type LucideIcon,
 } from "lucide-react";
 import { dispatchCommand } from "../lib/commands";
 import { needsYou, roleText, tierText, toCheck } from "../lib/format";
 import { shouldRedirectToSetup } from "../lib/onboarding-flow";
 import { setUiPref, useUiPrefs } from "../lib/ui-prefs";
 import { cancelPendingActions, flushPendingActions } from "../lib/undo";
-import { appStore, IS_DEMO_MODE, useApp, useMe, useSettings, type DemoThread } from "../lib/use-demo";
+import { appStore, IS_DEMO_MODE, useApp, useFeature, useMe, useSettings, type DemoThread } from "../lib/use-demo";
 import { useAuthActions } from "./auth-session";
 import { CommandPalette, SearchButton } from "./command-palette";
 import { Logo } from "./kit";
@@ -31,21 +31,28 @@ const PRIMARY: NavItem[] = [
   { href: "/inbox", label: "Inbox", icon: MessagesSquare, match: (path) => path.startsWith("/inbox") || path.startsWith("/thread") || path.startsWith("/review") },
   { href: "/ledger", label: "Revenue", icon: ChartNoAxesCombined, match: (path) => path.startsWith("/ledger") },
 ];
+/** Deals workspace (flag dealsWorkspace): after Inbox in the sidebar, and its own phone tab. */
+const DEALS: NavItem = { href: "/deals", label: "Deals", icon: Handshake, match: (path) => path.startsWith("/deals") };
+const withDeals = (items: NavItem[], on: boolean) => (on ? [items[0]!, items[1]!, DEALS, ...items.slice(2)] : items);
 const STUDIO: NavItem[] = [
   { href: "/voice", label: "Your voice", icon: AudioLines, match: (path) => path.startsWith("/voice") },
   { href: "/offers", label: "Offers", icon: Tag, match: (path) => path.startsWith("/offers") },
 ];
+/** About you (flag creatorKnowledge): last in Studio. */
+const ABOUT: NavItem = { href: "/about-you", label: "About you", icon: BookUser, match: (path) => path.startsWith("/about-you") };
 const CREATORS: NavItem = { href: "/roster", label: "All creators", icon: UsersRound, match: (path) => path.startsWith("/roster") };
 const SETTINGS: NavItem = { href: "/settings", label: "Settings", icon: Settings, match: (path) => path.startsWith("/settings") || path.startsWith("/activity") };
 const TABS: NavItem[] = [
   PRIMARY[0]!, PRIMARY[1]!, PRIMARY[2]!,
-  { href: "/settings", label: "You", icon: CircleUser, match: (path) => ["/settings", "/voice", "/offers", "/activity", "/roster"].some((prefix) => path.startsWith(prefix)) },
+  { href: "/settings", label: "You", icon: CircleUser, match: (path) => ["/settings", "/voice", "/offers", "/about-you", "/activity", "/roster"].some((prefix) => path.startsWith(prefix)) },
 ];
 
 /** Routes rendered without chrome. */
 const CHROMELESS = ["/onboarding", "/sign-in", "/sign-up"];
 /** Public pages, open without a session: rendered bare (proxy.ts lists the same routes). */
 const PUBLIC = ["/rates/"];
+/** Paddle's payment link, for payers who may be signed out (proxy.ts makes it public too). */
+const PUBLIC_EXACT = ["/pay"];
 /** Focused routes hide the phone tab bar (the conversation owns the bottom edge). */
 const NO_TABS = ["/thread", "/review"];
 /** The desk layout's routes: list and conversation panes that fill the window on large screens. */
@@ -61,12 +68,12 @@ function needsYouCount(threads: DemoThread[]): number {
  * (Today · Inbox · Revenue · You), the skip link to <main id="main-content">,
  * offline and error banners, the ⌘K palette, keyboard layer and toasts.
  * Screens render inside <main> and never render their own <main>.
- * A public page (a creator's rate-card link) is no workspace: it renders
- * bare, with no navigation, palette or workspace data.
+ * A public page (a creator's rate-card link, the payment link) is no workspace:
+ * it renders bare, with no navigation, palette or workspace data.
  */
 export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
-  if (PUBLIC.some((prefix) => pathname.startsWith(prefix))) {
+  if (PUBLIC.some((prefix) => pathname.startsWith(prefix)) || PUBLIC_EXACT.includes(pathname)) {
     return <LucideProvider strokeWidth={1.9} size={20}>{children}<Toaster /></LucideProvider>;
   }
   return <AppShell>{children}</AppShell>;
@@ -141,8 +148,9 @@ function AppShell({ children }: { children: ReactNode }) {
             {setupNeeded ? (
               <EmptyState
                 as="h1"
+                docky="curious"
                 title="Let's set up your workspace."
-                description="Choose your currency and connect Instagram. It takes about four minutes."
+                description="Choose your currency and connect Instagram or Gmail. It takes about four minutes."
                 action={<Link href="/onboarding" className={buttonClasses({ variant: "primary", size: "lg" })}>Start setup</Link>}
                 className="min-h-[60dvh] justify-center"
               />
@@ -197,6 +205,8 @@ function Sidebar({ pathname, badge }: { pathname: string; badge: number }) {
   const roster = settings.data?.tier === "roster";
   const accounts = settings.data?.accounts ?? [];
   const activeAccount = search?.get("account") ?? null;
+  const deals = useFeature("dealsWorkspace");
+  const aboutYou = useFeature("creatorKnowledge");
 
   const link = (item: NavItem, count = 0) => {
     const active = item.match(pathname) && !(item.href === "/inbox" && activeAccount);
@@ -220,21 +230,23 @@ function Sidebar({ pathname, badge }: { pathname: string; badge: number }) {
   };
 
   return (
-    <aside className="sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col border-r border-hairline bg-canvas px-3 py-5 md:flex lg:w-[var(--dd-sidebar-w)] lg:px-4">
-      <div className="flex items-center gap-2.5 px-1 max-lg:justify-center">
-        <Link href="/" aria-label="DealDock, Today" className="rounded-[10px]"><Logo size={30} /></Link>
-        <span className="text-[17px] font-semibold tracking-[-0.02em] text-ink max-lg:hidden">DealDock</span>
-        {IS_DEMO_MODE && <span role="note" className="ml-auto rounded-full bg-inset px-2 py-0.5 text-[11px] font-semibold text-ink-2 max-lg:hidden">Demo</span>}
+    <aside className="sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col border-r border-hairline bg-canvas px-3 pb-3 pt-5 md:flex lg:w-[var(--dd-sidebar-w)] lg:px-4">
+      {/* The product's mark alone at the top; the person signed in sits at the bottom. */}
+      <div className="flex h-9 items-center gap-2 px-2 max-lg:justify-center max-lg:px-0">
+        <Link href="/" aria-label="DealDock, Today" className="dd-press flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-info">
+          <Logo size={27} />
+          <span className="text-[18px] font-bold tracking-[-0.03em] text-ink max-lg:hidden">DealDock</span>
+        </Link>
+        {IS_DEMO_MODE && <span role="note" className="ml-auto rounded-full bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-brand max-lg:hidden">Demo</span>}
       </div>
-      <div className="mt-5 flex flex-col gap-2">
-        <WorkspaceMenu />
+      <div className="mt-5">
         <SearchButton variant="rail" className="max-lg:hidden" />
         <SearchButton variant="rail-compact" className="lg:hidden" />
       </div>
       <nav aria-label="Main" className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-        {PRIMARY.map((item) => link(item, item.href === "/inbox" ? badge : 0))}
+        {withDeals(PRIMARY, deals).map((item) => link(item, item.href === "/inbox" ? badge : 0))}
         <p className="mt-6 mb-1.5 px-3 text-micro uppercase text-ink-3 max-lg:hidden">Studio</p>
-        <div className="max-lg:mt-4 flex flex-col gap-0.5">{STUDIO.map((item) => link(item))}</div>
+        <div className="max-lg:mt-4 flex flex-col gap-0.5">{(aboutYou ? [...STUDIO, ABOUT] : STUDIO).map((item) => link(item))}</div>
         {roster && (
           <>
             <p className="mt-6 mb-1.5 px-3 text-micro uppercase text-ink-3 max-lg:hidden">Creators</p>
@@ -267,23 +279,20 @@ function Sidebar({ pathname, badge }: { pathname: string; badge: number }) {
         )}
         <div className="mt-auto flex flex-col gap-0.5 pt-4">
           {link(SETTINGS)}
-          <button
-            type="button"
-            onClick={() => dispatchCommand("open-shortcuts")}
-            title="Keyboard shortcuts"
-            className="dd-press flex h-10 items-center gap-3 rounded-xl px-3 text-[14px] font-medium text-ink-2 hover:bg-inset hover:text-ink max-lg:justify-center max-lg:px-0"
-          >
-            <Keyboard aria-hidden size={19} className="shrink-0" />
-            <span className="max-lg:sr-only lg:flex-1 lg:text-left">Shortcuts</span>
-            <kbd className="dd-kbd rounded-md bg-inset px-1.5 text-kbd text-ink-3 max-lg:hidden">?</kbd>
-          </button>
         </div>
       </nav>
+      <div className="mt-2 border-t border-hairline pt-2">
+        <AccountMenu />
+      </div>
     </aside>
   );
 }
 
-function WorkspaceMenu() {
+/**
+ * The person signed in, at the foot of the sidebar: workspace, plan and role,
+ * and the menu for appearance, keyboard shortcuts (also on "?") and signing out.
+ */
+function AccountMenu() {
   const { workspaceName } = useApp();
   const me = useMe();
   const settings = useSettings();
@@ -305,10 +314,10 @@ function WorkspaceMenu() {
         ...(signOut ? [{ label: "Sign out", icon: LogOut, destructive: true, onSelect: signOut }] : []),
       ]}
       trigger={(props) => (
-        <button type="button" {...props} className="dd-press flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left hover:bg-inset max-lg:justify-center">
-          <Avatar handle={name} name={name} size={32} />
+        <button type="button" {...props} className="dd-press flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left hover:bg-inset focus-visible:outline-2 focus-visible:outline-info max-lg:justify-center">
+          <Avatar handle={me.data?.name ?? name} name={me.data?.name ?? name} size={32} />
           <span className="min-w-0 flex-1 max-lg:hidden">
-            <span className="block truncate text-[14px] font-semibold leading-5 text-ink">{name}</span>
+            <span className="block truncate text-[14px] font-semibold leading-5 text-ink">{me.data?.name ?? name}</span>
             <span className="block truncate text-caption text-ink-3">{tier ?? role ?? "Workspace"}</span>
           </span>
           <ChevronsUpDown aria-hidden size={16} className="shrink-0 text-ink-3 max-lg:hidden" />
@@ -319,10 +328,11 @@ function WorkspaceMenu() {
 }
 
 function TabBar({ pathname, badge }: { pathname: string; badge: number }) {
+  const deals = useFeature("dealsWorkspace");
   return (
     <nav aria-label="Main" className="dd-glass fixed inset-x-0 bottom-0 z-40 border-t border-hairline pb-[env(safe-area-inset-bottom)] md:hidden">
       <ul className="mx-auto flex h-[var(--dd-tabbar-h)] max-w-lg items-stretch px-2">
-        {TABS.map((tab) => {
+        {withDeals(TABS, deals).map((tab) => {
           const active = tab.match(pathname);
           const count = tab.href === "/inbox" ? badge : 0;
           return (

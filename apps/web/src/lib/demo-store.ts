@@ -2,6 +2,14 @@
 
 import {
   BillingProfileInputSchema,
+  buildDealRead,
+  CreatorKnowledgeSchema,
+  EMPTY_KNOWLEDGE,
+  relevantFaqs,
+  wontDoHits,
+  type CreatorKnowledge,
+  type KnowledgeResponse,
+  withStatus,
   canReplyPrivately,
   checkScam,
   computeInvoice,
@@ -52,6 +60,7 @@ import {
   type DealTerms,
   type DealType,
   type DealUpdateRequest,
+  type DealBriefTerms,
   type DraftContextSummary,
   type DraftDto,
   type DraftRequest,
@@ -83,8 +92,8 @@ import {
   type VoiceStudio,
 } from "@dealdock/core";
 import {
-  applyChip, applyInstruction, asEmail, baseDraft, DAY, dealDraft, DEMO_ACCOUNT_ID, DEMO_ACCOUNTS, DEMO_BILL_TO, DEMO_BILLING, DEMO_CREATOR, DEMO_EMAIL_INBOX, DEMO_GOAL_MINOR, DEMO_LEAK_BASELINE_MINOR, demoPdf,
-  DEMO_MONEY, DEMO_SCAN_COMMERCE, DEMO_SCANNED, DEMO_TIMEZONE, HOUR, learnedSignals, measureStyle, MINUTE, offerFor, SAMPLE_INBOUND,
+  applyChip, applyInstruction, asEmail, baseDraft, SIGNOFF, DAY, dealDraft, DEMO_ACCOUNT_ID, DEMO_ACCOUNTS, DEMO_BILL_TO, DEMO_BILLING, DEMO_CREATOR, DEMO_EMAIL_INBOX, DEMO_GOAL_MINOR, DEMO_LEAK_BASELINE_MINOR, demoPdf,
+  DEMO_MONEY, DEMO_SCANNED, DEMO_TIMEZONE, HOUR, learnedSignals, measureStyle, MINUTE, offerFor, SAMPLE_INBOUND,
   saleConversation, SEED_SALES, SEED_THREADS, seedOffers, seedRules, seedSamples, styleCardFrom, suggestDealFrom, toneWav, wavDataUrl, wavDurationMs,
   WEEKLY_MATCH, WEEKLY_SENT, type DraftSubject, type SeedThread,
 } from "./demo-data";
@@ -93,8 +102,10 @@ import { leadPaymentsOf, leadSourcesView, seedPipeline, type DemoLeadEvent } fro
 import { commentReplyDraft, seedCommentKeywords, seedCommentLeads } from "./demo-comment-leads";
 import { isCommerceLabel, labelNoun } from "./format";
 import { emptySnapshot, failed, IDLE, ready } from "./snapshot";
+import { demoFeatures } from "./demo-previews";
+import { SEED_READS } from "./demo-reads";
 import type {
-  AppSnapshot, AppStoreApi, BillingView, CommentLeadsView, DashboardView, DataSummary, DemoLedgerEntry, DemoMessage, DemoThread, EmailAccountView, EmailInboxes,
+  AppSnapshot, AppStoreApi, DeliverablePatch, BillingView, CommentLeadsView, DashboardView, DataSummary, DemoLedgerEntry, DemoMessage, DemoThread, EmailAccountView, EmailInboxes,
   LeakScanSummary, LedgerView, MeView, NotificationPrefs, OnboardingInput, OnboardingView, RegionInput, RosterRow, RuleInput,
   SeatView, SendResult, SettingsView, SliceKey,
 } from "./types";
@@ -145,6 +156,8 @@ interface DemoState {
   /** Comment keywords by Instagram account, and the leads they caught. Sessions saved before comment leads lack both; restore seeds them. */
   commentKeywords?: Record<string, string[]>;
   commentLeads?: CommentLeadDto[];
+  /** About you by creator account (preview creatorKnowledge); absent until one is saved. */
+  knowledge?: Record<string, { knowledge: CreatorKnowledge; updatedAt: string }>;
   refreshedAt: string;
   lastDistilledAt: string;
   consent: Record<string, { granted: boolean; consentedAt: string | null; revokedAt: string | null }>;
@@ -178,6 +191,7 @@ class DemoStore implements AppStoreApi {
   private insightsMonths = 6;
   private auditLimit = 100;
   private voiceAccount = DEMO_ACCOUNT_ID;
+  private knowledgeAccount = DEMO_ACCOUNT_ID;
   private initializing: Promise<void> | null = null;
 
   init() {
@@ -239,6 +253,8 @@ class DemoStore implements AppStoreApi {
     const has = (key: SliceKey) => this.requested.has(key);
     return {
       ...emptySnapshot("ready", 1),
+      // Registry defaults, plus any preview switched on for this demo (never in a live workspace).
+      features: demoFeatures(),
       threads: rows,
       ledger,
       money: state.money,
@@ -261,6 +277,7 @@ class DemoStore implements AppStoreApi {
       insights: has("insights") ? ready(insightsOf(state, decorated, now, this.insightsMonths)) : IDLE,
       offers: has("offers") ? ready([...state.offers].sort((a, b) => a.sortOrder - b.sortOrder)) : IDLE,
       voice: has("voice") ? ready(this.studio(state, now)) : IDLE,
+      knowledge: has("knowledge") ? ready(this.knowledgeOf(this.knowledgeAccount)) : IDLE,
       audit: has("audit") ? ready(state.audit.slice(0, this.auditLimit)) : IDLE,
       settings: has("settings") ? ready(state.settings) : IDLE,
       me: has("me") ? ready<MeView>({ clerkUserId: "user_demo", orgId: "org_demo", role: "creator", name: DEMO_CREATOR.name, email: DEMO_CREATOR.email, tier: state.settings.tier }) : IDLE,
@@ -313,7 +330,24 @@ class DemoStore implements AppStoreApi {
       leadPayments: leadPaymentsOf(state.leadEvents ?? [], thread.id),
       // As the API: a brand conversation shows this creator's running exclusivities with other brands.
       exclusivities: thread.topLabel === "brand_deal" ? exclusivitiesAgainst(state.deals ?? [], { igAccountId: thread.igAccountId ?? DEMO_ACCOUNT_ID, counterpartyHandle: thread.handle }, now) : [],
+      ...(demoFeatures().dealRead ? { dealRead: this.dealReadOf(thread, lastInbound?.id ?? null, now) } : {}),
     };
+  }
+
+  /** As the API serves it: the seeded read (what the heuristic reader makes of the message) plus core's price and clash checks. */
+  private dealReadOf(thread: DemoThread, messageId: string | null, now: number): DemoThread["dealRead"] {
+    const extract = SEED_READS[thread.id];
+    const lastInbound = [...thread.messages].reverse().find((message) => message.direction === "inbound");
+    if (!extract || !messageId || !thread.topLabel || !isCommerceLabel(thread.topLabel) || checkScam(lastInbound ? lastInbound.text || lastInbound.audio?.transcript : null).likely) return null;
+    const account = thread.igAccountId ?? DEMO_ACCOUNT_ID;
+    return buildDealRead(extract, {
+      messageId,
+      modelVersion: "heuristic-fallback-1",
+      generatedAt: new Date(lastInbound?.sentAt ?? now).toISOString(),
+      label: thread.topLabel,
+      offers: this.s.offers.filter((offer) => offer.active && (offer.igAccountId === null || offer.igAccountId === account)).sort((a, b) => a.sortOrder - b.sortOrder),
+      exclusivities: thread.topLabel === "brand_deal" ? exclusivitiesAgainst(this.s.deals ?? [], { igAccountId: account, counterpartyHandle: thread.handle }, now) : [],
+    });
   }
 
   private studio(state: DemoState, now: number): VoiceStudio {
@@ -372,7 +406,7 @@ class DemoStore implements AppStoreApi {
       locale: state.money.locale ?? "en-IN",
       timezone: state.settings.timezone,
       businessContext: state.businessContext,
-      igAccounts: state.settings.accounts.map((account) => ({ id: account.id, handle: account.handle, voice: { enabled: true, consentedAt: state.consent[account.id]?.consentedAt ?? null, revokedAt: state.consent[account.id]?.revokedAt ?? null } })),
+      igAccounts: state.settings.accounts.map((account) => ({ id: account.id, handle: account.handle, platform: "instagram" as const, ownerAccountId: null, voice: { enabled: true, consentedAt: state.consent[account.id]?.consentedAt ?? null, revokedAt: state.consent[account.id]?.revokedAt ?? null } })),
       voiceConsent: state.settings.voiceConsent,
       complete: state.onboarded,
     };
@@ -460,6 +494,9 @@ class DemoStore implements AppStoreApi {
       : purpose && deal ? dealDraft(purpose, withPaid(deal, this.s.ledger), this.s.money, this.s.settings.timezone, Date.now(), invoice, this.s.offers)
       : baseDraft(subject, this.s.offers, this.s.money);
     if (email && !(steering && thread.draft)) body = asEmail(body);
+    // About you: a fresh reply answers what they asked with the creator's own FAQ answer, as the API's prompt does.
+    const faq = !purpose && !(steering && thread.draft) ? this.faqsFor(thread)[0] : undefined;
+    if (faq && !body.includes(faq.answer)) body = body.endsWith(SIGNOFF) ? `${body.slice(0, -SIGNOFF.length)}${faq.answer} ${SIGNOFF}` : `${body}\n\n${faq.answer}`;
     for (const chip of request.chips ?? []) body = applyChip(body, chip, subject, this.s.offers, this.s.money);
     if (request.instruction) body = applyInstruction(body, request.instruction.slice(0, 200));
     const variants = Math.min(3, Math.max(1, request.variants ?? 1));
@@ -1076,6 +1113,33 @@ class DemoStore implements AppStoreApi {
     return withPaid(next, this.s.ledger);
   }
 
+  async updateDeliverable(dealId: string, deliverableId: string, patch: DeliverablePatch) {
+    await this.init();
+    // As the API: a route that doesn't exist while the deals workspace is off.
+    if (!demoFeatures().dealsWorkspace) throw demoError(404, "feature_disabled", "This isn't available.");
+    const deal = this.deal(dealId);
+    const item = deal.terms.deliverables.find((entry) => entry.id === deliverableId);
+    if (!item) throw demoError(404, "not_found", "This deliverable isn't on the deal any more.");
+    const at = new Date().toISOString();
+    const { status, ...dates } = patch;
+    const moved = { ...(status ? withStatus(item, status, Date.now()) : item), ...dates };
+    const next: DealDto = { ...deal, terms: this.dealTerms({ deliverables: deal.terms.deliverables.map((entry) => (entry.id === deliverableId ? moved : entry)) }, deal.terms), updatedAt: at };
+    this.saveDeal(next);
+    this.audit("deal.updated", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+    return withPaid(next, this.s.ledger);
+  }
+  async saveDealBrief(dealId: string, brief: DealBriefTerms) {
+    await this.init();
+    if (!demoFeatures().dealsWorkspace) throw demoError(404, "feature_disabled", "This isn't available.");
+    const deal = this.deal(dealId);
+    const next: DealDto = { ...deal, terms: this.dealTerms({ brief }, deal.terms), updatedAt: new Date().toISOString() };
+    this.saveDeal(next);
+    this.audit("deal.updated", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+    return withPaid(next, this.s.ledger);
+  }
+
   // ── Your voice ─────────────────────────────────────────────────────────
 
   async loadVoice(igAccountId?: string) {
@@ -1267,7 +1331,8 @@ class DemoStore implements AppStoreApi {
   async connectEmail(igAccountId?: string, returnTo?: "onboarding") {
     await this.init();
     const creators = this.s.settings.accounts;
-    if (!igAccountId && this.s.settings.tier === "roster" && creators.length > 1) throw demoError(400, "ig_account_required", "Choose which creator this inbox belongs to.");
+    // Onboarding sets up the first creator (the sample workspace is a roster, but a new one is not), so it has no one to choose.
+    if (!igAccountId && returnTo !== "onboarding" && this.s.settings.tier === "roster" && creators.length > 1) throw demoError(400, "ig_account_required", "Choose which creator this inbox belongs to.");
     const owner = creators.find((account) => account.id === (igAccountId ?? creators[0]?.id));
     if (!owner) throw demoError(404, "not_found", "That creator isn't in this workspace.");
     const at = new Date().toISOString();
@@ -1278,7 +1343,9 @@ class DemoStore implements AppStoreApi {
       ? inboxes.map((inbox) => (inbox === existing ? { ...inbox, status: "active", lastSyncedAt: at } : inbox))
       : [...inboxes, { id: `email-${owner.id}`, address: `collabs@${owner.handle.replace(/[^a-z0-9]/gi, "")}.example`, status: "active", connectedAt: at, lastSyncedAt: at, ownerAccountId: owner.id }];
     this.emit();
-    return { authorizeUrl: returnTo === "onboarding" ? "/onboarding?step=email&email=connected" : "/settings?email=connected#email" };
+    // Onboarding names the Instagram account only once it is connected there: the return keeps showing it.
+    const instagram = igAccountId ? `&connected=${encodeURIComponent(owner.handle)}` : "";
+    return { authorizeUrl: returnTo === "onboarding" ? `/onboarding?step=connect&email=connected${instagram}` : "/settings?email=connected#email" };
   }
   async disconnectEmail(accountId: string) {
     await this.init();
@@ -1405,9 +1472,11 @@ class DemoStore implements AppStoreApi {
     return {
       status: progress < 1 ? "running" : "done",
       scannedCount: Math.round(DEMO_SCANNED * progress),
-      commerceCount: Math.round(DEMO_SCAN_COMMERCE * progress),
+      commerceCount: Math.round(summary.commerceCount * progress),
       totalMinMinor: Math.round((summary.totalMinMinor * progress) / 100) * 100,
       topThreads: progress < 1 ? [] : summary.topThreads.map((thread) => ({ threadId: thread.id, handle: thread.handle, label: thread.topLabel, estValueMaxMinor: thread.estValueMaxMinor })),
+      // The breakdown shows once the numbers are final, so its lines add up to the total shown.
+      byLabel: progress < 1 ? [] : summary.byLabel,
     };
   }
 
@@ -1417,11 +1486,21 @@ class DemoStore implements AppStoreApi {
     const commerce = this.s.threads
       .map((thread) => this.decorate(thread, now))
       .filter((thread) => thread.routedTo === "inbox" && isCommerceLabel(thread.topLabel) && thread.unreplied && thread.state === "open" && thread.estValueMinMinor !== null);
+    // One line per label, as the API groups them: biggest total first.
+    const lines = new Map<ClassificationLabel, { label: ClassificationLabel; count: number; totalMinMinor: number }>();
+    for (const thread of commerce) {
+      const label = thread.topLabel as ClassificationLabel;
+      const line = lines.get(label) ?? { label, count: 0, totalMinMinor: 0 };
+      line.count += 1;
+      line.totalMinMinor += thread.estValueMinMinor ?? 0;
+      lines.set(label, line);
+    }
     return {
       scannedCount: DEMO_SCANNED,
-      commerceCount: DEMO_SCAN_COMMERCE,
+      commerceCount: commerce.length,
       totalMinMinor: commerce.reduce((sum, thread) => sum + (thread.estValueMinMinor ?? 0), 0),
       topThreads: [...commerce].sort((a, b) => (b.estValueMaxMinor ?? 0) - (a.estValueMaxMinor ?? 0)).slice(0, 3).map(rowOf),
+      byLabel: [...lines.values()].sort((a, b) => b.totalMinMinor - a.totalMinMinor || b.count - a.count),
     };
   }
 
@@ -1434,7 +1513,45 @@ class DemoStore implements AppStoreApi {
     const lessons = label === "brand_deal" ? ["You shorten brand replies by about 30%.", "You ask for the brief before you quote."]
       : label === "coaching_lead" ? ["You put the price and the link in the first reply to coaching leads."] : [];
     const missingFacts = [...this.brandFlags(thread), ...(this.s.missingFacts[thread.id] ?? (label && isCommerceLabel(label) && !offer ? [`your price for ${labelNoun(label).replace(/^an? /, "")}`] : []))];
-    return { rules: rules.map((rule) => ({ id: rule.id, text: rule.text })), exemplars, offers: offer ? [{ id: offer.id, name: offer.name }] : [], lessons, missingFacts };
+    const faqs = demoFeatures().creatorKnowledge ? this.faqsFor(thread) : null;
+    return { rules: rules.map((rule) => ({ id: rule.id, text: rule.text })), exemplars, offers: offer ? [{ id: offer.id, name: offer.name }] : [], lessons, missingFacts, ...(faqs ? { knowledge: faqs.map((item) => item.question) } : {}) };
+  }
+
+  // ── About you (preview creatorKnowledge) ───────────────────────────────
+
+  private latestInbound(thread: Partial<Pick<DemoThread, "messages">>): string {
+    const latest = [...(thread.messages ?? [])].reverse().find((message) => message.direction === "inbound");
+    return latest ? latest.text || latest.audio?.transcript || "" : "";
+  }
+  /** The FAQs a conversation's latest message asks about, while the preview is on. */
+  private faqsFor(thread: Partial<Pick<DemoThread, "messages" | "igAccountId">>): CreatorKnowledge["faqs"] {
+    if (!demoFeatures().creatorKnowledge) return [];
+    return relevantFaqs(this.knowledgeOf(thread.igAccountId ?? DEMO_ACCOUNT_ID).knowledge, this.latestInbound(thread), 2);
+  }
+  private knowledgeOf(igAccountId: string): KnowledgeResponse {
+    const saved = this.s.knowledge?.[igAccountId];
+    const paid = (this.s.deals ?? []).filter((deal) => deal.igAccountId === igAccountId && deal.stage === "paid" && deal.dealType === "brand");
+    const pastBrands = [...new Map(paid.map((deal) => (deal.counterpartyName ?? deal.counterpartyHandle).trim()).map((name) => [name.toLowerCase(), name])).values()].slice(0, 8);
+    return { igAccountId, knowledge: saved?.knowledge ?? EMPTY_KNOWLEDGE, pastBrands, updatedAt: saved?.updatedAt ?? null };
+  }
+  async loadKnowledge(igAccountId?: string) {
+    await this.init();
+    // As the API: a route that doesn't exist while About you is off.
+    if (!demoFeatures().creatorKnowledge) throw demoError(404, "feature_disabled", "This isn't available.");
+    this.knowledgeAccount = igAccountId ?? DEMO_ACCOUNT_ID;
+    return this.load("knowledge");
+  }
+  async saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge) {
+    await this.init();
+    if (!demoFeatures().creatorKnowledge) throw demoError(404, "feature_disabled", "This isn't available.");
+    const parsed = CreatorKnowledgeSchema.safeParse(knowledge);
+    if (!parsed.success) throw demoError(400, "invalid_body", "Check the highlighted answers.");
+    this.s.knowledge = { ...this.s.knowledge, [igAccountId]: { knowledge: parsed.data, updatedAt: new Date().toISOString() } };
+    this.knowledgeAccount = igAccountId;
+    this.audit("knowledge.updated");
+    this.requested.add("knowledge");
+    this.emit();
+    return this.knowledgeOf(igAccountId);
   }
 
   /** As the API flags a brand reply: add-ons they asked about with no price set, and exclusivities with other brands still running. */
@@ -1445,7 +1562,9 @@ class DemoStore implements AppStoreApi {
     const offers = this.s.offers.filter((item) => item.active && (item.igAccountId === null || item.igAccountId === account)).sort((a, b) => a.sortOrder - b.sortOrder);
     const until = new Intl.DateTimeFormat(this.s.money.locale ?? "en-IN", { day: "numeric", month: "short", timeZone: this.s.settings.timezone });
     const exclusive = exclusivitiesAgainst(this.s.deals ?? [], { igAccountId: account, counterpartyHandle: thread.handle ?? "" }, Date.now());
+    const declined = demoFeatures().creatorKnowledge ? wontDoHits(this.knowledgeOf(account).knowledge, this.latestInbound(thread)) : [];
     return [
+      ...declined.map((item) => `check this isn't ${item}, which you said you don't promote`),
       ...missingAddOnPrices(latest ? latest.text || latest.audio?.transcript || "" : "", offers),
       ...exclusive.map((note) => `check this brand doesn't compete with your exclusivity with ${note.threadId ? `@${note.counterpartyHandle}` : note.counterpartyName ?? note.counterpartyHandle} (until ${until.format(new Date(note.endsAt))})`),
     ];
@@ -1693,7 +1812,7 @@ function seedDeals(now: number, threads: DemoRecord[], ledger: DemoLedgerEntry[]
     glowSale.dealId = "deal-glowtonic";
     const tdsMinor = Math.round(glowSale.amountMinor / 10);
     add(glowtonic, {
-      id: "deal-glowtonic", title: glowSale.note ?? "Diwali reel + 2 stories", dealType: glowSale.dealType, amountMinor: glowSale.amountMinor, stage: "paid",
+      id: "deal-glowtonic", title: glowSale.note ?? "Launch reel + 2 stories", dealType: glowSale.dealType, amountMinor: glowSale.amountMinor, stage: "paid",
       terms: terms({ deliverables: [{ id: "d1", label: "1 reel", dueAt: iso(glowSale.closedAt - 6 * DAY), done: true }, { id: "d2", label: "2 stories", dueAt: iso(glowSale.closedAt - 6 * DAY), done: true }], usage: "Organic only", paymentDays: 15 }),
       agreedAt: iso(glowSale.closedAt - 12 * DAY), dueAt: dueFromPaymentDays(glowSale.closedAt - 4 * DAY, 15), invoicedAt: iso(glowSale.closedAt - 4 * DAY), paidAt: iso(glowSale.closedAt),
       receivedMinor: glowSale.amountMinor - tdsMinor, tdsMinor, createdAt: iso(glowSale.closedAt - 12 * DAY),
@@ -1732,8 +1851,16 @@ function seedInvoices(now: number, state: Pick<DemoState, "deals" | "ledger">): 
       id: "deal-expo", threadId: null, igAccountId: DEMO_ACCOUNT_ID, counterpartyHandle: "Pune Run Expo", counterpartyName: "Pune Run Expo", channel: null,
       title: "Expo stage session + 2 reels", dealType: "brand", amountMinor: 80_000_00, currencyCode: "INR", stage: "agreed",
       terms: normalizeDealTerms({
-        deliverables: [{ id: "d1", label: "Stage session", dueAt: iso(now - 9 * DAY), done: true }, { id: "d2", label: "2 reels", dueAt: iso(now + 5 * DAY), done: false }],
+        // The reels are with the brand for approval (deals workspace fields; older screens read only label, due and done).
+        deliverables: [
+          { id: "d1", label: "Stage session", dueAt: iso(now - 9 * DAY), done: true, status: "posted", format: "live" },
+          { id: "d2", label: "2 reels", dueAt: iso(now + 5 * DAY), done: false, status: "approval", format: "reel", draftDueAt: iso(now - DAY), goLiveAt: iso(now + 3 * DAY), revisionsUsed: 1 },
+        ],
         advancePercent: 30, paymentDays: 15, notes: "Agreed on a call with their marketing team.",
+        brief: {
+          mustInclude: ["Walk through the race-day kit", "Expo dates and venue"], hashtags: ["#ad", "#PuneRunExpo"], mentions: ["@punerunexpo"], links: [],
+          promoCode: "DIYA15", avoid: ["Other race events"], productShipped: false, productReceived: false, checked: ["hashtags"],
+        },
       }),
       agreedAt, dueAt: null, invoicedAt: null, paidAt: null, receivedMinor: null, tdsMinor: null, createdAt: agreedAt, updatedAt: agreedAt, invoices: [],
     };

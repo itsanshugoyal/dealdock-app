@@ -49,6 +49,7 @@ export function emptySnapshot(state: LoadState, epoch = 0): AppSnapshot {
     insights: IDLE,
     offers: IDLE,
     voice: IDLE,
+    knowledge: IDLE,
     audit: IDLE,
     settings: IDLE,
     me: IDLE,

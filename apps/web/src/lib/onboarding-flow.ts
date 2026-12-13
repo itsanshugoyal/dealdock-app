@@ -3,25 +3,27 @@
  * the app sends a new user there. Pure, so both paths are unit-tested.
  */
 
-export type Step = "welcome" | "region" | "connect" | "email" | "business" | "voice" | "scan" | "reveal" | "done";
+import type { CurrencyCode } from "@dealdock/core";
+
+export type Step = "welcome" | "connect" | "business" | "voice" | "scan" | "reveal" | "done";
 
 /** Every step, in walking order. */
-export const STEPS: Step[] = ["welcome", "region", "connect", "email", "business", "voice", "scan", "reveal", "done"];
+export const STEPS: Step[] = ["welcome", "connect", "business", "voice", "scan", "reveal", "done"];
 
-// Gmail sits inside "Connect", so the bar keeps five short labels.
-const LABELS: Partial<Record<Step, string>> = { region: "Region", connect: "Connect", business: "Business", voice: "Voice", scan: "Scan" };
+const LABELS: Partial<Record<Step, string>> = { connect: "Connect", business: "Business", voice: "Voice", scan: "Scan" };
 
-/** `instagram`: an account is connected (or still on the way); `gmail`: this deployment can connect Gmail. */
-export interface FlowContext { instagram: boolean; gmail: boolean }
+/** `connected`: Instagram or Gmail is connected (or on its way back from signing in). */
+export interface FlowContext { connected: boolean }
 
 /**
- * The steps this person walks. Gmail inboxes belong to an Instagram account,
- * and voice and the Leak Scan read Instagram DMs, so without Instagram setup
- * ends on "done".
+ * The steps this person walks. Region sits on the welcome screen; Instagram
+ * and Gmail share the Connect step, and either one is enough for voice and
+ * the Leak Scan. Prices come before the scan because its estimates read
+ * them. Without a connection, setup ends on "done".
  */
-export function flowSteps({ instagram, gmail }: FlowContext): Step[] {
-  if (!instagram) return ["welcome", "region", "connect", "business", "done"];
-  return ["welcome", "region", "connect", ...(gmail ? (["email"] as const) : []), "business", "voice", "scan", "reveal"];
+export function flowSteps({ connected }: FlowContext): Step[] {
+  if (!connected) return ["welcome", "connect", "business", "done"];
+  return ["welcome", "connect", "business", "voice", "scan", "reveal"];
 }
 
 /** What the progress bar counts and labels (welcome and the final screen sit outside it). */
@@ -29,21 +31,24 @@ export function progressSteps(context: FlowContext): Array<{ step: Step; label: 
   return flowSteps(context).flatMap((step) => (LABELS[step] ? [{ step, label: LABELS[step] }] : []));
 }
 
-/** Where a step sits on the progress bar; Gmail shares Connect's place (-1: off the bar). */
+/** Where a step sits on the progress bar (-1: off the bar). */
 export function progressIndex(step: Step, context: FlowContext): number {
-  const at = step === "email" ? "connect" : step;
-  return progressSteps(context).findIndex((item) => item.step === at);
+  return progressSteps(context).findIndex((item) => item.step === step);
 }
 
-/** The step after this one on this person's path; a step not on it (Gmail just turned out unavailable) moves on too. */
+/** The step after this one on this person's path. */
 export function nextStep(step: Step, context: FlowContext): Step {
   const path = flowSteps(context);
   return STEPS.slice(STEPS.indexOf(step) + 1).find((candidate) => path.includes(candidate)) ?? step;
 }
 
+/** Steps from earlier versions of setup, still in links and in Google's return address. */
+const RENAMED: Record<string, Step> = { email: "connect", region: "welcome" };
+
 /** The `step` query param; Instagram's callback returns with only `connected` or `error`, which means the Connect step. */
 export function stepFromQuery(requested: string | null | undefined, fromInstagram: boolean): Step {
   if (requested && (STEPS as string[]).includes(requested)) return requested as Step;
+  if (requested && RENAMED[requested]) return RENAMED[requested];
   return fromInstagram ? "connect" : "welcome";
 }
 
@@ -90,3 +95,17 @@ export const EMAIL_ERRORS: Record<string, string> = {
   account_connected_to_other_org: "That inbox is connected to another DealDock workspace.",
   ig_account_not_in_org: "That creator isn't in this workspace any more.",
 };
+
+/**
+ * The currency a creator in this time zone is most likely paid in, as the
+ * welcome screen's first guess (they can change it before continuing).
+ * India and anything unknown: rupees; elsewhere outside the supported
+ * regions, US dollars, the usual currency of brand deals abroad.
+ */
+export function currencyForTimeZone(timeZone: string): CurrencyCode {
+  if (!timeZone || timeZone === "Asia/Kolkata" || timeZone === "Asia/Calcutta") return "INR";
+  if (timeZone === "Europe/London" || timeZone === "Europe/Belfast") return "GBP";
+  if (timeZone === "Asia/Dubai" || timeZone === "Asia/Muscat") return "AED";
+  if (timeZone.startsWith("Europe/")) return "EUR";
+  return "USD";
+}

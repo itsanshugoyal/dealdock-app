@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import type { MessageSource, ParticipantProfile } from "@dealdock/core";
+import type { Channel, MessageSource, ParticipantProfile } from "@dealdock/core";
 import { UserCheck } from "lucide-react";
+import { ChannelMark } from "./channel-mark";
 import { agoText, atHandle, compactCount, displayName, formatDate, pluralize } from "../../lib/format";
 import { useMinuteClock } from "../../lib/keyboard";
 import { useMoneyContext } from "../../lib/use-demo";
@@ -43,22 +44,25 @@ function initials(handle: string, name?: string | null): string {
 const RING: Record<Exclude<AvatarRing, "none">, string> = {
   urgent: "var(--dd-danger)",
   soon: "var(--dd-waiting)",
-  money: "var(--dd-brand)",
+  money: "var(--dd-money)",
 };
 
 /**
  * Avatar: the sender's Instagram photo when we have it, otherwise a gradient
  * monogram keyed to the handle (stable across sessions). `ring` draws the
  * story-style ring that marks a conversation waiting on the creator.
- * Decorative: the name always sits beside it.
+ * `channel` puts the channel's mark on the bottom-right corner (then a
+ * verified tick belongs beside the name instead). Decorative: the name
+ * always sits beside it.
  */
-export function Avatar({ handle, name, src, size = 40, ring = "none", verified = false, className }: {
+export function Avatar({ handle, name, src, size = 40, ring = "none", verified = false, channel = null, className }: {
   handle: string;
   name?: string | null;
   src?: string | null;
   size?: AvatarSize;
   ring?: AvatarRing;
   verified?: boolean;
+  channel?: Channel | null;
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
@@ -82,7 +86,9 @@ export function Avatar({ handle, name, src, size = 40, ring = "none", verified =
           ? <img src={src} alt="" width={size} height={size} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-full w-full object-cover" />
           : text}
       </span>
-      {verified && <VerifiedBadge size={badge} className="absolute -bottom-0.5 -right-0.5" />}
+      {channel
+        ? <ChannelMark channel={channel} size={Math.max(16, Math.round(size * 0.4))} className="absolute -bottom-1 -right-1 rounded-[30%] shadow-[0_0_0_2px_var(--dd-surface)]" />
+        : verified && <VerifiedBadge size={badge} className="absolute -bottom-0.5 -right-0.5" />}
     </span>
   );
 }

@@ -16,6 +16,8 @@ import { prisma } from "../client";
 import { minorUnitsToNumber } from "../money";
 import type { OrgId } from "../org-id";
 import { creatorAccountOf } from "../seat-scope";
+import { isFeatureEnabled, parseKnowledge, type CreatorKnowledge } from "@dealdock/core";
+import { pastBrandsOf } from "./knowledge";
 import { channelOf, listActiveExclusivities } from "./deals";
 import { hasVoiceConsent } from "../voice-consent";
 import { listRecentOverrides } from "./classifications";
@@ -86,6 +88,9 @@ export interface CreatorContextRow extends BusinessContextFields {
   measured: MeasuredStyleRow[];
   styleOverrides: Partial<StyleCard> | null;
   learningPaused: boolean;
+  /** About you and brands from paid deals; present only while the creatorKnowledge flag is on. */
+  knowledge?: CreatorKnowledge;
+  pastBrands?: string[];
 }
 
 /**
@@ -187,8 +192,11 @@ export async function getCreatorContext(
           select: { id: true, key: true, text: true, scope: true, status: true, source: true, evidence: true },
         })
       : Promise.resolve([]),
-    prisma.igAccount.findFirst({ where: { id: igAccountId, orgId }, select: { rateCardToken: true } }),
+    prisma.igAccount.findFirst({ where: { id: igAccountId, orgId }, select: { rateCardToken: true, knowledge: true } }),
   ]);
+  // About you (flag creatorKnowledge): only while the feature is on does it reach a prompt.
+  const withKnowledge = isFeatureEnabled("creatorKnowledge");
+  const pastBrands = withKnowledge ? await pastBrandsOf(orgId, igAccountId) : [];
 
   const styleCard = consented ? (voice?.styleCard as Record<string, unknown> | null) : null;
 
@@ -215,6 +223,7 @@ export async function getCreatorContext(
     measured: measuredOf(styleCard),
     styleOverrides: consented ? ((voice?.styleOverrides as Partial<StyleCard> | null) ?? null) : null,
     learningPaused: voice?.learningPaused ?? false,
+    ...(withKnowledge ? { knowledge: parseKnowledge(account?.knowledge ?? null), pastBrands } : {}),
   };
 }
 

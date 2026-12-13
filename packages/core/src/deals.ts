@@ -1,5 +1,9 @@
 import { z } from "zod";
-import type { DealDeliverable, DealDto, DealStage, DealTerms, DeliverableMetrics, ExclusivityNote } from "./api-types";
+import type { DealBriefTerms, DealDeliverable, DealDto, DealStage, DealTerms, DeliverableMetrics, ExclusivityNote } from "./api-types";
+import { DELIVERABLE_FORMATS } from "./deal-read";
+
+/** A deliverable's path, in order (flag dealsWorkspace). */
+export const DELIVERABLE_STATUSES = ["todo", "drafting", "approval", "approved", "posted", "results"] as const;
 
 /**
  * Deals: one agreement carried from the conversation to the money. Pure rules
@@ -37,6 +41,26 @@ export const DealDeliverableSchema = z.object({
   postedAt: When.nullable().optional(),
   metrics: DeliverableMetricsSchema.nullable().optional(),
   metricsAt: When.nullable().optional(),
+  // Deals workspace (flag dealsWorkspace): optional too.
+  status: z.enum(DELIVERABLE_STATUSES).nullable().optional(),
+  format: z.enum(DELIVERABLE_FORMATS).nullable().optional(),
+  draftDueAt: When.nullable().optional(),
+  goLiveAt: When.nullable().optional(),
+  revisionsUsed: z.number().int().min(0).max(50).nullable().optional(),
+});
+
+const BriefLine = z.string().trim().min(1).max(160);
+/** The brand's brief (flag dealsWorkspace). Lists are short: a brief, not a contract. */
+export const DealBriefSchema = z.object({
+  mustInclude: z.array(BriefLine).max(12),
+  hashtags: z.array(z.string().trim().min(1).max(60)).max(20),
+  mentions: z.array(z.string().trim().min(1).max(60)).max(10),
+  links: z.array(PostUrlSchema).max(5),
+  promoCode: z.string().trim().max(40).nullable(),
+  avoid: z.array(BriefLine).max(12),
+  productShipped: z.boolean(),
+  productReceived: z.boolean(),
+  checked: z.array(z.string().trim().min(1).max(40)).max(20),
 });
 
 export const DealTermsSchema = z.object({
@@ -51,6 +75,7 @@ export const DealTermsSchema = z.object({
   notes: z.string().trim().max(500).nullable(),
   // Ids outside DISCLOSURE_ITEMS are dropped by normalizeDealTerms, so a renamed item never breaks a stored deal.
   disclosure: z.array(z.string().trim().min(1).max(40)).max(12),
+  brief: DealBriefSchema.nullable().optional(),
 });
 
 /** Partial terms from a request; null clears a field. */
@@ -109,8 +134,31 @@ export function normalizeDealTerms(input: unknown, base: DealTerms = EMPTY_DEAL_
     paymentDays: patch.paymentDays === undefined ? base.paymentDays : patch.paymentDays,
     notes: text(patch.notes, base.notes),
     disclosure: patch.disclosure === undefined ? (base.disclosure ?? []) : [...new Set(patch.disclosure)].filter(isDisclosureItem),
+    // Kept only when set, so older deals read back exactly as they were stored.
+    ...(patch.brief !== undefined ? { brief: patch.brief && normalizeBrief(patch.brief) } : base.brief !== undefined ? { brief: base.brief } : {}),
   };
 }
+
+/** Tidy a brief: hashtags start with #, mentions with @, no repeats, and only known ticks. */
+export function normalizeBrief(brief: DealBriefTerms): DealBriefTerms {
+  const unique = (values: string[]) => [...new Map(values.map((value) => [value.toLowerCase(), value])).values()];
+  const prefixed = (values: string[], mark: string) => unique(values.map((value) => `${mark}${value.replace(/^[#@]+/, "").replace(/\s+/g, "")}`).filter((value) => value.length > 1));
+  return {
+    mustInclude: unique(brief.mustInclude),
+    hashtags: prefixed(brief.hashtags, "#"),
+    mentions: prefixed(brief.mentions, "@"),
+    links: unique(brief.links),
+    promoCode: brief.promoCode?.trim() || null,
+    avoid: unique(brief.avoid),
+    productShipped: brief.productShipped,
+    productReceived: brief.productReceived,
+    checked: [...new Set(brief.checked)].filter((id) => BRIEF_ITEM_IDS.includes(id as BriefItemId)),
+  };
+}
+
+/** What the brief checklist can ask to tick before posting, beside the disclosure items. */
+export const BRIEF_ITEM_IDS = ["must_include", "hashtags", "mentions", "links", "promo_code", "avoid"] as const;
+export type BriefItemId = (typeof BRIEF_ITEM_IDS)[number];
 
 function ms(at: Date | number | string): number {
   return typeof at === "number" ? at : typeof at === "string" ? Date.parse(at) : at.getTime();

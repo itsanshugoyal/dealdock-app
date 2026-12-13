@@ -332,7 +332,11 @@ async function dealParty(tx: Prisma.TransactionClient, orgId: OrgId, input: Deal
   if (!counterpartyHandle) throw new DomainError("counterparty_required", 400);
   const account = await tx.igAccount.findFirst({ where: { id: input.igAccountId, orgId }, select: { id: true, platform: true, ownerAccountId: true } });
   if (!account) throw new DomainError("ig_account_not_in_org", 404);
-  if (account.platform === "email" || account.ownerAccountId !== null) throw new DomainError("creator_account_required", 400);
+  // A creator account: Instagram, or the Gmail inbox of a creator with no Instagram at all (connectEmailAccount).
+  // An inbox that lost its owner while the workspace has Instagram is no one's.
+  const creator = account.ownerAccountId === null
+    && (account.platform !== "email" || (await tx.igAccount.count({ where: { orgId, platform: "instagram" } })) === 0);
+  if (!creator) throw new DomainError("creator_account_required", 400);
   return { threadId: null, igAccountId: account.id, counterpartyHandle, counterpartyName: input.counterpartyName?.trim() || null };
 }
 
@@ -561,7 +565,7 @@ export async function updateDeliverable(
   dealId: string,
   seatId: string,
   deliverableId: string,
-  patch: Partial<Pick<DealDeliverable, "postUrl" | "postedAt" | "metrics" | "metricsAt">>,
+  patch: Partial<Pick<DealDeliverable, "postUrl" | "postedAt" | "metrics" | "metricsAt" | "status" | "done" | "draftDueAt" | "goLiveAt" | "revisionsUsed">>,
 ): Promise<DealDto> {
   await requireSeatInOrg(orgId, seatId);
   return prisma.$transaction(async (tx) => {

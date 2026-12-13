@@ -79,3 +79,4 @@ export function createPipeline(options: { allowHeuristic?: boolean } = {}): AiPi
       "heuristic mode is development/test-only (DEALDOCK_AI_MODE=heuristic)."
   );
 }
+export { readDealHeuristically, mergeDealRead, isReadLabel, type DealReadInput } from "./deal-read";

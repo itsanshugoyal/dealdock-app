@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DealReadExtractSchema } from "./deal-read";
 
 export * from "./money";
 export * from "./edit-distance";
@@ -16,6 +17,8 @@ export * from "./speaking-voice";
 export * from "./audit-actions";
 export * from "./errors";
 export * from "./deals";
+export * from "./deal-work";
+export * from "./creator-knowledge";
 export * from "./invoices";
 export * from "./scam";
 export * from "./rate-card";
@@ -23,6 +26,7 @@ export * from "./comment-leads";
 export * from "./renewals";
 export * from "./lead-pipeline";
 export * from "./feature-flags";
+export * from "./deal-read";
 
 /**
  * @dealdock/core — domain types, zod schemas, shared constants.
@@ -99,6 +103,8 @@ export const ClassificationResult = z.object({
   rationale: z.string(),
   modelVersion: z.string(),
   promptVersion: z.string(),
+  /** Docky's read of a money message, when the caller asked for one (flag dealRead); null when there is nothing to read. */
+  read: DealReadExtractSchema.nullable().optional(),
 });
 export type ClassificationResult = z.infer<typeof ClassificationResult>;
 

@@ -133,7 +133,29 @@ describe("Gmail incremental sync", () => {
     const changes = await provider.listHistory(ACCOUNT, "9000");
     expect(changes).toEqual({ historyId: "9100", threads: new Map([["t1", new Set(["a1", "s1"])]]) });
     expect(calls[0]!.url.searchParams.get("startHistoryId")).toBe("9000");
-    expect(calls[0]!.url.searchParams.get("historyTypes")).toBe("messageAdded");
+    expect(calls[0]!.url.searchParams.getAll("historyTypes")).toEqual(["messageAdded", "labelAdded", "labelRemoved"]);
+  });
+
+  it("picks up mail the creator rescues from Spam or moves into Primary, and ignores other label changes", async () => {
+    const { provider } = gmail(() => ({
+      body: {
+        historyId: "9200",
+        history: [
+          // "Not spam": Gmail removes SPAM and the message lands in the inbox.
+          { labelsRemoved: [{ message: { id: "r1", threadId: "t1", labelIds: ["INBOX", "CATEGORY_PERSONAL"] }, labelIds: ["SPAM"] }] },
+          // Dragged from Updates into Primary.
+          { labelsAdded: [{ message: { id: "m1", threadId: "t2", labelIds: ["INBOX", "CATEGORY_PERSONAL"] }, labelIds: ["CATEGORY_PERSONAL"] }] },
+          // Reading a Primary email only drops UNREAD: nothing new to fetch.
+          { labelsRemoved: [{ message: { id: "u1", threadId: "t3", labelIds: ["INBOX", "CATEGORY_PERSONAL"] }, labelIds: ["UNREAD"] }] },
+          // Restored from Trash into Promotions: still filed away.
+          { labelsRemoved: [{ message: { id: "x1", threadId: "t4", labelIds: ["INBOX", "CATEGORY_PROMOTIONS"] }, labelIds: ["TRASH"] }] },
+          // Moved into Spam: never a conversation.
+          { labelsAdded: [{ message: { id: "y1", threadId: "t5", labelIds: ["SPAM"] }, labelIds: ["SPAM"] }] },
+        ],
+      },
+    }));
+    const changes = await provider.listHistory(ACCOUNT, "9100");
+    expect(changes).toEqual({ historyId: "9200", threads: new Map([["t1", new Set(["r1"])], ["t2", new Set(["m1"])]]) });
   });
 
   it("reports an expired cursor (404) as null so the caller re-syncs", async () => {

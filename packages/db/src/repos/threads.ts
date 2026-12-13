@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { checkScam, DomainError, findDealSignal, type DraftContextSummary, type MessageAttachment } from "@dealdock/core";
+import { checkScam, DomainError, findDealSignal, parseDealReadExtract, type DealReadExtract, type DraftContextSummary, type MessageAttachment } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
@@ -73,6 +73,8 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
               routedTo: true,
               reviewedAt: true,
               createdAt: true,
+              dealRead: true,
+              modelVersion: true,
             },
           },
           audioAsset: { select: { mimeType: true } },
@@ -116,6 +118,13 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
   const top = pickTopClassification(thread.messages.flatMap((m) => (m.classification ? [m.classification] : [])));
   const draft = thread.drafts[0];
   const latestInbound = thread.messages.filter((m) => m.direction === "inbound").at(-1);
+  // Docky's read is of the newest inbound message that has one (the API decides whether to show it).
+  const readMessage = thread.messages.filter((m) => m.direction === "inbound" && m.classification?.dealRead != null).at(-1);
+  const readExtract = readMessage ? parseDealReadExtract(readMessage.classification!.dealRead) : null;
+  const dealRead: { messageId: string; extract: DealReadExtract; label: string; modelVersion: string; generatedAt: string } | null =
+    readMessage && readExtract
+      ? { messageId: readMessage.id, extract: readExtract, label: readMessage.classification!.label, modelVersion: readMessage.classification!.modelVersion, generatedAt: readMessage.classification!.createdAt.toISOString() }
+      : null;
 
   return {
     id: thread.id,
@@ -199,6 +208,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
     deals,
     leadStage: thread.leadStage,
     leadPayments,
+    dealRead,
   };
 }
 

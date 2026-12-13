@@ -11,9 +11,9 @@ export type ButtonVariant = "primary" | "money" | "secondary" | "tinted" | "ghos
 export type ButtonSize = "sm" | "md" | "lg";
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-primary text-on-primary shadow-[0_1px_0_rgba(255,255,255,0.12)_inset,0_6px_16px_-8px_rgba(0,0,0,0.45)] hover:bg-[color-mix(in_oklab,var(--dd-ink)_86%,var(--dd-canvas))]",
-  money: "bg-brand text-on-brand shadow-[0_1px_0_rgba(255,255,255,0.18)_inset,0_8px_20px_-10px_var(--dd-brand)] hover:bg-brand-strong",
+  money: "bg-money text-on-money shadow-[0_1px_0_rgba(255,255,255,0.18)_inset,0_8px_20px_-10px_var(--dd-money)] hover:bg-money-strong",
   secondary: "bg-inset text-ink hover:bg-fill",
-  tinted: "bg-brand-tint text-recovered hover:bg-[color-mix(in_oklab,var(--dd-brand-tint)_80%,var(--dd-brand))]",
+  tinted: "bg-money-tint text-recovered hover:bg-[color-mix(in_oklab,var(--dd-money-tint)_80%,var(--dd-money))]",
   ghost: "bg-transparent text-ink-2 hover:bg-inset hover:text-ink",
   danger: "bg-danger text-on-danger hover:bg-[color-mix(in_oklab,var(--dd-danger)_88%,var(--dd-canvas))]",
   "danger-ghost": "bg-transparent text-danger hover:bg-danger-tint",

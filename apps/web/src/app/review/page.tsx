@@ -11,6 +11,7 @@ import { runUndoable } from "../../lib/undo";
 import { inboxHref } from "../../lib/inbox-navigation";
 import { errorMessage } from "../../lib/snapshot";
 import { appStore, useApp, type DemoThread } from "../../lib/use-demo";
+import { Docky } from "../../components/docky";
 import { buttonClasses } from "../../components/ui/button-classes";
 import { Kbd } from "../../components/ui/kbd";
 import { cx } from "../../components/ui/cx";
@@ -64,6 +65,8 @@ function Review() {
   const current = queue[0] ?? null;
   const message = current?.messages.find((item) => item.direction === "inbound" && (item.text || item.audio)) ?? null;
   const guess = message?.classification ?? (current?.topLabel ? { label: current.topLabel, confidence: 0.5, rationale: current.rationale } : null);
+  // "Not sure" isn't an answer: a review files the message in the inbox, so it needs a real label (or a skip).
+  const confirmable = guess && guess.label !== "uncertain" ? guess : null;
 
   const decide = (label: ClassificationLabel) => {
     if (!current || !guess) return;
@@ -85,7 +88,7 @@ function Review() {
   };
   const skip = () => { if (current) { moveFocus.current = true; setSkipped((list) => [...list.filter((id) => id !== current.id), current.id]); } };
 
-  useShortcut("y", () => { if (guess) decide(guess.label); }, { enabled: Boolean(current && guess) });
+  useShortcut("y", () => { if (confirmable) decide(confirmable.label); }, { enabled: Boolean(current && confirmable) });
   useShortcut(CHOICES.map((choice) => choice.key), (event) => { const choice = CHOICES.find((item) => item.key === event.key); if (choice) decide(choice.label); }, { enabled: Boolean(current) });
   useShortcut(["8", "n"], skip, { enabled: Boolean(current) });
   useShortcut("escape", () => router.push(backHref));
@@ -105,13 +108,16 @@ function Review() {
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-[640px] flex-col px-4 pb-8 md:min-h-0">
-      <header className="flex items-center gap-2 pt-[max(12px,env(safe-area-inset-top))] md:pt-8">
-        <Link href={backHref} aria-label="Back to inbox" className="dd-press flex h-11 w-11 items-center justify-center rounded-full hover:bg-inset"><ArrowLeft aria-hidden size={22} /></Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-title text-ink">Check these</h1>
-          <p className="text-caption text-ink-3">Sorting only. Nothing is drafted or sent from here.</p>
+      <header className="pt-[max(12px,env(safe-area-inset-top))] md:pt-8">
+        <div className="flex items-center gap-2">
+          <Link href={backHref} aria-label="Back to inbox" className="dd-press -ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-inset"><ArrowLeft aria-hidden size={22} /></Link>
+          <h1 className="min-w-0 flex-1 text-title text-ink">Check these</h1>
+          {total > 0 && !firstLoad && <span role="status" aria-live="polite" className="shrink-0 rounded-full bg-inset px-3 py-2 text-caption font-semibold text-ink-2 tabular-nums">{decided.size} sorted · {remaining} to check</span>}
         </div>
-        {total > 0 && !firstLoad && <span role="status" aria-live="polite" className="rounded-full bg-inset px-3 py-2 text-caption font-semibold text-ink-2 tabular-nums">{decided.size} sorted · {remaining} to check</span>}
+        <div className="mt-3 flex items-center gap-3 rounded-[18px] bg-docky-tint p-3 pr-4">
+          <Docky mood="thinking" size={44} variant="head" className="shrink-0" />
+          <p className="text-[14px] leading-5 text-ink-2">I&apos;m not sure about these. Your answer teaches me. Nothing is drafted or sent from here.</p>
+        </div>
       </header>
 
       {total > 0 && !firstLoad && (
@@ -153,9 +159,9 @@ function Review() {
                 <p className="mt-0.5 text-[14px] text-ink-2">{confidenceReason(guess.rationale ?? current.rationale)}</p>
               </div>
             )}
-            {guess && (
-              <button type="button" onClick={() => decide(guess.label)} className="dd-press mt-5 flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-primary text-button text-on-primary">
-                <Check aria-hidden size={19} />Yes, {labelText(guess.label).toLowerCase()}
+            {confirmable && (
+              <button type="button" onClick={() => decide(confirmable.label)} className="dd-press mt-5 flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-primary text-button text-on-primary">
+                <Check aria-hidden size={19} />Yes, {labelText(confirmable.label).toLowerCase()}
                 <Kbd keys="y" className="ml-1 bg-white/15 text-on-primary" />
               </button>
             )}

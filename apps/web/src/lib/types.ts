@@ -1,5 +1,7 @@
 import type {
   AudioAttachment,
+  CreatorKnowledge,
+  KnowledgeResponse,
   FeatureFlags,
   AuditRow,
   BillingProfileDto,
@@ -23,6 +25,9 @@ import type {
   DraftDto,
   DraftRequest,
   ExclusivityNote,
+  DealReadDto,
+  DealBriefTerms,
+  DeliverableStatus,
   Insights,
   InvoiceCreateRequest,
   InvoiceDto,
@@ -58,6 +63,14 @@ import type {
   VoiceRuleStatus,
   VoiceStudio,
 } from "@dealdock/core";
+
+/** A deliverable's progress and dates (PATCH /deals/:id/deliverables/:deliverableId); null clears a date. */
+export interface DeliverablePatch {
+  status?: DeliverableStatus;
+  draftDueAt?: string | null;
+  goLiveAt?: string | null;
+  revisionsUsed?: number | null;
+}
 
 /**
  * Web view-models shared by the API store and the demo store. Both stores
@@ -163,6 +176,8 @@ export interface DemoThread {
   leadPayments?: LeadEventDto[];
   /** Brand conversations: exclusivities this creator agreed with other brands that are still running (thread detail only). */
   exclusivities?: ExclusivityNote[];
+  /** Docky's read of the newest money message (thread detail only; absent while the dealRead flag is off). */
+  dealRead?: DealReadDto | null;
   messages: DemoMessage[];
   draft: DraftDto | null;
 }
@@ -301,7 +316,8 @@ export interface OnboardingView {
   locale: string;
   timezone: string;
   businessContext: Record<string, unknown> | null;
-  igAccounts: Array<{ id: string; handle: string; voice: { enabled: boolean; consentedAt: string | null; revokedAt: string | null } | null }>;
+  /** Creator accounts first (Instagram, then a Gmail-first creator's inbox), then inboxes a creator owns. */
+  igAccounts: Array<{ id: string; handle: string; platform: "instagram" | "email"; ownerAccountId: string | null; voice: { enabled: boolean; consentedAt: string | null; revokedAt: string | null } | null }>;
   voiceConsent: Array<{ igAccountId: string; consented: boolean }>;
   complete: boolean;
 }
@@ -384,6 +400,8 @@ export interface AppSnapshot {
   insights: Slice<Insights>;
   offers: Slice<OfferDto[]>;
   voice: Slice<VoiceStudio>;
+  /** About you (flag creatorKnowledge) for the account last asked for. */
+  knowledge: Slice<KnowledgeResponse>;
   audit: Slice<AuditRow[]>;
   settings: Slice<SettingsView>;
   me: Slice<MeView>;
@@ -503,6 +521,13 @@ export interface AppStoreApi {
   setUsageHandled(dealId: string, handled: boolean): Promise<DealDto>;
   /** "Fetch from Instagram": a posted deliverable's results, saved on the deal. */
   fetchInsights(dealId: string, deliverableId: string): Promise<DealDto>;
+  /** Deals workspace (flag dealsWorkspace): a deliverable's status and dates. Nothing goes to the brand. */
+  updateDeliverable(dealId: string, deliverableId: string, patch: DeliverablePatch): Promise<DealDto>;
+  /** Deals workspace: the brand's brief and the boxes ticked before posting. */
+  saveDealBrief(dealId: string, brief: DealBriefTerms): Promise<DealDto>;
+  /** About you (flag creatorKnowledge); without an account, the solo creator's. */
+  loadKnowledge(igAccountId?: string): Promise<KnowledgeResponse | null>;
+  saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge): Promise<KnowledgeResponse>;
 
   // Your voice (writing style)
   loadVoice(igAccountId?: string): Promise<VoiceStudio | null>;

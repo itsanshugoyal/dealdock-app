@@ -18,7 +18,7 @@ export const STAGE_TEXT: Record<LeadStage, string> = { lead: "Lead", qualified: 
 /** A conversation's stage on its inbox row: a quiet word, money-coloured only once they paid. */
 export function StageChip({ stage }: { stage: LeadStage }) {
   return (
-    <span className={cx("inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[12px] font-semibold", stage === "paid" ? "bg-brand-tint text-recovered" : "bg-inset text-ink-2")}>
+    <span className={cx("inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[12px] font-semibold", stage === "paid" ? "bg-money-tint text-recovered" : "bg-inset text-ink-2")}>
       <span className="sr-only">Stage: </span>{STAGE_TEXT[stage]}
     </span>
   );
@@ -57,12 +57,12 @@ export function StageControl({ thread }: { thread: Pick<DemoThread, "id" | "topL
  * opening the inbox at that stage. Only the conversations still open or
  * waiting count: recording the sale closes one, so it leaves the pipeline.
  */
-export function PipelineSummary({ threads }: { threads: readonly DemoThread[] }) {
+export function PipelineSummary({ threads, className }: { threads: readonly DemoThread[]; className?: string }) {
   const inPipeline = threads.filter((thread) => thread.routedTo === "inbox" && thread.state !== "closed" && pipelineStage(thread) !== null);
   if (inPipeline.length === 0) return null;
   const counts = stageCounts(inPipeline);
   return (
-    <section aria-labelledby="pipeline-title" className="rounded-[22px] bg-surface p-5 shadow-card md:p-6">
+    <section aria-labelledby="pipeline-title" className={cx("rounded-[22px] bg-surface p-5 shadow-card md:p-6", className)}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="pipeline-title" className="text-heading text-ink">Coaching and courses</h2>
         <span className="text-caption text-ink-3">{inPipeline.length} in progress</span>
@@ -101,8 +101,8 @@ export function PaymentBanner({ payment, onRecord }: { payment: LeadEventDto; on
     setBusy(false);
   };
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-brand-tint p-3">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand"><HandCoins aria-hidden size={20} /></span>
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-money-tint p-3">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-money text-on-money"><HandCoins aria-hidden size={20} /></span>
       <span className="min-w-0 flex-1">
         <span className="block text-label font-semibold text-recovered">{paidWords(payment, locale)}</span>
         <span className="block truncate text-[14px] text-ink-2">{[payment.payerName, formatDate(payment.occurredAt, locale, timezone, { day: "numeric", month: "short" })].filter(Boolean).join(" · ")}</span>

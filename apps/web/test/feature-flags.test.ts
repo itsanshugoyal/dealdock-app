@@ -40,6 +40,17 @@ describe("Invoices off hides every invoice step", () => {
     expect(off).not.toContain("billing");
     expect(off).toContain("plan");
   });
+
+  it("lists Email and Comment leads only while the API hasn't said they're off", () => {
+    const on = featureFlags({});
+    const ids = (available = {}) => visibleSettingsSections(on, available).map((section) => section.id);
+    // Not loaded yet: keep them, so the index doesn't jump.
+    expect(ids()).toEqual(expect.arrayContaining(["email", "comment-leads"]));
+    // Not set up: those sections render nothing, so no dead index or palette entries.
+    expect(ids({ email: false, commentLeads: false })).not.toContain("email");
+    expect(ids({ email: false, commentLeads: false })).not.toContain("comment-leads");
+    expect(ids({ email: true, commentLeads: false })).toContain("email");
+  });
 });
 
 describe("where the web reads features", () => {
@@ -61,6 +72,6 @@ describe("where the web reads features", () => {
     expect(store.getSnapshot().features.invoices).toBe(true);
     store.authenticate("actor", async () => "actor");
     await vi.waitFor(() => expect(store.getSnapshot().state).toBe("ready"));
-    expect(store.getSnapshot().features).toEqual({ invoices: false, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false });
+    expect(store.getSnapshot().features).toEqual({ invoices: false, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false, dealRead: false, dealsWorkspace: false, creatorKnowledge: false });
   });
 });

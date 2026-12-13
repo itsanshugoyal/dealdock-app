@@ -3,11 +3,12 @@ import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { DomainError, editRatio, tagLinks, threadRef, type ClassificationLabel } from "@dealdock/core";
 import { writeAudit } from "../audit-log";
-import { requireSeatInOrg } from "../seat-scope";
+import { creatorAccountOf, requireSeatInOrg } from "../seat-scope";
 import { advanceThreadClocks, lockThread } from "../thread-writes";
 import { lockConsentedVoiceProfile } from "../voice-consent";
 import { measureEdit } from "../voice-match";
 import { VOICE_LEARN_OUTBOX_KIND } from "./voice";
+import { creatorAccountId, threadsOfCreator } from "./deals";
 
 export async function createDraft(
   orgId: OrgId,
@@ -50,7 +51,8 @@ export async function createDraft(
     // Coordinate model generation with explicit consent revocation. A shared
     // lock means revocation either commits first (then this fresh read rejects)
     // or waits and discards any ready draft generated under prior consent.
-    const profile = await lockConsentedVoiceProfile(tx, orgId, thread.igAccountId, "share");
+    // An email inbox drafts as its creator, so consent is the creator account's.
+    const profile = await lockConsentedVoiceProfile(tx, orgId, await creatorAccountOf(orgId, thread.igAccountId, tx), "share");
     if (profile.version !== input.expectedVoiceVersion) throw new DomainError("voice_context_changed", 409);
 
     // A human-approved message is in flight and must not be replaced by a
@@ -134,7 +136,9 @@ export async function recordDraftFeedback(orgId: OrgId, input: { draftId: string
       select: { id: true, threadId: true, kind: true, label: true, body: true, thread: { select: { igAccountId: true } } },
     });
     if (!draft) throw new DomainError("draft_not_found", 404);
-    await lockConsentedVoiceProfile(tx, orgId, draft.thread.igAccountId, "share");
+    // Feedback on an email draft teaches the creator's voice, like the draft itself.
+    const creatorAccountId = await creatorAccountOf(orgId, draft.thread.igAccountId, tx);
+    await lockConsentedVoiceProfile(tx, orgId, creatorAccountId, "share");
     const feedback = await tx.draftFeedback.create({
       data: { orgId, draftId: draft.id, seatId: seat.id, chips: input.chips, note: input.note?.slice(0, 280) || null },
       select: { id: true },
@@ -142,14 +146,15 @@ export async function recordDraftFeedback(orgId: OrgId, input: { draftId: string
     return {
       feedbackId: feedback.id,
       seatRole: seat.role,
-      draft: { id: draft.id, threadId: draft.threadId, igAccountId: draft.thread.igAccountId, kind: draft.kind, label: draft.label, body: draft.body },
+      draft: { id: draft.id, threadId: draft.threadId, igAccountId: creatorAccountId, kind: draft.kind, label: draft.label, body: draft.body },
     };
   });
 }
 
 /** A sent draft with everything the learner needs (body vs final, label, approving seat, what shaped it). */
+/** A sent draft with `voiceAccountId`: the creator account whose voice it teaches (an email inbox's owner). */
 export async function getDraftForLearning(orgId: OrgId, draftId: string) {
-  return prisma.draft.findFirst({
+  const draft = await prisma.draft.findFirst({
     where: { id: draftId, orgId },
     select: {
       id: true,
@@ -163,22 +168,23 @@ export async function getDraftForLearning(orgId: OrgId, draftId: string) {
       learnedAt: true,
       generationContext: true,
       sentBy: { select: { role: true } },
-      thread: { select: { igAccountId: true } },
+      thread: { select: { igAccountId: true, igAccount: { select: { ownerAccountId: true } } } },
     },
   });
+  return draft && { ...draft, voiceAccountId: creatorAccountId(draft.thread) };
 }
 
 /** Human-edited sends (0.05 ≤ edit ratio ≤ 0.8) since the last distillation — the batch trigger is ≥ 5. */
 export async function countEditedSendsSince(orgId: OrgId, igAccountId: string, since: Date | null) {
   return prisma.draft.count({
-    where: { orgId, status: "sent", thread: { igAccountId }, editRatio: { gte: 0.05, lte: 0.8 }, ...(since ? { sentAt: { gt: since } } : {}) },
+    where: { orgId, status: "sent", thread: threadsOfCreator(igAccountId), editRatio: { gte: 0.05, lte: 0.8 }, ...(since ? { sentAt: { gt: since } } : {}) },
   });
 }
 
 /** Newest ≤ `limit` edited sends since the last distillation, with the inbound each one answered. */
 export async function listDistillationBatch(orgId: OrgId, igAccountId: string, since: Date | null, limit = 10) {
   const drafts = await prisma.draft.findMany({
-    where: { orgId, status: "sent", thread: { igAccountId }, editRatio: { gte: 0.05, lte: 0.8 }, finalText: { not: null }, ...(since ? { sentAt: { gt: since } } : {}) },
+    where: { orgId, status: "sent", thread: threadsOfCreator(igAccountId), editRatio: { gte: 0.05, lte: 0.8 }, finalText: { not: null }, ...(since ? { sentAt: { gt: since } } : {}) },
     orderBy: { sentAt: "desc" },
     take: limit,
     select: {

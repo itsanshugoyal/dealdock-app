@@ -35,6 +35,21 @@ export const FEATURE_FLAGS = {
     default: false,
     description: "On once Meta grants Advanced Access: any professional account can connect, so onboarding drops the private-pilot Instagram Tester steps.",
   },
+  dealRead: {
+    env: "FEATURE_DEAL_READ_ENABLED",
+    default: false,
+    description: "Docky's read of a money message (what they asked, what's missing, what to watch), extracted during classification; the price and exclusivity checks are computed in core.",
+  },
+  dealsWorkspace: {
+    env: "FEATURE_DEALS_WORKSPACE_ENABLED",
+    default: false,
+    description: "The Deals tab and deal pages: deliverables with status and dates, the brief checklist, and Due this week on Today.",
+  },
+  creatorKnowledge: {
+    env: "FEATURE_CREATOR_KNOWLEDGE_ENABLED",
+    default: false,
+    description: "About you: niche, audience, default terms, what you won't promote and FAQs that drafts use, plus its optional setup item.",
+  },
 } as const satisfies Record<string, { env: string; default: boolean; description: string }>;
 
 export type FeatureName = keyof typeof FEATURE_FLAGS;

@@ -53,7 +53,6 @@ export const DEMO_ACCOUNTS = [
 export const DEMO_ACCOUNT_ID = DEMO_ACCOUNTS[0]!.id;
 /** Conversations the demo Leak Scan "reads" (the fixture corpus size). */
 export const DEMO_SCANNED = 214;
-export const DEMO_SCAN_COMMERCE = 38;
 
 // ── Conversations ────────────────────────────────────────────────────────
 
@@ -103,7 +102,7 @@ export const SEED_THREADS: SeedThread[] = [
     id: "t-kesar", handle: "kesarandclay", name: "Kesar & Clay", followers: 182_400, verified: true, followsYou: false,
     label: "brand_deal", confidence: 0.93, rationale: "Asks for your rates on a paid campaign with clear deliverables.", min: inr(80_000), max: inr(150_000),
     state: "open", source: "dm", draft: "reply",
-    messages: [{ inbound: true, ago: 70, text: "Hi Diya! We're Kesar & Clay, a skincare brand from Jaipur 🌿 Our Diwali campaign needs 2 reels + 3 stories in the first week of November. What are your rates? We'd love to have you on board." }],
+    messages: [{ inbound: true, ago: 70, text: "Hi Diya! We're Kesar & Clay, a skincare brand from Jaipur 🌿 Our launch campaign needs 2 reels + 3 stories in the first week of next month. What are your rates? We'd love to have you on board." }],
   },
   {
     id: "t-monsoon", handle: "monsoonathletica", name: "Monsoon Athletica", followers: 96_400, verified: true, followsYou: false,
@@ -115,7 +114,7 @@ export const SEED_THREADS: SeedThread[] = [
     id: "t-tiffin", handle: "tiffintheory.co", name: "Tiffin Theory", followers: 12_800, verified: false, followsYou: false,
     label: "other_commerce", confidence: 0.84, rationale: "Paid corporate workshop request with a team size and date.", min: inr(40_000), max: inr(70_000),
     state: "open", source: "link", missingFacts: ["your fee for a 90-minute team workshop"],
-    messages: [{ inbound: true, ago: 23 * 60 + 25, text: "Hi! We're a 60-person team in Bengaluru. Could you run a 90-minute desk-fitness workshop for us before the Diwali break? Paid, of course — what would it cost?" }],
+    messages: [{ inbound: true, ago: 23 * 60 + 25, text: "Hi! We're a 60-person team in Bengaluru. Could you run a 90-minute desk-fitness workshop for us before our team offsite next month? Paid, of course — what would it cost?" }],
   },
   {
     id: "t-brightleaf", handle: "brightleaf.ayur", name: "Brightleaf Ayurveda", followers: 54_100, verified: true, followsYou: true,
@@ -213,7 +212,7 @@ export const SEED_THREADS: SeedThread[] = [
     id: "t-saffron", handle: "saffronpantry", name: "Saffron Pantry", followers: 128_000, verified: true, followsYou: false,
     label: "brand_deal", confidence: 0.92, rationale: "Spice brand asks for a paid recipe series with clear deliverables.", min: inr(100_000), max: inr(180_000),
     state: "open", source: "dm", account: "ig-demo-rohan",
-    messages: [{ inbound: true, ago: 2 * 60 + 15, text: "Hi Rohan! Saffron Pantry here. We'd love a 3-reel festive recipe series using our new garam masala. What would that cost? Shoot window is 10–20 Nov." }],
+    messages: [{ inbound: true, ago: 2 * 60 + 15, text: "Hi Rohan! Saffron Pantry here. We'd love a 3-reel recipe series using our new garam masala. What would that cost? Shoot window is the next two weeks." }],
   },
   {
     id: "t-castiron", handle: "castiron.co.in", name: "Cast Iron Co", followers: 41_300, verified: false, followsYou: true,
@@ -298,7 +297,7 @@ export const DEMO_EMAIL_INBOX = { id: "email-demo-diya", address: "collabs@diyam
 
 export interface SeedSale { monthsAgo: number; day: number; handle: string; name: string; dealType: DealType; rupees: number; note?: string }
 export const SEED_SALES: SeedSale[] = [
-  { monthsAgo: 0, day: 3, handle: "glowtonic.in", name: "GlowTonic", dealType: "brand", rupees: 75_000, note: "Diwali reel + 2 stories" },
+  { monthsAgo: 0, day: 3, handle: "glowtonic.in", name: "GlowTonic", dealType: "brand", rupees: 75_000, note: "Launch reel + 2 stories" },
   { monthsAgo: 0, day: 8, handle: "vikram.trains", name: "Vikram Rao", dealType: "coaching", rupees: 24_000 },
   { monthsAgo: 0, day: 12, handle: "learnwithtara", name: "Tara Bose", dealType: "course", rupees: 7_999 },
   { monthsAgo: 0, day: 19, handle: "freshbowl.co", name: "FreshBowl", dealType: "brand", rupees: 120_000, note: "Usage rights for 3 months" },
@@ -368,7 +367,7 @@ export function seedOffers(now: number): OfferDto[] {
   const updatedAt = new Date(now - 3 * DAY).toISOString();
   const base = { igAccountId: null, currencyCode: "INR" as const, updatedAt };
   return [
-    { ...base, id: "offer-reel", name: "Reel + 2 stories", dealType: "brand", priceMinMinor: inr(60_000), priceMaxMinor: inr(90_000), link: "https://example.com/diya/rate-card", details: "Usage rights +30%. Exclusivity on request.", availability: "2 slots left in November", active: true, sortOrder: 0 },
+    { ...base, id: "offer-reel", name: "Reel + 2 stories", dealType: "brand", priceMinMinor: inr(60_000), priceMaxMinor: inr(90_000), link: "https://example.com/diya/rate-card", details: "Usage rights +30%. Exclusivity on request.", availability: "2 slots left this month", active: true, sortOrder: 0 },
     { ...base, id: "offer-coaching", name: "12-week transformation coaching", dealType: "coaching", priceMinMinor: inr(24_000), priceMaxMinor: inr(30_000), link: "https://example.com/diya/12-week", details: "Weekly check-ins, a custom plan and WhatsApp support.", availability: "4 spots in the December batch", active: true, sortOrder: 1 },
     { ...base, id: "offer-cohort", name: "Strength Basics cohort", dealType: "course", priceMinMinor: inr(7_999), priceMaxMinor: null, link: "https://example.com/diya/strength-basics", details: "Six weeks, live and recorded. EMI available.", availability: "Next cohort starts 1 December", active: true, sortOrder: 2 },
     { ...base, id: "offer-call", name: "1:1 strategy call", dealType: "coaching", priceMinMinor: inr(3_500), priceMaxMinor: null, link: "https://example.com/diya/call", details: "45 minutes on training or nutrition.", availability: null, active: true, sortOrder: 3 },
@@ -480,7 +479,7 @@ export interface DraftSubject {
   declined?: boolean;
 }
 
-const SIGNOFF = "– D";
+export const SIGNOFF = "– D";
 function money(minor: number | null, ctx: MoneyContext) { return minor === null ? "" : formatMoneyExact(minor, ctx); }
 export function offerPrice(offer: OfferDto, ctx: MoneyContext): string {
   if (offer.priceMinMinor === null) return "price on request";

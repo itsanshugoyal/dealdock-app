@@ -43,9 +43,12 @@ test.describe("demo visual polish regressions", () => {
   test("inbox filters fit the pane and every view is reachable by keyboard", async ({ page }, testInfo) => {
     await page.setViewportSize(testInfo.project.name === "mobile" ? { width: 390, height: 844 } : { width: 1440, height: 900 });
     await page.goto("/inbox");
-    const creators = page.getByRole("group", { name: "Creator" });
     const rail = page.getByRole("tablist", { name: "Inbox views" });
-    await expect(creators.getByRole("button")).toHaveCount(4);
+    // The creator picker lists "All creators" and each of the three creators; the channel switch has three choices.
+    await page.getByRole("button", { name: "Creator: All creators" }).click();
+    await expect(page.getByRole("menu", { name: "Creator" }).getByRole("menuitemradio")).toHaveCount(4);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("radiogroup", { name: "Channel" }).getByRole("radio")).toHaveCount(3);
     // Six views: the demo has comment leads, so Comments shows.
     await expect(rail.getByRole("tab")).toHaveCount(6);
     // The old arrow buttons are gone: chips and tabs scroll natively, with the edge item peeking.
@@ -70,13 +73,17 @@ test.describe("demo visual polish regressions", () => {
   test("settings navigation updates the anchor and reaches its section", async ({ page }, testInfo) => {
     await page.goto("/settings#appearance");
     await expect(page.getByRole("heading", { name: "Appearance & sending" })).toBeInViewport();
+    // Settings opens on Connections; Appearance lives under Preferences.
     await page.goto("/settings");
     const heading = page.getByRole("heading", { name: "Appearance & sending" });
-    await expect(heading).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Connections", level: 2 })).toBeVisible();
+    await expect(heading).toHaveCount(0);
     if (testInfo.project.name === "mobile") {
       await page.getByLabel("Jump to a setting").selectOption("appearance");
     } else {
-      const link = page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Appearance", exact: true });
+      const nav = page.getByRole("navigation", { name: "Settings sections" });
+      await nav.getByRole("link", { name: "Preferences", exact: true }).click();
+      const link = nav.getByRole("link", { name: "Appearance", exact: true });
       await link.click();
       await expect(link).toHaveAttribute("aria-current", "location");
     }
@@ -133,7 +140,7 @@ test.describe("demo visual polish regressions", () => {
   test("draft explanation preserves creator context and returns focus", async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     for (const theme of ["Light", "Dark"] as const) {
-      await page.goto("/settings");
+      await page.goto("/settings#appearance");
       await page.getByRole("radio", { name: theme, exact: true }).click();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme.toLowerCase());
       await page.goto("/thread/t-monsoon");
@@ -170,14 +177,14 @@ test.describe("demo visual polish regressions", () => {
       test.setTimeout(120_000);
       if (testInfo.project.name !== "mobile") await page.setViewportSize({ width: 1240, height: 800 });
       for (const theme of ["light", "dark"] as const) {
-        await page.goto("/settings");
+        await page.goto("/settings#appearance");
         const radio = page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: theme === "light" ? "Light" : "Dark" });
         await radio.click();
         await expect(radio).toHaveAttribute("aria-checked", "true");
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         if (screen.path !== "/settings") await page.goto(screen.path);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        if (screen.name === "today") await expect(page.getByRole("link", { name: "Reply before it closes" })).toBeVisible();
+        if (screen.name === "today") await expect(page.getByRole("link", { name: /Reply to @tiffintheory\.co before the window closes/ })).toBeVisible();
         if (screen.name === "offers") await expect(page.getByRole("button", { name: "Edit Reel + 2 stories" })).toBeVisible();
         if (screen.name === "roster") await expect(page.getByRole("heading", { name: "@diya.moves" })).toBeVisible();
         if (screen.name === "ledger") await expect(page.getByText(/sales? you confirmed/)).toBeVisible();

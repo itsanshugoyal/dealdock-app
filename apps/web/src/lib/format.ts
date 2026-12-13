@@ -357,3 +357,26 @@ export function replyWindowInfo(window: ReplyWindow, now: number, variant: "row"
 export function pluralize(count: number, one: string, many = `${one}s`): string {
   return count === 1 ? one : many;
 }
+
+/**
+ * Today's "In your DMs" breakdown: the two biggest kinds of conversation by lower estimate, then
+ * everything else as "Other", each with its sum and count, biggest first. Only conversations with
+ * an estimate count; a label with nothing estimated is left out.
+ */
+export function valueBreakdown(threads: ReadonlyArray<Pick<DemoThread, "topLabel" | "estValueMinMinor" | "estValueMaxMinor">>): Array<{ label: ClassificationLabel | null; text: string; minor: number; count: number }> {
+  const groups = new Map<ClassificationLabel | null, { minor: number; count: number }>();
+  for (const thread of threads) {
+    const minor = thread.estValueMinMinor ?? thread.estValueMaxMinor ?? 0;
+    if (minor <= 0) continue;
+    const key = thread.topLabel ?? null;
+    const group = groups.get(key) ?? { minor: 0, count: 0 };
+    groups.set(key, { minor: group.minor + minor, count: group.count + 1 });
+  }
+  const sorted = [...groups.entries()].map(([label, group]) => ({ label, ...group })).sort((a, b) => b.minor - a.minor);
+  const named = sorted.filter((group) => group.label !== null).slice(0, sorted.length > 3 ? 2 : 3);
+  const rest = sorted.filter((group) => !named.includes(group));
+  const plural: Partial<Record<ClassificationLabel, string>> = { brand_deal: "Brand deals", coaching_lead: "Coaching", course_inquiry: "Courses", other_commerce: "Other sales" };
+  const out = named.map((group) => ({ label: group.label, text: plural[group.label!] ?? labelText(group.label!), minor: group.minor, count: group.count }));
+  if (rest.length) out.push({ label: null, text: "Other", minor: rest.reduce((sum, group) => sum + group.minor, 0), count: rest.reduce((sum, group) => sum + group.count, 0) });
+  return out;
+}

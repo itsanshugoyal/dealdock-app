@@ -549,7 +549,7 @@ const MONEY_ACTIONS: ReadonlySet<DealAction> = new Set(["paid", "invoice_paid"])
  * sends here. A deal agreed elsewhere has no conversation, so its card offers
  * the invoice PDF to share instead.
  */
-function DealCards({ deals, thread, now, drafting = null, onDraft }: {
+export function DealCards({ deals, thread, now, drafting = null, onDraft }: {
   deals: DealDto[];
   thread?: DemoThread;
   now: number;

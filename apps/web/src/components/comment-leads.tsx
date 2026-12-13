@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowRight, Check, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Settings2, X } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Settings2, X } from "lucide-react";
 import { normalizeCommentKeywords, type CommentLeadDto } from "@dealdock/core";
 import { commentLeadsLine, isExpiredLead, isOpenLead, leadsInScope, replyTimeLeft } from "../lib/comment-leads";
 import { atHandle, pluralize, textLang } from "../lib/format";
@@ -17,6 +17,7 @@ import { cx } from "./ui/cx";
 import { EmptyState, ErrorState, Skeleton } from "./ui/feedback";
 import { Select, TextField } from "./ui/field";
 import { Avatar } from "./ui/sender";
+import { ShortcutRow } from "./docky-brief";
 import { toast, toastAction } from "./ui/toast";
 
 /**
@@ -233,7 +234,7 @@ export function CommentKeywordsSection() {
                   <li key={item} className="inline-flex h-9 items-center gap-1 rounded-full bg-inset pl-3 pr-1 text-[14px] font-semibold text-ink">
                     {item}
                     {canManage && (
-                      <button type="button" aria-label={`Remove the keyword ${item}`} disabled={busy} onClick={() => void save(keywords.filter((entry) => entry !== item), `${item} removed. Comments that use it stay as they are.`)} className="dd-press flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink disabled:opacity-60">
+                      <button type="button" aria-label={`Remove the keyword ${item}`} disabled={busy} onClick={() => void save(keywords.filter((entry) => entry !== item), `${item} removed. Comments that use it stay as they are.`)} className="dd-press dd-hit flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink disabled:opacity-60">
                         <X aria-hidden size={15} />
                       </button>
                     )}
@@ -257,23 +258,17 @@ export function CommentKeywordsSection() {
   );
 }
 
-/** Today's line: "4 people commented PRICE", opening Inbox → Comments. Nothing when no comment waits for a reply. */
-export function CommentLeadsToday() {
+/** Today's line, "4 people commented PRICE", or null when no comment waits for a reply. */
+export function useCommentLeadsLine(): string | null {
   const slice = useCommentLeads();
   const clock = useMinuteClock();
   if (!slice.data?.available) return null;
-  const line = commentLeadsLine(slice.data.leads.filter((lead) => isOpenLead(lead, clock || Date.now())));
-  if (!line) return null;
-  return (
-    <Link href="/inbox?view=comments" className="dd-press flex items-center gap-4 rounded-[22px] bg-surface p-4 shadow-card hover:bg-[color-mix(in_oklab,var(--dd-surface)_92%,var(--dd-info))]">
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-info-tint text-info"><MessageCircle aria-hidden size={22} /></span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-semibold text-ink">{line}</span>
-        <span className="block text-[14px] text-ink-2">A private reply is drafted for each. Nothing sends until you approve it.</span>
-      </span>
-      <ArrowRight aria-hidden size={18} className="shrink-0 text-ink-3" />
-    </Link>
-  );
+  return commentLeadsLine(slice.data.leads.filter((lead) => isOpenLead(lead, clock || Date.now())));
+}
+
+/** Today's row for comment leads, opening Inbox → Comments. */
+export function CommentLeadsToday({ line, first = false }: { line: string; first?: boolean }) {
+  return <ShortcutRow first={first} href="/inbox?view=comments" tone="info" icon={<MessageCircle aria-hidden size={19} />} title={line} detail="A private reply is drafted for each. Nothing sends until you approve it." />;
 }
 
 /** "PRICE", "PRICE or LINK", "PRICE, LINK or SHOP"; "your keywords" when there are none or many. */

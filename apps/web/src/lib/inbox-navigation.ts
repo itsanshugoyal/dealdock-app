@@ -21,6 +21,9 @@ export function inboxSearch(params: Pick<URLSearchParams, "get">): string {
   if (view !== "needs") next.set("view", view);
   if (query) next.set("q", query);
   if (stage && isLeadStage(stage)) next.set("stage", stage);
+  // The channel filter (All · Instagram · Email) survives opening a conversation too.
+  const channel = params.get("channel");
+  if (channel === "instagram" || channel === "email") next.set("channel", channel);
   const search = next.toString();
   return search ? `?${search}` : "";
 }

@@ -11,6 +11,7 @@ import {
   type MessageLanguage,
 } from "@dealdock/core";
 import type { AiPipeline, ClassifyInput, DealSuggestionInput, DraftInput, DraftResult } from "./types";
+import { readDealHeuristically } from "./deal-read";
 import { suggestDealHeuristically } from "./deal-suggestion";
 import {
   buildDraftPrompt,
@@ -55,6 +56,7 @@ export class HeuristicPipeline implements AiPipeline {
       rationale,
       modelVersion: HEURISTIC_MODEL_VERSION,
       promptVersion: PROMPT_VERSION,
+      ...(input.withRead ? { read: readDealHeuristically({ text: input.messageText, subject: input.subject ?? null, label, currencyCode: input.creator.currencyCode }) } : {}),
     });
   }
 

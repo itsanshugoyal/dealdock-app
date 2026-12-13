@@ -183,7 +183,7 @@ function OfferCard({ offer, accountHandle, onOpen }: { offer: OfferDto; accountH
 function EmptyOffers({ onStart }: { onStart: (preset: { name: string; dealType: DealType }) => void }) {
   return (
     <section aria-labelledby="empty-offers" className="rounded-[26px] bg-surface p-6 shadow-card md:p-8">
-      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-tint text-recovered"><Tags aria-hidden size={22} /></span>
+      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-tint text-brand"><Tags aria-hidden size={22} /></span>
       <h2 id="empty-offers" className="mt-4 text-title text-ink">Add what you sell</h2>
       <p className="mt-1 max-w-md text-body text-ink-2">When someone asks for your rate, the draft quotes your real price and link instead of guessing. Start with one:</p>
       <div className="mt-5 flex flex-wrap gap-2">

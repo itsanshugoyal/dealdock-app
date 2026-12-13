@@ -1,6 +1,9 @@
 import {
   ClassificationLabel,
   CURRENCY_CODES,
+  knowledgeFacts,
+  relevantFaqs,
+  wontDoHits,
   daysOverdue,
   dealTypeForLabel,
   DEFAULT_LOCALE,
@@ -22,6 +25,7 @@ import {
   type VoiceRuleScope,
 } from "@dealdock/core";
 import type { ClassifyInput, CreatorContext, DealSuggestionInput, DraftInput, DraftThreadMessage, MeasuredStyleInput, OfferContext, VoiceRuleContext } from "./types";
+import { DEAL_READ_PROPERTY, DEAL_READ_RULES } from "./deal-read-tool";
 import { AI_TELLS, languageOf, wordCount, type TextLanguage } from "./style-text";
 import { draftScope, LENGTH_BUCKETS, ruleFamily, scopeRank, steeringText, type LintOptions } from "./style-learning";
 
@@ -83,7 +87,7 @@ export const CLASSIFY_TOOL = {
  * Per-creator system block — cache-marked (the main cost lever at 500 DMs/day,
  * ARCHITECTURE.md §5.2). Only the message content varies per call.
  */
-export function buildClassifySystem(creator: CreatorContext): string {
+export function buildClassifySystem(creator: CreatorContext, withRead = false): string {
   const money = moneyContext(creator);
   const corrections =
     creator.correctionExamples.length > 0
@@ -120,10 +124,16 @@ RULES
 - When the intent cannot be determined from the available evidence, choose uncertain with confidence below 0.8 so a human can review it.
 - Value estimates: anchor on the creator's typical ranges above, adjusted by signals in the message (deliverables count, urgency, sender type). Commerce labels only.
 - confidence < 0.8 goes to human review. Honest uncertainty is a feature.
-- rationale: one line, creator-facing, plain language. Describe only evidence supplied; never claim a sender or account was verified without evidence.${corrections}
+- rationale: one line, creator-facing, plain language. Describe only evidence supplied; never claim a sender or account was verified without evidence.${withRead ? DEAL_READ_RULES : ""}${corrections}
 
 Always respond by calling classify_message exactly once.`;
 }
+
+/** classify_message plus deal_read, for callers that asked for a read (flag dealRead). */
+export const CLASSIFY_READ_TOOL = {
+  ...CLASSIFY_TOOL,
+  input_schema: { ...CLASSIFY_TOOL.input_schema, properties: { ...CLASSIFY_TOOL.input_schema.properties, deal_read: DEAL_READ_PROPERTY } },
+};
 
 /** The classify user turn. An email says so and carries its subject, which often holds the key signal; the cached system block stays the same. */
 export function classifyUserText(input: ClassifyInput): string {
@@ -339,6 +349,8 @@ export function buildVoiceSystem(creator: CreatorContext): string {
   const measured = [...(creator.measured ?? [])].sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope)).slice(0, 6);
   const rules = promptRules(creator.voiceRules ?? []);
   const avoid = genericAvoidPhrases(creator);
+  // An unknown currency drops the minimum fee rather than misprinting it.
+  const about = creator.knowledge ? knowledgeFacts(money ? creator.knowledge : { ...creator.knowledge, defaults: { ...creator.knowledge.defaults, minimumFeeMinor: null } }, money ?? { currency: "INR" }, creator.pastBrands ?? []) : [];
 
   return [
     "<creator>",
@@ -352,6 +364,9 @@ export function buildVoiceSystem(creator: CreatorContext): string {
     ...(offerLines.length ? offerLines : ["None listed. Never quote a price: ask about their budget or say you'll confirm."]),
     ...(creator.rateCardUrl ? [`Rate card link, to share when they ask for your rates, rate card or media kit: ${creator.rateCardUrl}`] : []),
     "</offers>",
+    ...(about.length
+      ? ["<about_you>", "Facts the creator gave about themselves. Use one only when it answers what THEM asked; never invent others.", ...about.map((line) => `- ${line}`), "</about_you>"]
+      : []),
     "<voice_profile>",
     ...(cardLines.length ? cardLines : ["No style card yet: write warm, concise and casual; light Hinglish only if they write Hinglish."]),
     ...(measured.length ? ["Measured from their own messages:", ...measured.map(measuredLine)] : []),
@@ -460,9 +475,14 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
   const flagged = deal
     ? (deal.missing ?? [])
     : [
+        // About you: a brand in a category the creator declines is flagged however the model answers.
+        ...(label === "brand_deal" && creator.knowledge ? wontDoHits(creator.knowledge, inboundText).map((item) => `check this isn't ${item}, which you said you don't promote`) : []),
         ...(label === "brand_deal" ? missingAddOnPrices(inboundText, offers) : []),
         ...exclusivities.map((item) => `check this brand doesn't compete with your exclusivity with ${item.with} (until ${item.until})`),
       ];
+
+  // About you: the creator's own answers to what this message asks (retrieved like exemplars, per message).
+  const faqs = creator.knowledge && !deal ? relevantFaqs(creator.knowledge, `${input.subject ?? ""} ${inboundText}`, 3) : [];
 
   const steering = steeringText(input.chips ?? [], input.instruction);
   const structureKey = scope === "nudge" ? "nudge" : label && STRUCTURE[label] ? label : "neutral";
@@ -520,6 +540,9 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
           "</exclusivity>",
         ].join("\n")
       : "",
+    faqs.length
+      ? ["<creator_answers>", "The creator's own answers to questions like this one. Use what fits, in their voice:", ...faqs.map((faq) => `Q: ${faq.question}\nA: ${faq.answer}`), "</creator_answers>"].join("\n")
+      : "",
     deal ? ["<deal>", "Agreed terms, confirmed by the creator. Copy amounts and dates exactly as written; never round or convert them.", ...facts, "</deal>"].join("\n") : "",
     task,
   ]
@@ -550,6 +573,7 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
       lessons,
       // The deterministic flags; each pipeline adds what the model lists (mergeMissingFacts).
       missingFacts: mergeMissingFacts(flagged, []),
+      ...(creator.knowledge ? { knowledge: faqs.map((faq) => faq.question) } : {}),
     },
     deal,
     email,

@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS = [
   // Offers
   "offer.created",
   "offer.updated",
+  "knowledge.updated",
   "offer.deleted",
   // The private rate-card link: made (or replaced, which ends the old one) and turned off
   "rate_card.link_created",

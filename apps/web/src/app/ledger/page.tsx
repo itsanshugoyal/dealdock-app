@@ -14,6 +14,8 @@ import { appStore, useApp, useDeals, useInsights, useLedger, useSettings, type D
 import { DealDetailSheet, DealSheet, OwedRow, PaidSheet, type Paying } from "../../components/deals";
 import { InvoiceSheet } from "../../components/invoices";
 import { Group, HeroCard, LargeTitle } from "../../components/kit";
+import { PipelineSummary } from "../../components/pipeline";
+import { WeekStats } from "../../components/week-stats";
 import { GoalSheet } from "../../components/goal-editor";
 import { SaleSheet } from "../../components/sale-sheet";
 import { Bars, ProgressRing, StackedBar } from "../../components/ui/charts";
@@ -42,7 +44,7 @@ function Revenue() {
   const deals = useDeals("open", account);
   const settings = useSettings();
   const insights = useInsights(6);
-  const { money, timezone, features } = useApp();
+  const { money, timezone, features, threads } = useApp();
   const invoices = features.invoices;
   const locale = money.locale ?? "en-IN";
   const [editing, setEditing] = useState<DemoLedgerEntry | null>(null);
@@ -158,6 +160,20 @@ function Revenue() {
               <Button size="sm" variant="on-hero" icon={Target} onClick={() => setGoalOpen(true)}>Set a goal</Button>
             ) : null}
           </div>
+          {byType.length > 0 && (
+            <div className="mt-6">
+              <p className="mb-2 text-caption font-semibold text-on-hero/55">Where it came from</p>
+              <StackedBar label="Revenue by type" segments={byType.map(([type, value]) => ({ type, value }))} />
+              <ul className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1.5">
+                {byType.map(([type, value]) => (
+                  <li key={type} className="flex items-center justify-between gap-2 text-[14px]">
+                    <span className="inline-flex items-center gap-2 text-on-hero/70"><span aria-hidden className={cx("h-2 w-2 rounded-full", DEAL_TYPE_FILL[type])} />{dealTypeText(type)}</span>
+                    <MoneyValue minor={value} className="font-semibold text-on-hero" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {/* Stats sit on the bottom edge, level with the trend card beside it. */}
           <div className="mt-auto pt-6">
           {view && (
@@ -172,14 +188,15 @@ function Revenue() {
           </div>
         </HeroCard>
 
-        <section aria-labelledby="trend-title" className="rounded-[26px] bg-surface p-5 shadow-card md:p-6">
+        <section aria-labelledby="trend-title" className="flex flex-col rounded-[26px] bg-surface p-5 shadow-card md:p-6">
           <div className="flex items-baseline justify-between">
-            <h2 id="trend-title" className="text-heading text-ink">Last {months.length || 6} months</h2>
-            <TrendingUp aria-hidden size={18} className="text-brand" />
+            <h2 id="trend-title" className="text-heading text-ink">{months.length === 1 ? "This month" : `Last ${months.length || 6} months`}</h2>
+            <TrendingUp aria-hidden size={18} className="text-recovered" />
           </div>
           {months.length ? (
             <Bars
-              className="mt-4"
+              className="mt-4 flex-1"
+              fill
               label="Confirmed revenue by month"
               selectedKey={selected}
               onSelect={setMonth}
@@ -192,20 +209,6 @@ function Revenue() {
               }))}
             />
           ) : <Skeleton className="mt-4 h-40 w-full" />}
-          {byType.length > 0 && (
-            <div className="mt-5 border-t border-hairline pt-4">
-              <p className="mb-2 text-caption font-semibold text-ink-3">Where it came from</p>
-              <StackedBar label="Revenue by type" segments={byType.map(([type, value]) => ({ type, value }))} />
-              <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
-                {byType.map(([type, value]) => (
-                  <li key={type} className="flex items-center justify-between gap-2 text-[14px]">
-                    <span className="inline-flex items-center gap-2 text-ink-2"><span aria-hidden className={cx("h-2 w-2 rounded-full", DEAL_TYPE_FILL[type])} />{dealTypeText(type)}</span>
-                    <MoneyValue minor={value} className="font-semibold text-ink" />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
         </section>
 
         {owing.length > 0 && (
@@ -258,6 +261,10 @@ function Revenue() {
             </ul>
           )}
         </Group>
+
+        {/* Pace and where coaching and course leads stand: moved here from Today, which keeps to what needs doing. */}
+        <PipelineSummary threads={threads} />
+        <WeekStats />
       </div>
 
       <SaleSheet open={editing !== null} entry={editing} onClose={() => setEditing(null)} />

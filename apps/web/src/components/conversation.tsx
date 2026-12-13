@@ -5,16 +5,20 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EMPTY_DEAL_TERMS, invoiceProof, isDealOpen, type DealDto, type DraftChip, type DraftPurpose, type ExclusivityNote, type InvoiceDto, type LeadEventDto, type LearnedSignal } from "@dealdock/core";
 import {
-  ArrowLeft, ArrowRight, BookOpenText, CheckCheck, ChevronDown, ChevronRight, Clock, Copy, Download, ExternalLink, FileText, Handshake, Hourglass, Info, Link2, Mail, MoreHorizontal, RefreshCw, ShieldAlert, Undo2, UserRound, X,
+  ArrowLeft, ArrowRight, BookOpenText, CheckCheck, ChevronDown, ChevronRight, Clock, Copy, Download, ExternalLink, FileText, Handshake, Hourglass, Info, Link2, Mail, MoreHorizontal, PenLine, RefreshCw, SendHorizontal, ShieldAlert, Undo2, UserRound, X,
 } from "lucide-react";
 import { useCommand } from "../lib/commands";
+import { dealBrief } from "../lib/deal-brief";
+import { draftNotes, type DraftNote } from "../lib/draft-notes";
 import { atHandle, byValueDesc, chipText, compactCount, confidenceReason, confidenceWords, dayKey, dayLabel, dealTypeText, displayName, fileSize, formatDate, formatTime, isCommerceLabel, languageName, needsYou, replyWindowInfo, textLang } from "../lib/format";
-import { useMinuteClock, useShortcut } from "../lib/keyboard";
+import { useMinuteClock, useReducedMotion, useShortcut } from "../lib/keyboard";
 import { conversationHref, inboxHref } from "../lib/inbox-navigation";
 import { errorMessage } from "../lib/snapshot";
 import { runUndoable, secondsLeft, undoAction, usePendingAction, type PendingAction } from "../lib/undo";
 import { appStore, useApp, useEmailAccounts, useThread, type DemoMessage, type DemoThread } from "../lib/use-demo";
 import type { SendResult } from "../lib/types";
+import { DealBriefNote, DealPanel } from "./deal-brief";
+import { DockyMark } from "./docky";
 import { LabelDot, ListenButton, ScamWarning, SlideToSend, Tag, VoiceNote, VoiceProvenance } from "./kit";
 import { PushPrompt } from "./pwa";
 import { ConversationDeals, DealSheet } from "./deals";
@@ -56,7 +60,9 @@ export function Conversation({ id }: { id: string }) {
   const [result, setResult] = useState<SendResult | null>(null);
   const [learned, setLearned] = useState<LearnedSignal[]>([]);
   const [busyChip, setBusyChip] = useState<DraftChip | "regenerate" | null>(null);
-  const [confirmReplace, setConfirmReplace] = useState<DraftChip | "regenerate" | number | { dealId: string; purpose: DraftPurpose; invoiceId?: string } | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState<DraftChip | "regenerate" | number | { dealId: string; purpose: DraftPurpose; invoiceId?: string } | { instruction: string } | null>(null);
+  // "Tell Docky…": a free-text steer for the next draft (the API takes up to 200 characters).
+  const [instruction, setInstruction] = useState("");
   // The deal the current recap or reminder is for (a draft doesn't say), and the one being written now.
   const [purposeDeal, setPurposeDeal] = useState<string | null>(null);
   const [drafting, setDrafting] = useState<string | null>(null);
@@ -75,6 +81,64 @@ export function Conversation({ id }: { id: string }) {
   const pendingSend = usePendingAction(sendId);
   const composer = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<HTMLElement>(null);
+  const reduced = useReducedMotion();
+  // Scrolling up through the conversation folds the composer to one line, so the draft never covers what
+  // you're reading; reaching the end, or "Review", opens it again. Typing in it keeps it open.
+  const [readingBack, setReadingBack] = useState(false);
+  const readingRef = useRef(false);
+  useEffect(() => { readingRef.current = readingBack; }, [readingBack]);
+  // Focus moving into the composer (editor, steers, Regenerate, the "Replace your edits?" prompt) opens it,
+  // and while you type in it, scrolling doesn't fold it.
+  const [typing, setTyping] = useState(false);
+  const composerRef = useRef<HTMLDivElement>(null);
+  // Scrolling up to read folds the composer to one line; scrolling down to the end (or Review) opens it again.
+  // Direction, not "is the end visible": folding shortens the page, the browser pulls the scroll back, and
+  // an end check would then unfold it at once.
+  const ready = Boolean(view);
+  useEffect(() => {
+    setReadingBack(false);
+    const end = endRef.current;
+    if (!ready || !end) return;
+    const positions = new WeakMap<EventTarget, number>();
+    const scroller = (event: Event) => {
+      const target = (event.target === document ? document.scrollingElement : event.target) as Element | null;
+      // Only the scroller holding this conversation counts: not the inbox list beside it, not the editor itself.
+      return !target || !target.contains(end) || editorRef.current?.contains(target) ? null : target;
+    };
+    const bottom = (target: Element) => target.scrollHeight - target.clientHeight;
+    const reopen = () => {
+      if (!readingRef.current) return;
+      readingRef.current = false;
+      setReadingBack(false);
+      // The composer grows back over the last messages: land on the end once it has.
+      requestAnimationFrame(() => requestAnimationFrame(() => end.scrollIntoView({ block: "end" })));
+    };
+    const onScroll = (event: Event) => {
+      const target = scroller(event);
+      if (!target) return;
+      const top = target.scrollTop;
+      // A conversation opens at its end, so the first move is measured from there.
+      const previous = positions.get(target) ?? bottom(target);
+      positions.set(target, top);
+      // Scrolling while typing in the composer (a phone keyboard, reaching its own buttons) isn't reading back.
+      const active = document.activeElement;
+      const working = Boolean(active && composerRef.current?.contains(active) && active.matches("textarea, input"));
+      if (top < previous - 4 && !working) { readingRef.current = true; setReadingBack(true); }
+      else if (top > previous && top >= bottom(target) - 8) reopen();
+    };
+    // At the very end a wheel turn moves nothing, so it sends no scroll event: treat it as "back to the reply".
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY <= 0) return;
+      let node = event.target instanceof Element ? event.target : null;
+      while (node && !(node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY)) && node !== document.scrollingElement) node = node.parentElement;
+      const target = node ?? document.scrollingElement;
+      if (target && target.contains(end) && target.scrollTop >= bottom(target) - 8) reopen();
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
+    return () => { window.removeEventListener("scroll", onScroll, { capture: true }); window.removeEventListener("wheel", onWheel); };
+  }, [id, ready]);
 
   // Load the draft into the composer whenever a new draft (or version) arrives.
   const draft = thread?.draft ?? null;
@@ -107,15 +171,19 @@ export function Conversation({ id }: { id: string }) {
   const email = view?.channel === "email";
   // An email thread belongs to its creator's account but sends from their Gmail inbox: that inbox's health is what matters.
   const inboxes = useEmailAccounts(email);
-  const inbox = email ? inboxes.data?.accounts.find((item) => item.ownerAccountId === view?.igAccountId) : undefined;
+  // A Gmail-only creator's inbox owns its threads itself.
+  const inbox = email ? inboxes.data?.accounts.find((item) => (item.ownerAccountId ?? item.id) === view?.igAccountId) : undefined;
   const accountConnection = email ? undefined : settings.data?.accounts.find((item) => item.id === view?.igAccountId);
   const needsReconnect = email ? inbox?.status === "token_expired" : Boolean(accountConnection && accountConnection.status !== "active");
   const recipient = view ? atHandle(view.handle) : "";
   const scam = Boolean(view?.scamReason);
+  const brief = view ? dealBrief(view, now || Date.now(), features.dealRead) : null;
   const writingConsent = settings.data?.voiceConsent.find((item) => item.igAccountId === view?.igAccountId)?.consented;
   // A closed conversation still takes a recap or a payment reminder for one of its deals.
   const canReply = Boolean(view && (view.state !== "closed" || draft?.purpose) && !reviewItem && windowInfo?.canSend && !needsReconnect && writingConsent !== false);
   const sendDisabled = !text.trim() || !draft || Boolean(view?.sendInFlight);
+  // Docky's read: "Use in reply" rewrites the draft to quote the creator's own price (the API takes the instruction).
+  const quoteInReply = canReply && draft && !draft.purpose && phase === "editing" ? (steer: string) => void regenerate("regenerate", false, steer) : null;
 
   // Neighbours for "next conversation".
   const queue = useMemo(() => threads.filter((t) => needsYou(t) && (!account || t.igAccountId === account)).sort(byValueDesc), [threads, account]);
@@ -129,9 +197,9 @@ export function Conversation({ id }: { id: string }) {
   const rateCardUrl = rateCardToken && typeof window !== "undefined" ? `${window.location.origin}/rates/${encodeURIComponent(rateCardToken)}` : null;
 
   // The store applies every write below to this conversation itself; nothing here reloads it.
-  async function regenerate(chip: DraftChip | "regenerate", force = false) {
+  async function regenerate(chip: DraftChip | "regenerate", force = false, steer?: string) {
     if (!view) return;
-    if (edited && !force) { setConfirmReplace(chip); return; }
+    if (edited && !force) { setConfirmReplace(steer ? { instruction: steer } : chip); return; }
     setConfirmReplace(null);
     setBusyChip(chip);
     setActionError(null);
@@ -139,7 +207,8 @@ export function Conversation({ id }: { id: string }) {
     const dealId = draftInvoice?.dealId ?? draft?.dealId ?? purposeDeal ?? thread?.deals.find(isDealOpen)?.id;
     const job = draft?.purpose && dealId ? { purpose: draft.purpose, dealId, ...(draft.invoiceId ? { invoiceId: draft.invoiceId } : {}) } : {};
     try {
-      await appStore.generateDraft(view.id, { ...(chip === "regenerate" ? {} : { chips: [chip] }), ...job });
+      await appStore.generateDraft(view.id, { ...(chip === "regenerate" ? {} : { chips: [chip] }), ...(steer ? { instruction: steer.slice(0, 200) } : {}), ...job });
+      if (steer) setInstruction("");
     } catch (failure) {
       setActionError(errorMessage(failure, "DealDock couldn't write a draft right now."));
     } finally {
@@ -313,12 +382,17 @@ export function Conversation({ id }: { id: string }) {
   const days = groupByDay(view.messages, now || Date.now(), locale, timezone);
   // The match shown on drafts comes from data already loaded, never a fetch of the whole voice studio.
   const voiceMatch = voice.data?.igAccountId === view.igAccountId ? voice.data.metrics.voiceMatchPct : null;
+  const draftTitle = draft?.purpose ? PURPOSE_TEXT[draft.purpose] : email ? "Email reply" : "Reply draft";
+  const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const notes = draft ? draftNotes(draft.context, text, { rateCardUrl, igAccountId: view.igAccountId, aboutYou: features.creatorKnowledge }) : [];
+  const folded = readingBack && !typing && Boolean(draft) && phase === "editing" && confirmReplace === null && !busyChip;
   // Asked before a new draft replaces the creator's edits, in either composer.
   const replaceAlert = confirmReplace !== null && (
     <div role="alert" className="flex flex-wrap items-center gap-2 rounded-2xl bg-inset px-3 py-2 text-[14px] text-ink">
       <span className="min-w-0 flex-1">Replace your edits with a new draft?</span>
       <Button size="sm" variant="primary" onClick={() => {
         if (typeof confirmReplace === "number") void chooseAlternative(confirmReplace, true);
+        else if (typeof confirmReplace === "object" && "instruction" in confirmReplace) void regenerate("regenerate", true, confirmReplace.instruction);
         else if (typeof confirmReplace === "object") { const deal = thread?.deals.find((item) => item.id === confirmReplace.dealId); if (deal) void draftFor(deal, confirmReplace.purpose, confirmReplace.invoiceId, true); else setConfirmReplace(null); }
         else void regenerate(confirmReplace, true);
       }}>Replace</Button>
@@ -327,7 +401,8 @@ export function Conversation({ id }: { id: string }) {
   );
 
   return (
-    <div className="relative flex min-h-dvh flex-col bg-canvas lg:min-h-full">
+    <div className="relative min-h-dvh bg-canvas lg:min-h-full min-[1380px]:grid min-[1380px]:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="flex min-h-dvh min-w-0 flex-col lg:min-h-full">
       {/* Header */}
       <header className="dd-glass sticky top-0 z-30 border-b border-hairline pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex h-[60px] max-w-[880px] items-center gap-2 px-2 md:px-4">
@@ -335,18 +410,24 @@ export function Conversation({ id }: { id: string }) {
             <ArrowLeft aria-hidden size={22} />
           </Link>
           <button type="button" onClick={() => setSheet("sender")} className="dd-press flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-1 text-left hover:bg-inset">
-            <Avatar handle={view.handle} name={view.participant.name} src={view.participant.avatarUrl} size={40} verified={Boolean(view.participant.verified)} />
+            <Avatar handle={view.handle} name={view.participant.name} src={view.participant.avatarUrl} size={40} channel={view.channel} />
             <span className="min-w-0">
-              <h1 className="truncate text-[16px] font-semibold leading-5 tracking-[-0.01em] text-ink">
-                <bdi>{name}</bdi>{view.participant.name?.trim() && !email && <span className="sr-only"> {recipient}</span>}
+              <h1 className="flex min-w-0 items-center gap-1 text-[16px] font-semibold leading-5 tracking-[-0.01em] text-ink">
+                <bdi className="truncate">{name}</bdi>
+                {view.participant.verified && <VerifiedBadge size={15} title="Verified" className="shrink-0" />}
+                {view.participant.name?.trim() && !email && <span className="sr-only"> {recipient}</span>}
               </h1>
+              {/* Where this conversation lives, then whose inbox it is. */}
               <span className="flex min-w-0 items-center gap-1.5 truncate text-caption text-ink-3">
-                {email ? <bdi className="truncate">{view.handle}</bdi> : creatorHandle ? <>Replying as <bdi className="font-semibold text-ink-2">@{creatorHandle}</bdi></> : view.topLabel && <LabelDot label={view.topLabel} />}
+                {/* Phones read the channel off the avatar's mark, keeping room for whose inbox it is. */}
+                <span className="shrink-0 font-medium text-ink-2 max-sm:hidden">{email ? "Email" : "Instagram DM"}</span>
+                <span aria-hidden className="max-sm:hidden">·</span>
+                {email ? <bdi className="truncate">{view.handle}</bdi> : creatorHandle ? <span className="truncate">Replying as <bdi className="font-semibold text-ink-2">@{creatorHandle}</bdi></span> : view.topLabel ? <LabelDot label={view.topLabel} /> : <bdi className="truncate">{recipient}</bdi>}
               </span>
             </span>
           </button>
           {/* A possible scam gets no prompt to record a deal; the menu still has it. */}
-          {!scam && <Button size="sm" variant="money" icon={Handshake} className="max-md:hidden" onClick={() => setSheet("deal")}>Record a deal</Button>}
+          {!scam && <Button size="sm" variant={view.hasDealSignal ? "money" : "secondary"} icon={Handshake} className="max-md:hidden min-[1380px]:hidden" onClick={() => setSheet("deal")}>Record a deal</Button>}
           {!scam && <IconButton label="Record a deal" icon={Handshake} variant="secondary" className="md:hidden" onClick={() => setSheet("deal")} />}
           <Menu
             label={`More actions for ${recipient}`}
@@ -372,7 +453,16 @@ export function Conversation({ id }: { id: string }) {
 
       {/* Conversation */}
       <div className="mx-auto w-full max-w-[880px] flex-1 px-3 pb-6 md:px-6">
-        <ProfileHeader thread={view} onDetails={() => setSheet("sender")} classification={classification} locale={locale} />
+        {/* Wide desks show who this is and Docky's read in the deal panel beside the conversation. */}
+        <div className="min-[1380px]:hidden">
+          <ProfileHeader thread={view} onDetails={() => setSheet("sender")} classification={classification} locale={locale} inBrief={Boolean(brief)} />
+          {/* Docky's read sits with the sender's intro: the latest messages stay right above the reply. */}
+          {brief && <DealBriefNote brief={brief} onUseQuote={quoteInReply} className="mx-auto mt-3 w-full max-w-[520px]" />}
+          {brief && classification && view.deals.length === 0 && view.closedDeals.length === 0 && (
+            <p className="mt-1 text-center"><button type="button" onClick={() => setSheet("sender")} className="dd-hit inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-caption text-ink-3 hover:text-ink-2">{confidenceWords(classification.confidence, classification.label)}<ChevronRight aria-hidden size={14} /></button></p>
+          )}
+        </div>
+        <div className="hidden pt-4 min-[1380px]:block" />
 
         <ol aria-label="Conversation history" className="mt-2 flex flex-col gap-1.5">
           {days.map((day) => (
@@ -387,7 +477,7 @@ export function Conversation({ id }: { id: string }) {
           ))}
           {view.closedDeals.map((deal) => (
             <li key={deal.id} className="dd-stamp my-3 flex justify-center">
-              <span className="inline-flex items-center gap-2 rounded-full bg-brand-tint px-4 py-2 text-label font-semibold text-recovered">
+              <span className="inline-flex items-center gap-2 rounded-full bg-money-tint px-4 py-2 text-label font-semibold text-recovered">
                 <CheckCheck aria-hidden size={16} />
                 Sale recorded · <MoneyValue minor={deal.amountMinor} mode="exact" kind="confirmed" /> · {dealTypeText(deal.dealType)}
               </span>
@@ -399,20 +489,25 @@ export function Conversation({ id }: { id: string }) {
       </div>
 
       {/* Bottom: banners + composer */}
-      <div className="dd-glass sticky bottom-0 z-20 border-t border-hairline pb-[env(safe-area-inset-bottom)]">
+      <div
+        ref={composerRef}
+        onFocus={(event) => { readingRef.current = false; setReadingBack(false); setTyping(event.target.matches("textarea, input")); }}
+        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTyping(false); }}
+        className="dd-glass sticky bottom-0 z-20 border-t border-hairline pb-[env(safe-area-inset-bottom)]"
+      >
         <div className="mx-auto flex max-w-[880px] flex-col gap-3 px-3 pb-3 pt-3 md:px-6">
           {phase !== "sending" && thread?.leadPayments?.map((payment) => (
             <PaymentBanner key={payment.id} payment={payment} onRecord={() => { setRecording(payment); setSheet("deal"); }} />
           ))}
           {view.dealSignal && view.state !== "closed" && phase !== "sending" && !scam && !thread?.leadPayments?.length && (
-            <button type="button" onClick={() => setSheet("deal")} className="dd-press flex items-center gap-3 rounded-2xl bg-brand-tint p-3 text-left">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand"><CheckCheck aria-hidden size={20} /></span>
+            <button type="button" onClick={() => setSheet("deal")} className="dd-press flex items-center gap-3 rounded-2xl bg-money-tint p-3 text-left">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-money text-on-money"><CheckCheck aria-hidden size={20} /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-label font-semibold text-recovered">Looks like this closed</span>
                 <span className="block truncate text-[14px] text-ink-2">&ldquo;{view.dealSignal.phrase}&rdquo;</span>
               </span>
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand px-3 py-1.5 text-label font-semibold text-on-brand">
-                Record{view.dealSignal.suggestedAmountMinor ? <> <MoneyValue minor={view.dealSignal.suggestedAmountMinor} className="text-on-brand" /></> : " deal"}
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-money px-3 py-1.5 text-label font-semibold text-on-money">
+                Record{view.dealSignal.suggestedAmountMinor ? <> <MoneyValue minor={view.dealSignal.suggestedAmountMinor} className="text-on-money" /></> : " deal"}
               </span>
             </button>
           )}
@@ -497,29 +592,50 @@ export function Conversation({ id }: { id: string }) {
             />
           ) : (
             <>
-              {/* Draft */}
-              <div className="flex items-center justify-between gap-2">
-                {draft ? <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className="text-label font-semibold text-ink">{draft.purpose ? PURPOSE_TEXT[draft.purpose] : email ? "Email reply" : "Reply draft"}</span><VoiceProvenance matchPct={voiceMatch} />{edited && <span role="status" className="text-caption text-ink-3">Edited by you</span>}</span> : <span className="text-caption font-semibold text-ink-3">Your reply</span>}
-                <div className="flex items-center gap-1">
-                  {draft && <Button size="sm" variant="ghost" icon={BookOpenText} onClick={() => setSheet("why")}>Why this draft</Button>}
-                  {draft && (
-                    <IconButton
-                      label="Regenerate draft"
-                      icon={RefreshCw}
-                      size="sm"
-                      shortcut="r"
-                      disabled={busyChip !== null || phase !== "editing"}
-                      className={busyChip === "regenerate" ? "[&_svg]:animate-spin" : undefined}
-                      onClick={() => void regenerate("regenerate")}
-                    />
-                  )}
-                </div>
-              </div>
-
               {replaceAlert}
-
-              {draft || text ? (
-                <div className="flex justify-end">
+              {folded ? (
+                <button
+                  type="button"
+                  onClick={() => { setReadingBack(false); endRef.current?.scrollIntoView({ block: "end", behavior: reduced ? "auto" : "smooth" }); }}
+                  className="dd-press flex items-center gap-3 rounded-2xl bg-surface px-4 py-2.5 text-left shadow-card"
+                >
+                  <PenLine aria-hidden size={17} className="shrink-0 text-brand" />
+                  <span className="min-w-0 flex-1 truncate text-label text-ink"><b className="font-semibold">{draftTitle} ready</b><span className="text-ink-3"> · {wordCount} {wordCount === 1 ? "word" : "words"} · Not sent</span></span>
+                  <span className="shrink-0 text-label font-semibold text-brand">Review</span>
+                </button>
+              ) : draft || text ? (
+                // An editor, not a chat bubble: nothing here has been sent.
+                <section
+                  ref={editorRef}
+                  aria-label={draftTitle}
+                  className="overflow-hidden rounded-[20px] bg-surface shadow-card ring-1 ring-hairline transition-shadow has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-focus"
+                >
+                  <div className="flex items-center gap-2 pl-4 pr-1.5 pt-2">
+                    <p className="min-w-0 flex-1 truncate text-label text-ink">
+                      <b className="font-semibold">{draftTitle}</b><span className="text-ink-3"> · to <bdi>{recipient}</bdi></span>
+                    </p>
+                    {busyChip
+                      ? <span role="status" className="inline-flex shrink-0 items-center gap-1.5 text-caption font-medium text-docky-ink"><DockyMark mood="thinking" size={22} />Rewriting…</span>
+                      : <span className="shrink-0 rounded-full bg-inset px-2 py-0.5 text-[11px] font-semibold text-ink-3">Not sent</span>}
+                    {draft && <IconButton label="Why this draft" icon={BookOpenText} size="sm" onClick={() => setSheet("why")} />}
+                    {draft && (
+                      <IconButton
+                        label="Regenerate draft"
+                        icon={RefreshCw}
+                        size="sm"
+                        shortcut="r"
+                        disabled={busyChip !== null || phase !== "editing"}
+                        className={busyChip === "regenerate" ? "[&_svg]:animate-spin" : undefined}
+                        onClick={() => void regenerate("regenerate")}
+                      />
+                    )}
+                  </div>
+                  {draft && (
+                    <p className="flex flex-wrap items-center gap-x-2 px-4 text-caption text-ink-3">
+                      <VoiceProvenance matchPct={voiceMatch} />
+                      {edited && <span role="status">· Edited by you</span>}
+                    </p>
+                  )}
                   <label className="sr-only" htmlFor={`draft-${view.id}`}>Review and edit before sending</label>
                   <textarea
                     ref={composer}
@@ -529,87 +645,122 @@ export function Conversation({ id }: { id: string }) {
                     onChange={(event) => { setText(event.target.value); setEdited(true); }}
                     lang={textLang(text)}
                     rows={3}
-                    className={cx(
-                      // Grows with the draft (field-sizing), within limits; older browsers keep the three rows.
-                      "dd-bubble-draft text-message block min-h-[92px] w-full max-w-[94%] resize-none px-4 py-3 text-ink outline-none [field-sizing:content] max-h-[40dvh] md:max-w-[84%]",
-                      "focus-visible:shadow-[0_0_0_2px_var(--dd-brand),0_0_0_6px_color-mix(in_oklab,var(--dd-brand)_18%,transparent)]",
-                      phase === "sending" && "opacity-60",
-                    )}
+                    // Grows with the draft (field-sizing), within limits; older browsers keep the three rows.
+                    className={cx("text-message block min-h-[84px] w-full resize-none bg-transparent px-4 pb-3 pt-2 text-ink outline-none [field-sizing:content] max-h-[36dvh] [@media(max-height:820px)]:max-h-[24dvh]", phase === "sending" && "opacity-60")}
                   />
-                </div>
+                  {draftInvoice && <div className="px-4 pb-3"><InvoiceChip invoice={draftInvoice} onOpen={() => setPreviewing(draftInvoice)} /></div>}
+                  {draft && notes.length > 0 && <DockyPutIn notes={notes} />}
+
+                  {draft && phase === "editing" && (
+                    <div className="flex flex-col gap-2 border-t border-hairline px-3 py-2.5" role="group" aria-label="Steer the draft">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(draft.purpose ? (["shorter", "warmer"] as const) : (["shorter", "warmer", "more_formal", "quote_rate"] as const)).map((chip) => (
+                          <Chip key={chip} variant="action" loading={busyChip === chip} disabled={busyChip !== null} onClick={() => void regenerate(chip)}>{chipText(chip)}</Chip>
+                        ))}
+                        {/* "Send your rates": the creator's private rate-card link, put into the draft as it is, without writing a new one. */}
+                        {rateCardUrl && !draft.purpose && view.topLabel === "brand_deal" && (
+                          <Chip variant="action" icon={Link2} disabled={busyChip !== null || text.includes(rateCardUrl)} onClick={addRateCard}>Add rate card link</Chip>
+                        )}
+                        <button
+                          type="button"
+                          aria-expanded={optionsFor === `${draft.id}-${draft.version}`}
+                          aria-controls="more-reply-options"
+                          onClick={() => setOptionsFor((open) => open === `${draft.id}-${draft.version}` ? null : `${draft.id}-${draft.version}`)}
+                          className="dd-press dd-hit inline-flex h-8 items-center gap-1 rounded-full pl-3 pr-2.5 text-label font-semibold text-ink-2 hover:bg-inset hover:text-ink"
+                        >
+                          More reply options
+                          <ChevronDown aria-hidden size={15} className={cx("transition-transform", optionsFor === `${draft.id}-${draft.version}` && "rotate-180")} />
+                        </button>
+                      </div>
+                      {optionsFor === `${draft.id}-${draft.version}` && (
+                        <div id="more-reply-options" className="dd-rise flex flex-wrap gap-1.5">
+                          {draft.alternatives.length > 1 && draft.alternatives.map((alternative, index) => (
+                            <Chip
+                              key={`alt-${index}`}
+                              pressed={(draft.chosenAlternative ?? 0) === index}
+                              title={alternative}
+                              disabled={busyChip !== null}
+                              onClick={() => void chooseAlternative(index)}
+                            >
+                              Option {index + 1}
+                            </Chip>
+                          ))}
+                          {COMPOSER_CHIPS.filter((chip) => !["shorter", "warmer", "more_formal"].includes(chip) && (draft.purpose ? !PRICE_CHIPS.includes(chip) : chip !== "quote_rate")).map((chip) => (
+                            <Chip key={chip} variant="action" loading={busyChip === chip} disabled={busyChip !== null} onClick={() => void regenerate(chip)}>
+                              {chipText(chip)}
+                            </Chip>
+                          ))}
+                        </div>
+                      )}
+                      <form
+                        className="flex items-center gap-1.5"
+                        onSubmit={(event) => { event.preventDefault(); const steer = instruction.trim(); if (steer && busyChip === null) void regenerate("regenerate", false, steer); }}
+                      >
+                        <label className="sr-only" htmlFor={`steer-${view.id}`}>Tell Docky what to change</label>
+                        <input
+                          id={`steer-${view.id}`}
+                          value={instruction}
+                          onChange={(event) => setInstruction(event.target.value)}
+                          maxLength={200}
+                          disabled={busyChip !== null}
+                          placeholder="Tell Docky what to change…"
+                          className="dd-input h-9 min-w-0 flex-1 rounded-full px-3.5 text-[14px]"
+                        />
+                        <IconButton type="submit" label="Rewrite with this" icon={SendHorizontal} size="sm" variant="secondary" disabled={!instruction.trim() || busyChip !== null} />
+                      </form>
+                    </div>
+                  )}
+                </section>
               ) : scam ? (
                 <p className="rounded-2xl border border-dashed border-separator px-4 py-4 text-center text-[14px] text-ink-2">DealDock doesn&apos;t draft replies to messages that look like scams. If you know this sender, reply from {email ? "your email" : "Instagram"}.</p>
               ) : (
                 <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-separator px-4 py-5 text-center">
-                  <p className="text-[14px] text-ink-2">No draft yet. DealDock writes one in your voice, using your offers and past replies.</p>
+                  {busyChip === "regenerate" ? <DockyMark mood="thinking" size={44} /> : null}
+                  <p className="text-[14px] text-ink-2">No draft yet. Docky writes one in your voice, using your offers and past replies.</p>
                   <Button variant="primary" icon={RefreshCw} loading={busyChip === "regenerate"} loadingLabel="Writing…" onClick={() => void regenerate("regenerate")}>Generate draft</Button>
                 </div>
               )}
-              {draftInvoice && <InvoiceChip invoice={draftInvoice} onOpen={() => setPreviewing(draftInvoice)} />}
-
-              {draft && phase === "editing" && (
-                <div className="flex flex-col gap-2" role="group" aria-label="Steer the draft">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(draft.purpose ? (["shorter", "warmer"] as const) : (["shorter", "quote_rate"] as const)).map((chip) => (
-                      <Chip key={chip} variant="action" loading={busyChip === chip} disabled={busyChip !== null} onClick={() => void regenerate(chip)}>{chipText(chip)}</Chip>
-                    ))}
-                    {/* "Send your rates": the creator's private rate-card link, put into the draft as it is, without writing a new one. */}
-                    {rateCardUrl && !draft.purpose && view.topLabel === "brand_deal" && (
-                      <Chip variant="action" icon={Link2} disabled={busyChip !== null || text.includes(rateCardUrl)} onClick={addRateCard}>Add rate card link</Chip>
-                    )}
-                    <button
-                      type="button"
-                      aria-expanded={optionsFor === `${draft.id}-${draft.version}`}
-                      aria-controls="more-reply-options"
-                      onClick={() => setOptionsFor((open) => open === `${draft.id}-${draft.version}` ? null : `${draft.id}-${draft.version}`)}
-                      className="dd-press dd-hit inline-flex h-8 items-center gap-1 rounded-full pl-3 pr-2.5 text-label font-semibold text-ink-2 hover:bg-inset hover:text-ink"
-                    >
-                      More reply options
-                      <ChevronDown aria-hidden size={15} className={cx("transition-transform", optionsFor === `${draft.id}-${draft.version}` && "rotate-180")} />
-                    </button>
-                  </div>
-                  {optionsFor === `${draft.id}-${draft.version}` && (
-                    <div id="more-reply-options" className="dd-rise flex flex-wrap gap-1.5">
-                      {draft.alternatives.length > 1 && draft.alternatives.map((alternative, index) => (
-                        <Chip
-                          key={`alt-${index}`}
-                          pressed={(draft.chosenAlternative ?? 0) === index}
-                          title={alternative}
-                          disabled={busyChip !== null}
-                          onClick={() => void chooseAlternative(index)}
-                        >
-                          Option {index + 1}
-                        </Chip>
-                      ))}
-                      {COMPOSER_CHIPS.filter((chip) => chip !== "shorter" && (draft.purpose ? chip !== "warmer" && !PRICE_CHIPS.includes(chip) : chip !== "quote_rate")).map((chip) => (
-                        <Chip key={chip} variant="action" loading={busyChip === chip} disabled={busyChip !== null} onClick={() => void regenerate(chip)}>
-                          {chipText(chip)}
-                        </Chip>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+              {!folded && !(draft || text) && draftInvoice && <InvoiceChip invoice={draftInvoice} onOpen={() => setPreviewing(draftInvoice)} />}
 
               {/* An invoice goes as text with its PDF, never as a voice note. */}
-              {view.canSendVoice && phase === "editing" && draft && !draftInvoice && (
+              {!folded && view.canSendVoice && phase === "editing" && draft && !draftInvoice && (
                 <VoiceToggle checked={asVoice} onChange={setAsVoice} text={text} igAccountId={view.igAccountId ?? undefined} />
               )}
 
               {actionError && <div role="alert" className="rounded-2xl bg-danger-tint px-3 py-2 text-[14px] text-danger"><p>{actionError}</p>{view.igAccountId && /permission|consent/i.test(actionError) && <Link href={`/voice?account=${encodeURIComponent(view.igAccountId)}`} className="mt-2 inline-block font-semibold underline underline-offset-4">Review this creator's voice permissions</Link>}</div>}
 
-              {phase === "sending" ? (
-                <SendingBanner action={pendingSend} recipient={recipient} />
-              ) : draft ? (
-                <SlideToSend onConfirm={approve} disabled={sendDisabled} recipient={recipient} action={email ? "Approve & send email" : undefined} label={asVoice ? "Slide to send voice note" : email ? "Slide to send email" : "Slide to send"} />
-              ) : null}
-              <p className="text-center text-caption text-ink-3">Nothing sends without you{windowInfo?.visible && !windowInfo.closed ? <> · <span className={cx(windowInfo.tone === "danger" || windowInfo.tone === "strong" ? "font-semibold text-danger" : undefined)}>{windowInfo.text}</span></> : null}</p>
+              {phase === "sending" && <SendingBanner action={pendingSend} recipient={recipient} />}
+              {!folded && (
+                // Desks: the note on the left, a normal Send on the right. Phones: slide to send, the note under it.
+                <div className="flex flex-col gap-2 lg:flex-row-reverse lg:items-center lg:justify-between lg:gap-4">
+                  {phase !== "sending" && draft && (
+                    <SlideToSend onConfirm={approve} disabled={sendDisabled} recipient={recipient} action={email ? "Approve & send email" : undefined} label={asVoice ? "Slide to send voice note" : email ? "Slide to send email" : "Slide to send"} className="lg:shrink-0" />
+                  )}
+                  <p className="text-center text-caption text-ink-3 lg:min-w-0 lg:flex-1 lg:text-left">Nothing sends without you{windowInfo?.visible && !windowInfo.closed ? <> · <span className={cx(windowInfo.tone === "danger" || windowInfo.tone === "strong" ? "font-semibold text-danger" : undefined)}>{windowInfo.text}</span></> : null}</p>
+                </div>
+              )}
             </>
           )}
         </div>
       </div>
       {/* After the composer: scrolled to the very end, the sticky composer sits below the last message instead of over it. */}
       <div ref={endRef} aria-hidden />
+      </div>
+
+      <div className="hidden border-l border-hairline bg-[color-mix(in_oklab,var(--dd-canvas)_60%,var(--dd-surface))] min-[1380px]:block">
+        <div className="sticky top-0 max-h-dvh overflow-y-auto">
+          <DealPanel
+            thread={view}
+            brief={brief}
+            locale={locale}
+            confidence={classification && view.deals.length === 0 && view.closedDeals.length === 0 && !scam ? confidenceWords(classification.confidence, classification.label) : null}
+            stage={view.routedTo === "inbox" ? <StageControl thread={view} /> : null}
+            onSender={() => setSheet("sender")}
+            onRecord={scam ? null : () => setSheet("deal")}
+            onUseQuote={quoteInReply}
+          />
+        </div>
+      </div>
 
       {/* Opens once the conversation detail is here: its closing phrase prefills the amount and whether it's paid. */}
       <DealSheet open={sheet === "deal" && thread !== null} onClose={() => { setSheet(null); setRecording(null); }} thread={thread ?? undefined} payment={recording} />
@@ -630,6 +781,27 @@ export function Conversation({ id }: { id: string }) {
           )}
         </div>
       </Sheet>
+    </div>
+  );
+}
+
+/** What the draft drew on and what it couldn't, with the fix one tap away (lib/draft-notes.ts). */
+function DockyPutIn({ notes }: { notes: DraftNote[] }) {
+  return (
+    <div className="flex items-start gap-2.5 border-t border-hairline px-4 py-2.5">
+      <DockyMark mood={notes.some((note) => note.tone !== "used") ? "curious" : "happy"} size={24} className="mt-px" />
+      <div className="min-w-0 flex-1">
+        <p className="text-caption font-semibold text-docky-ink">Docky put in</p>
+        <ul className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-caption">
+          {notes.map((note) => (
+            <li key={note.text} className={cx("inline-flex min-w-0 items-center gap-1", note.tone === "used" ? "text-ink-2" : note.tone === "check" ? "text-waiting" : "text-ink")}>
+              {note.tone === "used" ? <CheckCheck aria-hidden size={13} className="shrink-0 text-brand" /> : note.tone === "check" ? <Info aria-hidden size={13} className="shrink-0" /> : <span aria-hidden className="h-3 w-3 shrink-0 rounded-full border-[1.5px] border-dashed border-ink-3" />}
+              <span className={note.tone === "check" ? "line-clamp-2" : "truncate"}>{note.tone === "missing" && <span className="sr-only">Missing: </span>}{note.text}</span>
+              {note.fix && <Link href={note.fix.href} className="dd-hit shrink-0 font-semibold text-brand underline-offset-2 hover:underline">{note.fix.label}</Link>}
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -662,7 +834,7 @@ function InvoiceChip({ invoice, onOpen }: { invoice: InvoiceDto; onOpen: () => v
   );
 }
 
-function ProfileHeader({ thread, classification, onDetails, locale }: { thread: DemoThread; classification: DemoMessage["classification"] | null; onDetails: () => void; locale: string }) {
+function ProfileHeader({ thread, classification, onDetails, locale, inBrief }: { thread: DemoThread; classification: DemoMessage["classification"] | null; onDetails: () => void; locale: string; inBrief: boolean }) {
   const p = thread.participant;
   // With no display name the title is already the handle; don't repeat it underneath.
   const named = Boolean(p.name?.trim());
@@ -677,12 +849,12 @@ function ProfileHeader({ thread, classification, onDetails, locale }: { thread: 
       <p className="mt-2.5 flex items-center gap-1.5 text-[18px] font-semibold leading-6 tracking-[-0.015em] text-ink"><bdi>{displayName(p, thread.handle)}</bdi>{p.verified && <VerifiedBadge size={16} title="Verified" />}</p>
       {facts.length > 0 && <p className="text-[14px] text-ink-3">{facts.join(" · ")}</p>}
       <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
-        {thread.topLabel && isCommerceLabel(thread.topLabel) && (
+        {thread.topLabel && isCommerceLabel(thread.topLabel) && !inBrief && (
           <Tag tone="neutral" className="bg-surface shadow-card">
             <LabelDot label={thread.topLabel} />
           </Tag>
         )}
-        {guess && thread.estValueMaxMinor !== null && (
+        {guess && !inBrief && thread.estValueMaxMinor !== null && (
           <Tag tone="neutral" className="bg-surface shadow-card">
             <span className="text-ink-3">est.</span>
             <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor} maxMinor={thread.estValueMaxMinor} className="font-semibold text-ink" />
@@ -692,7 +864,7 @@ function ProfileHeader({ thread, classification, onDetails, locale }: { thread: 
       </div>
       {/* Coaching and course conversations: where they stand, set by hand (a tool that reports back moves it too). */}
       {thread.routedTo === "inbox" && <StageControl thread={thread} />}
-      {classification && guess && (
+      {classification && guess && !inBrief && (
         <button type="button" onClick={onDetails} className="dd-hit mt-2 inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-caption text-ink-3 hover:text-ink-2">
           {confidenceWords(classification.confidence, classification.label)}<ChevronRight aria-hidden size={14} />
         </button>
@@ -845,10 +1017,10 @@ function LearnedHint({ signal, igAccountId, onDone }: { signal: LearnedSignal; i
   };
   return (
     <div className="dd-rise flex flex-wrap items-center gap-3 rounded-2xl bg-surface p-3 shadow-card">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-tint text-recovered"><BookOpenText aria-hidden size={18} /></span>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand"><BookOpenText aria-hidden size={18} /></span>
       <p className="min-w-0 flex-1 text-[14px] text-ink"><b className="font-semibold">Noted:</b> {signal.text}</p>
       <div className="flex gap-1.5">
-        <Button size="sm" variant="money" loading={busy} onClick={() => void keep()}>Keep it</Button>
+        <Button size="sm" variant="primary" loading={busy} onClick={() => void keep()}>Keep it</Button>
         <Button size="sm" variant="ghost" onClick={onDone}>Not me</Button>
       </div>
     </div>

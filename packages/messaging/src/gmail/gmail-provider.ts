@@ -166,26 +166,34 @@ export class GmailProvider implements MessagingProvider {
     account: ConnectedAccount,
     startHistoryId: string
   ): Promise<{ historyId: string; threads: Map<string, Set<string>> } | null> {
-    type History = { messagesAdded?: Array<{ message?: { id?: string; threadId?: string; labelIds?: string[] } }> };
+    type HistoryMessage = { id?: string; threadId?: string; labelIds?: string[] };
+    type LabelChange = { message?: HistoryMessage; labelIds?: string[] };
+    type History = { messagesAdded?: Array<{ message?: HistoryMessage }>; labelsAdded?: LabelChange[]; labelsRemoved?: LabelChange[] };
     const threads = new Map<string, Set<string>>();
+    // `message.labelIds` is the message's labels after the change.
+    const take = (message: HistoryMessage | undefined) => {
+      // Drafts add a message on every autosave; filed-away categories never become threads.
+      if (!message?.id || !message.threadId || labelled(message, HIDDEN) || labelled(message, NOT_PRIMARY)) return;
+      threads.set(message.threadId, (threads.get(message.threadId) ?? new Set<string>()).add(message.id));
+    };
     let historyId: string | undefined;
     let pageToken: string | undefined;
     let pages = 0;
     do {
       const page = await this.get<{ history?: History[]; nextPageToken?: string; historyId?: string }>(account, "/history", {
         startHistoryId,
-        historyTypes: "messageAdded",
+        // Label changes too: mail the creator marks "Not spam" or drags into Primary was never "added".
+        historyTypes: ["messageAdded", "labelAdded", "labelRemoved"],
         maxResults: "500",
         pageToken,
       });
       if (!page) return null;
       historyId ??= page.historyId;
       for (const record of page.history ?? []) {
-        for (const { message } of record.messagesAdded ?? []) {
-          // Drafts add a message on every autosave; filed-away categories never become threads.
-          if (!message?.id || !message.threadId || labelled(message, HIDDEN) || labelled(message, NOT_PRIMARY)) continue;
-          threads.set(message.threadId, (threads.get(message.threadId) ?? new Set<string>()).add(message.id));
-        }
+        for (const { message } of record.messagesAdded ?? []) take(message);
+        // Only a change that can bring mail into view counts; reading mail (UNREAD removed) fetches nothing.
+        for (const change of record.labelsRemoved ?? []) if (change.labelIds?.some((id) => HIDDEN.has(id))) take(change.message);
+        for (const change of record.labelsAdded ?? []) if (change.labelIds?.some((id) => id === "INBOX" || id === "CATEGORY_PERSONAL")) take(change.message);
       }
       pageToken = page.nextPageToken;
     } while (pageToken && ++pages < MAX_HISTORY_PAGES);

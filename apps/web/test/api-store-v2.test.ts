@@ -92,6 +92,13 @@ describe("contract mapping", () => {
     expect(thread.closedDeals[0]).toMatchObject({ id: "l1", amountMinor: 500_00 });
   });
 
+  it("maps Docky's read when the API sends it, and leaves it out when the dealRead flag kept it out", () => {
+    const read = { messageId: "m1", summary: "Launch", asks: [], missing: [], flags: [], deliverables: [], usage: null, exclusivity: null, budgetMinor: null, giftingOnly: false, dates: [], quote: null, clashes: [], mood: "excited" as const, modelVersion: "m", generatedAt: iso(0) };
+    expect(fromThreadDetail(threadDetail({ dealRead: read })).dealRead).toEqual(read);
+    expect(fromThreadDetail(threadDetail({ dealRead: null })).dealRead).toBeNull();
+    expect(fromThreadDetail(threadDetail())).not.toHaveProperty("dealRead");
+  });
+
   it("carries email, subject, scam and attachment facts, and recognises scams and email in review items", () => {
     const row = fromInboxRow(inboxRow({ channel: "email", participantHandle: "brand@lumen.example", subject: "Winter brief", scamReason: null }));
     expect(row).toMatchObject({ channel: "email", handle: "brand@lumen.example", subject: "Winter brief", scamReason: null });

@@ -72,14 +72,12 @@ export async function upsertInboundMessage(orgId: OrgId, input: InboundMessageIn
       return { skipped: "duplicate" as const, threadId: existing.threadId };
     }
 
-    const thread = await tx.thread.upsert({
-      where: {
-        igAccountId_igThreadId: {
-          igAccountId: input.igAccountId,
-          igThreadId: input.igThreadId,
-        },
-      },
-      create: {
+    // A new conversation's first messages often arrive together (a Gmail sync,
+    // two quick DMs). Prisma's upsert reads then inserts, so concurrent writers
+    // both insert and one fails on the unique key. INSERT … ON CONFLICT DO NOTHING
+    // waits for the other writer's commit instead, and the read then finds its row.
+    await tx.thread.createMany({
+      data: [{
         orgId,
         igAccountId: input.igAccountId,
         igThreadId: input.igThreadId,
@@ -89,8 +87,11 @@ export async function upsertInboundMessage(orgId: OrgId, input: InboundMessageIn
         lastInboundAt: input.direction === "inbound" ? input.sentAt : null,
         subject: input.subject?.slice(0, 500) || null,
         participantName: input.participantName?.slice(0, 120) || null,
-      },
-      update: {},
+      }],
+      skipDuplicates: true,
+    });
+    const thread = await tx.thread.findUniqueOrThrow({
+      where: { igAccountId_igThreadId: { igAccountId: input.igAccountId, igThreadId: input.igThreadId } },
     });
     // First known origin wins: a backfill may have created the thread before
     // the webhook said it started as a story reply or an ad.

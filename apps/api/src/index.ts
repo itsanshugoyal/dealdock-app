@@ -19,6 +19,7 @@ import { rosterRoutes } from "./routes/roster";
 import { notificationRoutes } from "./routes/notifications";
 import { threadDetailRoutes } from "./routes/thread-detail";
 import { offerRoutes } from "./routes/offers";
+import { knowledgeRoutes } from "./routes/knowledge";
 import { insightRoutes } from "./routes/insights";
 import { auditRoutes } from "./routes/audit";
 import { speakingRoutes } from "./routes/speaking";
@@ -30,6 +31,7 @@ import { commentLeadRoutes } from "./routes/comment-leads";
 import { startGraphMaintenance } from "./graph-maintenance";
 import { startEmailSync } from "./email-sync";
 import { isDomainError } from "@dealdock/core";
+import { GroqRateLimitError } from "@dealdock/ai";
 import { checkDatabaseReadiness } from "@dealdock/db";
 import { getIngestionQueue } from "./queues";
 import { bootstrapRoutes } from "./routes/bootstrap";
@@ -81,12 +83,17 @@ export function buildServer() {
     }
   });
 
-  app.setErrorHandler((error, _req, reply) => {
+  app.setErrorHandler((error, req, reply) => {
     // Repository errors carry their own status and code. A 404 never says
     // what was missing, and a server fault never shows its code.
     if (isDomainError(error)) {
       const code = error.status === 404 ? "not_found" : error.status >= 500 ? "request_failed" : error.code;
       return reply.code(error.status).send({ error: code });
+    }
+    // The AI provider is rate-limiting this key (drafting on demand): say so, and when to retry, instead of a bare 500.
+    if (error instanceof GroqRateLimitError) {
+      if (error.retryAfterMs !== null) reply.header("retry-after", String(Math.ceil(error.retryAfterMs / 1000)));
+      return reply.code(429).send({ error: "ai_busy" });
     }
     // Legacy errors without a DomainError are still mapped by their message.
     const message = error instanceof Error ? error.message : "request_failed";
@@ -94,6 +101,8 @@ export function buildServer() {
     if (/conflict|immutable|consent_required|already_claimed|send_in_flight/.test(message)) return reply.code(409).send({ error: message });
     const statusCode = (error as {statusCode?:number}).statusCode;
     const status = typeof statusCode === "number" ? statusCode : 500;
+    // Operators need to see why a request failed; name and message only (bodies are redacted, no stack or data).
+    if (status >= 500) req.log.error({ errName: error instanceof Error ? error.name : typeof error, errMessage: message }, "request failed");
     return reply.code(status).send({ error: status === 500 ? "request_failed" : message });
   });
 
@@ -115,6 +124,7 @@ export function buildServer() {
   app.register(notificationRoutes);
   app.register(threadDetailRoutes);
   app.register(offerRoutes);
+  app.register(knowledgeRoutes);
   app.register(insightRoutes);
   app.register(auditRoutes);
   app.register(speakingRoutes);

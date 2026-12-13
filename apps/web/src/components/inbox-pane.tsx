@@ -2,20 +2,24 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useRef, type KeyboardEvent } from "react";
-import type { LeadStage } from "@dealdock/core";
+import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import type { Channel, LeadStage } from "@dealdock/core";
 import { isLeadStage, LEAD_STAGES, pipelineStage, stageCounts } from "@dealdock/core";
-import { ArrowRight, ScanSearch, Search, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ScanSearch, Search, X } from "lucide-react";
+import { Docky } from "./docky";
 import { accountBigOneThreshold, byValueDesc, followUpDue, isBigOne, isWaiting, needsYou, pluralize, toCheck, waitingLowMinor } from "../lib/format";
-import { useMinuteClock, useShortcut } from "../lib/keyboard";
+import { useMediaQuery, useMinuteClock, useShortcut } from "../lib/keyboard";
 import { conversationHref, inboxView, type InboxView } from "../lib/inbox-navigation";
-import { useApp, useClosedThreads, useCommentLeads, useOffers, useSettings, type DemoThread } from "../lib/use-demo";
+import { useApp, useClosedThreads, useCommentLeads, useFeature, useLazy, useMoneyContext, useOffers, useSettings, type DemoThread } from "../lib/use-demo";
+import { dealChip } from "../lib/deal-work";
 import { isOpenLead, leadsInScope, showsComments } from "../lib/comment-leads";
 import { CommentLeadsPanel } from "./comment-leads";
 import { ConversationRow } from "./kit";
 import { STAGE_TEXT } from "./pipeline";
 import { cx } from "./ui/cx";
-import { Chip } from "./ui/selection";
+import { ChannelMark } from "./ui/channel-mark";
+import { Menu } from "./ui/menu";
+import { Chip, Segmented } from "./ui/selection";
 import { ErrorState, Skeleton } from "./ui/feedback";
 import { appStore } from "../lib/use-demo";
 import { MoneyValue } from "./ui/money-value";
@@ -44,6 +48,7 @@ const VIEW_FILTER: Record<Exclude<View, "closed" | "comments">, (thread: DemoThr
   check: toCheck,
 };
 const newestFirst = (a: DemoThread, b: DemoThread) => b.lastMessageAt - a.lastMessageAt;
+const isChannel = (value: string | null | undefined): value is Channel => value === "instagram" || value === "email";
 
 function matches(thread: DemoThread, q: string): boolean {
   if (!q) return true;
@@ -64,6 +69,8 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
   const stageParam = params?.get("stage");
   const stage = isLeadStage(stageParam) ? stageParam : null;
   const account = params?.get("account") ?? null;
+  const channelParam = params?.get("channel");
+  const channel: Channel | null = isChannel(channelParam) ? channelParam : null;
   // Comments shows where keywords are set or leads came in; elsewhere its address opens Needs you.
   const commentLeads = useCommentLeads();
   const commentsShown = showsComments(commentLeads.data, account);
@@ -74,6 +81,16 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
   const offers = useOffers();
   const closed = useClosedThreads(view === "closed");
   const now = useMinuteClock();
+  // Deals workspace: a row whose conversation has an agreed deal shows what's due on it ("Reel due Fri").
+  const dealsWorkspace = useFeature("dealsWorkspace");
+  const allDeals = useLazy("deals", () => appStore.loadDeals({ status: "all" }), ["all", undefined], dealsWorkspace);
+  const { locale, timezone } = useMoneyContext();
+  const chips = useMemo(() => {
+    const byThread = new Map<string, NonNullable<typeof allDeals.data>>();
+    if (!dealsWorkspace) return new Map<string, ReturnType<typeof dealChip>>();
+    for (const deal of allDeals.data ?? []) if (deal.threadId) byThread.set(deal.threadId, [...(byThread.get(deal.threadId) ?? []), deal]);
+    return new Map([...byThread].map(([threadId, deals]) => [threadId, dealChip(deals, now || Date.now(), locale, timezone)]));
+  }, [dealsWorkspace, allDeals.data, now, locale, timezone]);
   const query = params?.get("q") ?? "";
   const listRef = useRef<HTMLUListElement>(null);
   const Heading = headingLevel;
@@ -100,7 +117,16 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
   };
   const reviewHref = account ? `/review?account=${encodeURIComponent(account)}` : "/review";
 
-  const scoped = useMemo(() => threads.filter((thread) => !account || thread.igAccountId === account), [threads, account]);
+  // Both channels in this creator scope: only then is the channel filter worth its room.
+  const bothChannels = useMemo(() => {
+    const inScope = threads.filter((thread) => !account || thread.igAccountId === account);
+    return inScope.some((thread) => thread.channel === "email") && inScope.some((thread) => thread.channel !== "email");
+  }, [threads, account]);
+  const inChannel = (thread: DemoThread) => !channel || !bothChannels || (thread.channel ?? "instagram") === channel;
+  const scoped = useMemo(
+    () => threads.filter((thread) => (!account || thread.igAccountId === account) && (!channel || !bothChannels || (thread.channel ?? "instagram") === channel)),
+    [threads, account, channel, bothChannels],
+  );
   const counts = useMemo(() => {
     const count = (id: Exclude<View, "closed" | "comments">) => scoped.filter(VIEW_FILTER[id]).length;
     return { needs: count("needs"), followups: count("followups"), waiting: count("waiting"), check: count("check"), closed: 0 };
@@ -112,10 +138,11 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
   const list = useMemo(() => {
     if (stage) return pipeline.filter((thread) => pipelineStage(thread) === stage && matches(thread, query.trim())).sort(newestFirst);
     const source = view === "closed"
-      ? (closed.data ?? []).filter((t) => !account || t.igAccountId === account)
+      ? (closed.data ?? []).filter((t) => (!account || t.igAccountId === account) && inChannel(t))
       : view === "comments" ? [] : scoped.filter(VIEW_FILTER[view]);
     return source.filter((thread) => matches(thread, query.trim())).sort(view === "closed" || view === "check" ? newestFirst : byValueDesc);
-  }, [view, scoped, closed.data, account, query, stage, pipeline]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inChannel reads channel and bothChannels, listed here
+  }, [view, scoped, closed.data, account, query, stage, pipeline, channel, bothChannels]);
 
   // The push's bar for each conversation's own account, so "Big ones" are the ones that notify.
   const bigOne = (thread: DemoThread) => isBigOne(thread, accountBigOneThreshold(money.currency, offers.data, thread.igAccountId));
@@ -144,13 +171,45 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
     ? `/review?item=${encodeURIComponent(thread.id)}${account ? `&account=${encodeURIComponent(account)}` : ""}`
     : conversationHref(thread.id, params ?? new URLSearchParams());
 
+  // The desk never shows an empty reading pane: on a wide screen /inbox opens the top conversation of the
+  // current view (replace, so Back skips it). Phones keep the list; Comments and Check are answered elsewhere.
+  const desk = useMediaQuery("(min-width: 1024px)");
+  const top = flat.find((thread) => thread.routedTo !== "review_queue");
+  const topId = !firstLoad && desk && !selectedId && pathname === "/inbox" && view !== "comments" && view !== "check" ? top?.id ?? null : null;
+  useEffect(() => {
+    if (topId) router.replace(conversationHref(topId, params ?? new URLSearchParams()), { scroll: false });
+  }, [topId, router, params]);
+
   return (
     <div className={cx("flex min-h-0 flex-col", className)}>
       <div className="px-4 pt-5 md:px-5 md:pt-6">
-        <Heading className="text-display-xl text-ink lg:text-display">Inbox</Heading>
+        <div className="flex items-center justify-between gap-3">
+          <Heading className="text-display-xl text-ink lg:text-display">Inbox</Heading>
+          {roster && (
+            <Menu
+              label="Creator"
+              items={[
+                { label: "All creators", checked: !account, onSelect: () => setParam("account", null) },
+                ...accounts.map((item) => ({ label: `@${item.handle}`, checked: account === item.id, onSelect: () => setParam("account", item.id) })),
+              ]}
+              trigger={(props) => {
+                const current = accounts.find((item) => item.id === account);
+                return (
+                  <button type="button" {...props} aria-label={`Creator: ${current ? `@${current.handle}` : "All creators"}`} className="dd-press inline-flex h-11 min-w-0 max-w-[60%] items-center gap-2 rounded-full bg-surface pl-1.5 pr-3 text-label font-semibold text-ink shadow-card hover:bg-inset md:h-9">
+                    {current
+                      ? <Avatar handle={current.handle} size={24} />
+                      : <span aria-hidden className="flex shrink-0 -space-x-2">{accounts.slice(0, 3).map((item) => <Avatar key={item.id} handle={item.handle} size={20} className="rounded-full ring-2 ring-surface" />)}</span>}
+                    <span className="truncate">{current ? `@${current.handle}` : "All creators"}</span>
+                    <ChevronDown aria-hidden size={15} className="shrink-0 text-ink-3" />
+                  </button>
+                );
+              }}
+            />
+          )}
+        </div>
         {!firstLoad && openValue > 0 && (
           <p className="mt-0.5 text-label text-ink-2">
-            <MoneyValue minor={openValue} kind="neutral" className="font-semibold text-ink" /> lower estimate · {list.length} {pluralize(list.length, "conversation")}
+            <MoneyValue minor={openValue} kind="neutral" className="font-semibold text-ink" /> or more · {list.length} {pluralize(list.length, "conversation")}
           </p>
         )}
         <label className="relative mt-3 block">
@@ -165,18 +224,24 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
             className="dd-input h-10 rounded-full pl-10 pr-10"
           />
           {query && (
-            <button type="button" onClick={() => setParam("q", null)} aria-label="Clear search" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ink-3 hover:bg-fill">
+            <button type="button" onClick={() => setParam("q", null)} aria-label="Clear search" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center after:absolute after:-inset-2 justify-center rounded-full text-ink-3 hover:bg-fill">
               <X aria-hidden size={15} />
             </button>
           )}
         </label>
-        {/* Creator chips scroll edge to edge; the cut-off chip at the edge says there are more. */}
-        {roster && (
-          <div role="group" aria-label="Creator" className="dd-scroll-x -mx-4 mt-3 flex gap-2 px-4 pb-0.5 md:-mx-5 md:px-5">
-            <CreatorChip active={!account} onClick={() => setParam("account", null)} label="All creators" />
-            {accounts.map((item) => (
-              <CreatorChip key={item.id} active={account === item.id} onClick={() => setParam("account", item.id)} label={`@${item.handle}`} handle={item.handle} />
-            ))}
+        {bothChannels && (
+          <div className="mt-3">
+              <Segmented
+                label="Channel"
+                className="flex w-full [&>button]:flex-1"
+                value={channel ?? "all"}
+                onChange={(next) => setParam("channel", next === "all" ? null : next)}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "instagram", label: <span className="inline-flex items-center gap-1.5"><ChannelMark channel="instagram" size={14} />Instagram</span> },
+                  { value: "email", label: <span className="inline-flex items-center gap-1.5"><ChannelMark channel="email" size={14} />Email</span> },
+                ]}
+              />
           </div>
         )}
         {stage ? <StageBar stage={stage} counts={stageCounts(pipeline)} onPick={(next) => setParam("stage", next)} /> : (
@@ -246,7 +311,7 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
               <ul ref={listRef} className={cx("mx-2 overflow-hidden rounded-[20px] bg-surface shadow-card", !group.title && "mt-3")}>
                 {group.items.map((thread, index) => (
                   <li key={thread.id} className={cx(index > 0 && "border-t border-hairline", "dd-cv")}>
-                    <ConversationRow thread={thread} href={href(thread)} now={now} selected={thread.id === selectedId} creator={roster && !account ? accounts.find((item) => item.id === thread.igAccountId)?.handle : null} />
+                    <ConversationRow thread={thread} href={href(thread)} now={now} selected={thread.id === selectedId} creator={roster && !account ? accounts.find((item) => item.id === thread.igAccountId)?.handle : null} deal={chips.get(thread.id)?.text ?? null} dealLate={chips.get(thread.id)?.late ?? false} />
                   </li>
                 ))}
               </ul>
@@ -256,24 +321,6 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
         )}
       </div>
     </div>
-  );
-}
-
-function CreatorChip({ active, onClick, label, handle }: { active: boolean; onClick: () => void; label: string; handle?: string }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cx(
-        "dd-press inline-flex h-11 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-3.5 text-label font-semibold md:h-9",
-        !handle && "pl-3.5",
-        active ? "bg-primary text-on-primary" : "bg-surface text-ink-2 shadow-card hover:text-ink",
-      )}
-    >
-      {handle && <Avatar handle={handle} size={24} />}
-      {label}
-    </button>
   );
 }
 
@@ -310,7 +357,10 @@ function EmptyList({ view, query, stage = null }: { view: View; query: string; s
     : copy[view];
   return (
     <div className="mx-auto flex max-w-xs flex-col items-center px-6 py-16 text-center">
-      <span aria-hidden className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-surface text-ink-3 shadow-card"><Search size={24} /></span>
+      {/* Docky rests on an empty list; a search with no matches keeps the magnifier. */}
+      {query
+        ? <span aria-hidden className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-surface text-ink-3 shadow-card"><Search size={24} /></span>
+        : <Docky mood="wink" size={80} className="mb-3" />}
       <p className="text-heading text-ink">{title}</p>
       <p className="mt-1 text-body text-ink-2">{body}</p>
     </div>

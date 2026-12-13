@@ -43,9 +43,10 @@ test.describe("renewals and the coach pipeline in the demo", () => {
     await expect(page.locator("#renewals")).toHaveCount(0);
   });
 
-  test("a stage change in a coaching conversation shows in the inbox and the Today summary", async ({ page }) => {
+  test("a stage change in a coaching conversation shows in the inbox and the Revenue summary", async ({ page }) => {
     test.setTimeout(90_000);
-    await page.goto("/");
+    // The coaching stages live on Revenue; Today keeps to what needs doing.
+    await page.goto("/ledger");
     const pipeline = page.getByRole("region", { name: "Coaching and courses" });
     await expect(pipeline.getByRole("link", { name: "Qualified: 1 conversation" })).toBeVisible();
     await noAxeViolations(page, "section[aria-labelledby='pipeline-title']");
@@ -61,7 +62,7 @@ test.describe("renewals and the coach pipeline in the demo", () => {
     await afterNavigation(page.locator('[data-thread-row="t-arjun"]')).toContainText("Qualified");
     await expect(page.locator('[data-thread-row="t-karan"]')).toContainText("Booked");
 
-    await page.goto("/");
+    await page.goto("/ledger");
     await pipeline.getByRole("link", { name: "Qualified: 2 conversations" }).click();
     await afterNavigation(page).toHaveURL(/\/inbox\?stage=qualified$/);
     const list = page.getByRole("region", { name: "Qualified" });

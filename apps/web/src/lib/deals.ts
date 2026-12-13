@@ -34,7 +34,7 @@ export function dueWords(at: string | number, now: number, locale: string, timeZ
 }
 
 /** "1 reel" reads "Reel" in a sentence; "2 stories" stays as it is. */
-function deliverableName(label: string): string {
+export function deliverableName(label: string): string {
   const text = label.trim().replace(/^(?:1|one|a|an)\s+/i, "");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

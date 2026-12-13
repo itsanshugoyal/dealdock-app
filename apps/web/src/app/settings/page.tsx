@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CURRENCY_SYMBOL, DEFAULT_LOCALE, TIER_LIMITS, parseMoneyInput } from "@dealdock/core";
-import { Activity, AlertTriangle, AtSign, AudioLines, Bell, ChevronRight, CreditCard, Database, Download, Globe2, LogOut, Mail, Moon, MoreHorizontal, Pencil, Plus, Tags, Target, Trash2, Unplug, UserPlus, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Activity, AlertTriangle, AtSign, AudioLines, Bell, BookUser, ChevronRight, CreditCard, Database, Download, Globe2, LogOut, Mail, Moon, MoreHorizontal, Pencil, Plus, Tags, Target, Trash2, Unplug, UserPlus, UsersRound, X, type LucideIcon } from "lucide-react";
 import { businessFacts, creatorAnswers, profileFor, withCreatorProfile, type BusinessFacts } from "../../lib/business-profile";
 import { agoText, formatDate, pluralize, roleText, tierText } from "../../lib/format";
 import { useMinuteClock } from "../../lib/keyboard";
-import { visibleSettingsSections } from "../../lib/settings-sections";
+import { SETTINGS_GROUPS, settingsGroupFor, visibleSettingsSections, type SettingsGroupId } from "../../lib/settings-sections";
 import { errorMessage } from "../../lib/snapshot";
-import { appStore, useApp, useBilling, useFeatures, useCan, useDataSummary, useEmailAccounts, useIgnoreList, useMe, useMoneyContext, useNotificationPrefs, useOnboarding, useSeats, useSettings } from "../../lib/use-demo";
+import { DEMO_PREVIEWS, setDemoPreview } from "../../lib/demo-previews";
+import { IS_DEMO_MODE, appStore, useApp, useBilling, useFeatures, useCan, useCommentLeads, useDataSummary, useEmailAccounts, useIgnoreList, useMe, useMoneyContext, useNotificationPrefs, useOnboarding, useSeats, useSettings } from "../../lib/use-demo";
 import type { EmailAccountView } from "../../lib/types";
 import { EMAIL_ERRORS } from "../../lib/onboarding-flow";
 import { setUiPref, useUiPrefs, type ThemePreference, type UndoSeconds } from "../../lib/ui-prefs";
@@ -44,13 +45,22 @@ export default function SettingsPage() {
   const settings = useSettings();
   const me = useMe();
   const features = useFeatures();
-  const sections = useMemo(() => visibleSettingsSections(features), [features]);
+  const emailAvailable = useEmailAccounts().data?.available;
+  const commentLeadsAvailable = useCommentLeads().data?.available;
+  const sections = useMemo(
+    () => visibleSettingsSections(features, { email: emailAvailable, commentLeads: commentLeadsAvailable }, IS_DEMO_MODE),
+    [features, emailAvailable, commentLeadsAvailable],
+  );
   const [activeSection, setActiveSection] = useState("");
+  const [group, setGroup] = useState<SettingsGroupId>("connections");
   const sectionsReady = Boolean(settings.data);
 
+  // The hash picks the group (#selling) or a section in it (#billing), which is then scrolled to.
   useEffect(() => {
     const syncSection = () => {
       const id = window.location.hash.slice(1);
+      const named = settingsGroupFor(id);
+      if (named) setGroup(named);
       setActiveSection(sections.some((section) => section.id === id) ? id : "");
     };
     syncSection();
@@ -58,54 +68,106 @@ export default function SettingsPage() {
     return () => window.removeEventListener("hashchange", syncSection);
   }, [sections]);
   useEffect(() => {
-    if (sectionsReady && activeSection) document.getElementById(activeSection)?.scrollIntoView({ block: "start" });
-  }, [sectionsReady, activeSection]);
+    const target = sectionsReady && activeSection ? document.getElementById(activeSection) : null;
+    if (!target) return;
+    target.scrollIntoView({ block: "start" });
+    // Sections above load their own data and can grow (or vanish) after the jump. Keep the
+    // target in place while the page settles, until the person scrolls or two seconds pass.
+    const observer = new ResizeObserver(() => target.scrollIntoView({ block: "start" }));
+    const release = () => observer.disconnect();
+    const inputs = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+    observer.observe(document.body);
+    const timer = window.setTimeout(release, 2_000);
+    for (const type of inputs) window.addEventListener(type, release, { once: true, passive: true });
+    return () => {
+      release();
+      window.clearTimeout(timer);
+      for (const type of inputs) window.removeEventListener(type, release);
+    };
+  }, [sectionsReady, activeSection, group]);
+
+  const go = (id: string) => {
+    const named = settingsGroupFor(id);
+    if (!named) return;
+    window.history.replaceState(null, "", `#${id}`);
+    setGroup(named);
+    setActiveSection(sections.some((section) => section.id === id) ? id : "");
+    if (!sections.some((section) => section.id === id)) window.scrollTo({ top: 0 });
+  };
+  const current = SETTINGS_GROUPS.find((item) => item.id === group)!;
 
   return (
     <div className="mx-auto w-full max-w-[1100px] pb-16">
       <LargeTitle title="Settings" subtitle="Manage your workspace, preferences and data." />
-      <div className="px-4 md:px-8 lg:grid lg:grid-cols-[180px_minmax(0,1fr)] lg:gap-10">
-        <div className="mb-5 lg:hidden">
-          <Select label="Jump to a setting" value={activeSection} disabled={!sectionsReady} onChange={(event) => {
-            const id = event.target.value;
-            if (!sections.some((section) => section.id === id)) return;
-            window.history.replaceState(null, "", `#${id}`);
-            setActiveSection(id);
-          }}>
+      <div className="px-4 md:px-8 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
+        <div className="mb-5 flex flex-col gap-4 lg:hidden">
+          <StudioLinks />
+          <div role="tablist" aria-label="Settings pages" className="dd-scroll-x -mx-4 flex gap-1.5 px-4">
+            {SETTINGS_GROUPS.map((item) => (
+              <button key={item.id} type="button" role="tab" aria-selected={group === item.id} onClick={() => go(item.id)} className={cx("dd-press h-11 shrink-0 rounded-full px-4 text-label font-semibold", group === item.id ? "bg-primary text-on-primary" : "bg-inset text-ink-2 hover:bg-fill")}>{item.label}</button>
+            ))}
+          </div>
+          <Select label="Jump to a setting" value={activeSection} disabled={!sectionsReady} onChange={(event) => go(event.target.value)}>
             <option value="" disabled>Choose a section…</option>
-            {sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
+            {SETTINGS_GROUPS.map((item) => (
+              <optgroup key={item.id} label={item.label}>
+                {sections.filter((section) => section.group === item.id).map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
+              </optgroup>
+            ))}
           </Select>
         </div>
         <nav aria-label="Settings sections" className="hidden lg:block">
-          <div className="sticky top-6"><ul className="flex flex-col gap-0.5">
-            {sections.map((section) => (
-              <li key={section.id}><a href={`#${section.id}`} aria-current={activeSection === section.id ? "location" : undefined} className={cx("flex min-h-11 items-center rounded-xl px-3 py-2 text-[14px] font-medium text-ink-2 hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-info", activeSection === section.id && "bg-surface text-ink shadow-card hover:bg-surface")}>{section.label}</a></li>
+          <div className="sticky top-6 flex flex-col gap-4">
+            {SETTINGS_GROUPS.map((item) => (
+              <div key={item.id}>
+                <a href={`#${item.id}`} onClick={(event) => { event.preventDefault(); go(item.id); }} aria-current={group === item.id && !activeSection ? "page" : undefined} className={cx("flex min-h-10 items-center rounded-xl px-3 text-[14px] font-semibold focus-visible:outline-2 focus-visible:outline-info", group === item.id ? "bg-surface text-ink shadow-card" : "text-ink-2 hover:bg-inset hover:text-ink")}>{item.label}</a>
+                {group === item.id && (
+                  <ul className="mt-1 flex flex-col border-l border-hairline pl-2 ml-4">
+                    {sections.filter((section) => section.group === item.id).map((section) => (
+                      <li key={section.id}><a href={`#${section.id}`} onClick={(event) => { event.preventDefault(); go(section.id); }} aria-current={activeSection === section.id ? "location" : undefined} className={cx("flex min-h-9 items-center rounded-lg px-2.5 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-info", activeSection === section.id ? "text-ink" : "text-ink-3 hover:text-ink")}>{section.label}</a></li>
+                    ))}
+                    {item.id === "workspace" && <li><Link href="/activity" className="flex min-h-9 items-center rounded-lg px-2.5 text-[13px] font-medium text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-info">Activity</Link></li>}
+                  </ul>
+                )}
+              </div>
             ))}
-            <li><Link href="/activity" className="flex min-h-11 items-center rounded-xl px-3 py-2 text-[14px] font-medium text-ink-2 hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-info">Activity</Link></li>
-          </ul></div>
+          </div>
         </nav>
         <div className="flex min-w-0 max-w-[720px] flex-col gap-7">
-          <Profile />
-          <StudioLinks />
+          <header>
+            <h2 className="text-title text-ink">{current.label}</h2>
+            <p className="mt-0.5 text-body text-ink-3">{current.description}</p>
+          </header>
           {settings.status === "error" && !settings.data ? (
             <ErrorState thing="your settings" reason={settings.error} onRetry={() => void appStore.loadSettings()} />
           ) : !settings.data ? (
             <div className="flex flex-col gap-5">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-40 rounded-[20px]" />)}</div>
-          ) : (
+          ) : group === "connections" ? (
             <>
               <InstagramSection />
               <EmailSection />
               <CommentKeywordsSection />
+              <LeadSourcesSection />
+            </>
+          ) : group === "selling" ? (
+            <>
               <BusinessSection />
               {features.invoices && <BillingSection />}
-              <LeadSourcesSection />
-              <NotificationsSection />
               <RegionSection />
               <GoalSection />
+            </>
+          ) : group === "preferences" ? (
+            <>
+              <NotificationsSection />
               <SkipSection />
+              <AppearanceSection />
+              {IS_DEMO_MODE && <PreviewsSection />}
+            </>
+          ) : (
+            <>
+              <Profile />
               <TeamSection />
               <PlanSection />
-              <AppearanceSection />
               <ActivityLink />
               <DataSection />
             </>
@@ -165,9 +227,11 @@ function Profile() {
 function StudioLinks() {
   const settings = useSettings();
   const roster = settings.data?.tier === "roster";
+  const aboutYou = useFeatures().creatorKnowledge;
   const links: Array<{ href: string; icon: LucideIcon; tile: string; title: string; detail: string }> = [
     { href: "/voice", icon: AudioLines, tile: "bg-brand", title: "Your voice", detail: "How drafts learn to sound like you" },
     { href: "/offers", icon: Tags, tile: "bg-label-course", title: "Offers", detail: "Your rate card for drafts" },
+    ...(aboutYou ? [{ href: "/about-you", icon: BookUser, tile: "bg-label-commerce", title: "About you", detail: "Audience, terms and FAQs drafts use" }] : []),
     ...(roster ? [{ href: "/roster", icon: UsersRound, tile: "bg-label-brand", title: "All creators", detail: "Every creator's money at a glance" }] : []),
     { href: "/activity", icon: Activity, tile: "bg-review", title: "Activity", detail: "Who sent what, and when" },
   ];
@@ -232,7 +296,7 @@ function InstagramSection() {
                 <Avatar handle={account.handle} size={40} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-semibold text-ink">@{account.handle}</p>
-                  <p className={cx("text-caption font-semibold", healthy ? "text-recovered" : disconnected ? "text-ink-3" : "text-waiting")}>
+                  <p className={cx("text-caption font-semibold", healthy ? "text-success" : disconnected ? "text-ink-3" : "text-waiting")}>
                     {healthy ? "Connected" : disconnected ? "Disconnected" : <span className="inline-flex items-center gap-1"><AlertTriangle aria-hidden size={13} />Needs reconnecting</span>}
                   </p>
                 </div>
@@ -248,7 +312,7 @@ function InstagramSection() {
         <>
           <Divider />
           <button type="button" onClick={() => void connect()} disabled={busy} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-inset disabled:opacity-60 md:px-5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-tint text-recovered"><Plus aria-hidden size={18} /></span>
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-tint text-brand"><Plus aria-hidden size={18} /></span>
             <span className="text-[15px] font-semibold text-brand">Connect {settings.accounts.length ? "another" : "an"} Instagram account</span>
           </button>
         </>
@@ -316,7 +380,7 @@ function EmailSection() {
   const accounts = inboxes.data?.accounts ?? [];
   const addRow = (label: string) => (
     <>
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-tint text-recovered"><Plus aria-hidden size={18} /></span>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand"><Plus aria-hidden size={18} /></span>
       <span className="text-[15px] font-semibold text-brand">{label}</span>
     </>
   );
@@ -341,7 +405,7 @@ function EmailSection() {
                       <p className="text-caption">
                         {creator && <span className="text-ink-2">For @{creator} · </span>}
                         {healthy
-                          ? <><span className="font-semibold text-recovered">Connected</span>{inbox.lastSyncedAt && now > 0 && <span className="text-ink-3"> · synced {agoText(Date.parse(inbox.lastSyncedAt), now, locale, timezone)}</span>}</>
+                          ? <><span className="font-semibold text-success">Connected</span>{inbox.lastSyncedAt && now > 0 && <span className="text-ink-3"> · synced {agoText(Date.parse(inbox.lastSyncedAt), now, locale, timezone)}</span>}</>
                           : <span className="inline-flex items-center gap-1 font-semibold text-waiting"><AlertTriangle aria-hidden size={13} />Reconnect needed</span>}
                       </p>
                     </div>
@@ -681,7 +745,7 @@ function SkipSection() {
             {handles.map((item) => (
               <li key={item} className="inline-flex h-9 items-center gap-1 rounded-full bg-inset pl-3 pr-1 text-[14px] font-semibold text-ink">
                 @{item}
-                <button type="button" aria-label={`Stop skipping @${item}`} onClick={() => save(handles.filter((entry) => entry !== item), `@${item} removed from the list.`)} className="dd-press flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink">
+                <button type="button" aria-label={`Stop skipping @${item}`} onClick={() => save(handles.filter((entry) => entry !== item), `@${item} removed from the list.`)} className="dd-press dd-hit flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink">
                   <X aria-hidden size={15} />
                 </button>
               </li>
@@ -876,6 +940,21 @@ function AppearanceSection() {
           <Segmented<"5" | "10" | "20"> label="Time to undo a send" value={String(prefs.undoSeconds) as "5" | "10" | "20"} onChange={(value) => setUiPref("undoSeconds", Number(value) as UndoSeconds)} options={[{ value: "5", label: "5 sec" }, { value: "10", label: "10 sec" }, { value: "20", label: "20 sec" }]} />
         </div>
         <Switch checked={prefs.singleKeyShortcuts} onChange={(value) => setUiPref("singleKeyShortcuts", value)} label="Single-key shortcuts" description="Like E to edit or W to move to waiting, on a keyboard." />
+      </div>
+    </Group>
+  );
+}
+
+/** Demo mode only: try features that are still off by default, on the demo's fictional data. */
+function PreviewsSection() {
+  const features = useFeatures();
+  return (
+    <Group id="previews" title="Previews" description="Only in this demo. In a workspace, DealDock turns these on when they're ready.">
+      <div className="flex flex-col gap-4 px-4 py-4 md:px-5">
+        {DEMO_PREVIEWS.map((preview) => (
+          <Switch key={preview.name} checked={features[preview.name]} label={preview.label} description={preview.description}
+            onChange={(on) => { setDemoPreview(preview.name, on); void appStore.refresh(); }} />
+        ))}
       </div>
     </Group>
   );

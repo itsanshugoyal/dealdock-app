@@ -47,7 +47,9 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     await page.goto("/inbox?q=winter");
     const row = page.locator('[data-thread-row="e-lumen"]').first();
     await expect(row).toContainText("Winter glow campaign: brief and ₹1,50,000 budget");
-    await expect(row.getByRole("img", { name: "Email" })).toBeVisible();
+    // The mail badge on the avatar is decorative; the row's name says the channel.
+    await expect(row).toHaveAttribute("data-channel", "email");
+    await expect(row).toHaveAccessibleName(/, email\b/);
 
     await page.goto("/thread/e-lumen");
     // The conversation pane (on desks the inbox list sits beside it).

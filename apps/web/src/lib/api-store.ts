@@ -6,6 +6,8 @@ import {
   EMPTY_DEAL_TERMS,
   isDealType,
   type AudioPreviewResponse,
+  type CreatorKnowledge,
+  type KnowledgeResponse,
   type AuditRow,
   type BillingProfileDto,
   type BillingProfileInput,
@@ -22,6 +24,7 @@ import {
   type DealSuggestion,
   type DealType,
   type DealUpdateRequest,
+  type DealBriefTerms,
   type DraftDto,
   type DraftRequest,
   type InboxResponse,
@@ -66,6 +69,7 @@ import {
 import { emptySnapshot, errorMessage, errorStatus, failed, IDLE, loading, ready } from "./snapshot";
 import type {
   AppSnapshot,
+  DeliverablePatch,
   AppStoreApi,
   BillingView,
   CommentLeadsView,
@@ -989,6 +993,27 @@ export class ApiStore implements AppStoreApi {
     await this.settle({ stale: ["deals"] });
     return deal;
   }
+  async updateDeliverable(dealId: string, deliverableId: string, patch: DeliverablePatch) {
+    const deal = await this.write<DealDto>(`/deals/${enc(dealId)}/deliverables/${enc(deliverableId)}`, jsonInit("PATCH", patch));
+    this.applyDeal(deal);
+    await this.settle({ thread: deal.threadId ?? undefined, stale: ["deals"] });
+    return deal;
+  }
+  async saveDealBrief(dealId: string, brief: DealBriefTerms) {
+    const deal = await this.write<DealDto>(`/deals/${enc(dealId)}/brief`, jsonInit("PUT", brief));
+    this.applyDeal(deal);
+    await this.settle({ stale: ["deals"] });
+    return deal;
+  }
+
+  // ── About you ──────────────────────────────────────────────────────────
+
+  loadKnowledge(igAccountId?: string) {
+    return this.loadSlice("knowledge", `/knowledge${igAccountId ? `?igAccountId=${enc(igAccountId)}` : ""}`, (raw) => raw as KnowledgeResponse);
+  }
+  saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge) {
+    return this.write<KnowledgeResponse>("/knowledge", jsonInit("PUT", { igAccountId, knowledge }), (saved) => this.replaceSlice("knowledge", saved));
+  }
 
   // ── Your voice ─────────────────────────────────────────────────────────
 
@@ -1186,9 +1211,9 @@ export class ApiStore implements AppStoreApi {
   }
   startLeakScan() { return this.request<{ enqueued: number }>("/onboarding/leak-scan", { method: "POST" }); }
   async getLeakScan(): Promise<LeakScanSummary> {
-    const summary = await this.request<Omit<LeakScanSummary, "status"> & Partial<Pick<LeakScanSummary, "status">>>("/onboarding/leak-scan");
+    const summary = await this.request<Omit<LeakScanSummary, "status" | "byLabel"> & Partial<Pick<LeakScanSummary, "status" | "byLabel">>>("/onboarding/leak-scan");
     // An API from before `status`: the scan reads as running until it has counted something.
-    return { ...summary, status: summary.status ?? (summary.scannedCount > 0 ? "done" : "running") };
+    return { ...summary, byLabel: summary.byLabel ?? [], status: summary.status ?? (summary.scannedCount > 0 ? "done" : "running") };
   }
 }
 
@@ -1217,6 +1242,8 @@ const FRIENDLY_CODES: Record<string, string> = {
   insights_unavailable: "Instagram didn't share this post's results. Type them in from its insights.",
   instagram_reconnect_required: "Reconnect Instagram in Settings, then try again.",
   instagram_busy: "Instagram is busy right now. Try again in a minute.",
+  ai_busy: "Drafting is busy right now. Try again in a minute.",
+  review_needs_a_label: "Pick what this message is, or skip it for now.",
   billing_profile_required: "Add your billing details in Settings before making an invoice.",
   deal_has_no_advance: "This deal has no advance. Make a full invoice instead.",
   advance_must_be_first_invoice: "An advance invoice has to come first. Invoice the balance instead.",
@@ -1262,7 +1289,7 @@ function httpError(status: number, code: string, detail: string, fields?: unknow
   else if (status === 403) message = code === "no_seat_in_org" || detail === "no_seat_in_org" ? "Your workspace needs setup. Open onboarding to continue." : FRIENDLY_CODES[code] ?? "This account is read-only or your seat does not have permission for that action.";
   else if (status === 404) message = "This isn't available. It may belong to another account or have been removed.";
   else if (status === 409) message = FRIENDLY_CODES[code] ?? (plain || "This action is no longer available. Refresh and try again.");
-  else if (status === 429) message = "DealDock is temporarily rate limited. Wait a moment, then try again.";
+  else if (status === 429) message = FRIENDLY_CODES[code] ?? "DealDock is temporarily rate limited. Wait a moment, then try again.";
   else message = FRIENDLY_CODES[code] ?? (plain || `DealDock could not complete that request (${status}).`);
   return Object.assign(new Error(message), { status, code: code || detail, ...(fields === undefined ? {} : { detail: fields }) });
 }
@@ -1452,6 +1479,8 @@ export function fromThreadDetail(detail: ThreadDetail): DemoThread {
     deals: detail.deals ?? [],
     leadPayments: detail.leadPayments ?? [],
     exclusivities: detail.exclusivities ?? [],
+    // Absent while the dealRead flag is off (or from an API without it).
+    ...(detail.dealRead !== undefined ? { dealRead: detail.dealRead } : {}),
     canSendVoice: detail.canSendVoice,
     detail: true,
     messages: detail.messages.map(fromMessage),
@@ -1599,7 +1628,7 @@ function toOnboarding(row: Json): OnboardingView {
     igAccounts: arr(row.igAccounts).map((item) => {
       const account = obj(item);
       const voice = account.voice ? obj(account.voice) : null;
-      return { id: str(account.id), handle: str(account.handle), voice: voice ? { enabled: Boolean(voice.enabled), consentedAt: iso(voice.consentedAt), revokedAt: iso(voice.revokedAt) } : null };
+      return { id: str(account.id), handle: str(account.handle), platform: account.platform === "email" ? "email" as const : "instagram" as const, ownerAccountId: str(account.ownerAccountId) || null, voice: voice ? { enabled: Boolean(voice.enabled), consentedAt: iso(voice.consentedAt), revokedAt: iso(voice.revokedAt) } : null };
     }),
     voiceConsent: arr(row.voiceConsent).map((item) => { const consent = obj(item); return { igAccountId: str(consent.igAccountId), consented: Boolean(consent.consented) }; }),
     complete: Boolean(row.complete),

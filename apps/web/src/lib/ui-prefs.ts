@@ -4,7 +4,8 @@ import { useSyncExternalStore } from "react";
 import { THEME_STORAGE_KEY } from "./theme-script";
 
 /**
- * UI preferences (never data): theme, undo window and single-key shortcuts.
+ * UI preferences (never data): theme, undo window, single-key shortcuts and
+ * whether Today's setup checklist is hidden.
  * Stored in localStorage like the theme (DESIGN §2.1, §5.10); every access is
  * wrapped because storage can be unavailable.
  */
@@ -14,13 +15,15 @@ export interface UiPrefs {
   theme: ThemePreference;
   undoSeconds: UndoSeconds;
   singleKeyShortcuts: boolean;
+  setupHidden: boolean;
 }
 
-const DEFAULTS: UiPrefs = { theme: "system", undoSeconds: 5, singleKeyShortcuts: true };
+const DEFAULTS: UiPrefs = { theme: "system", undoSeconds: 5, singleKeyShortcuts: true, setupHidden: false };
 const KEYS: Record<keyof UiPrefs, string> = {
   theme: THEME_STORAGE_KEY,
   undoSeconds: "dealdock.undoSeconds",
   singleKeyShortcuts: "dealdock.singleKeyShortcuts",
+  setupHidden: "dealdock.setupHidden",
 };
 const listeners = new Set<() => void>();
 let current: UiPrefs | null = null;
@@ -35,6 +38,7 @@ function read(): UiPrefs {
     theme: theme === "light" || theme === "dark" ? theme : "system",
     undoSeconds: undo === 10 || undo === 20 ? undo : 5,
     singleKeyShortcuts: stored("singleKeyShortcuts") !== "false",
+    setupHidden: stored("setupHidden") === "true",
   };
 }
 

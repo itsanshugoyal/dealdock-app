@@ -16,7 +16,7 @@ export default function DeskLayout({ children }: { children: ReactNode }) {
   return (
     // The shell gives desk routes a viewport-tall column on large screens, so `h-full` here
     // leaves room for any banner above (demo, offline, errors) instead of overflowing by its height.
-    <div className="lg:grid lg:h-full lg:grid-cols-[400px_minmax(0,1fr)] xl:grid-cols-[460px_minmax(0,1fr)]">
+    <div className="lg:grid lg:h-full lg:grid-cols-[400px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] 2xl:grid-cols-[440px_minmax(0,1fr)]">
       <Suspense fallback={<div className="hidden lg:block" />}>
         <InboxPane className={cx("lg:flex lg:h-full lg:border-r lg:border-hairline", threadId && "hidden")} selectedId={threadId} headingLevel={threadId ? "h2" : "h1"} />
       </Suspense>

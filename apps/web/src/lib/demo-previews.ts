@@ -1,0 +1,42 @@
+import { featureFlags, type FeatureFlags, type FeatureName } from "@dealdock/core";
+
+/**
+ * Demo previews: in demo mode only, a person can switch on features that are
+ * still off by default (registry defaults are what the demo uses otherwise),
+ * to try them on fictional data. The API store never reads this, so a live
+ * workspace only ever gets what the server decides (AGENTS.md "Feature flags").
+ */
+export const DEMO_PREVIEWS = [
+  { name: "dealRead", label: "Docky's read", description: "What a brand asked, what your reply needs and what to watch, with your own price." },
+  { name: "dealsWorkspace", label: "Deals and deliverables", description: "A Deals tab with each deliverable's status and dates, the brief checklist and Due this week on Today." },
+  { name: "creatorKnowledge", label: "About you", description: "Your niche, audience, usual terms and FAQs, so drafts know you." },
+] as const satisfies ReadonlyArray<{ name: FeatureName; label: string; description: string }>;
+export type DemoPreviewName = (typeof DEMO_PREVIEWS)[number]["name"];
+
+const KEY = "dealdock-demo-previews";
+
+/** The previews switched on in this browser (demo mode only). */
+export function demoPreviews(): Partial<Record<DemoPreviewName, boolean>> {
+  if (typeof window === "undefined") return {};
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
+    return Object.fromEntries(DEMO_PREVIEWS.filter(({ name }) => stored[name] === true).map(({ name }) => [name, true]));
+  } catch {
+    return {};
+  }
+}
+
+export function setDemoPreview(name: DemoPreviewName, on: boolean): void {
+  if (typeof window === "undefined") return;
+  const next = { ...demoPreviews(), [name]: on };
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // Private mode without storage: the switch simply doesn't stick.
+  }
+}
+
+/** The demo's flags: the registry defaults plus the previews switched on here. */
+export function demoFeatures(): FeatureFlags {
+  return { ...featureFlags({}), ...demoPreviews() };
+}

@@ -1,6 +1,6 @@
-import { DomainError, REVIEW_CONFIDENCE_THRESHOLD } from "@dealdock/core";
+import { DealReadExtractSchema, DomainError, REVIEW_CONFIDENCE_THRESHOLD, type DealReadExtract } from "@dealdock/core";
 import { prisma } from "../client";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
 import { requireSeatInOrg } from "../seat-scope";
@@ -55,6 +55,8 @@ export interface ClassificationInput {
   promptVersion: string;
   routedTo: "inbox" | "review_queue";
   source?: "live" | "leak_scan";
+  /** Docky's read (flag dealRead); validated against core DealReadExtractSchema, null clears it. */
+  dealRead?: DealReadExtract | null;
 }
 
 /**
@@ -106,6 +108,10 @@ export async function saveClassification(orgId: OrgId, input: ClassificationInpu
       promptVersion: input.promptVersion,
       routedTo: input.routedTo,
       source: input.source ?? "live",
+      // A read that doesn't validate is dropped, never stored half-formed.
+      ...(input.dealRead === undefined
+        ? {}
+        : { dealRead: input.dealRead === null ? Prisma.DbNull : (DealReadExtractSchema.safeParse(input.dealRead).data ?? Prisma.DbNull) }),
     };
 
     // Upsert with a real update — a genuine classification MUST overwrite an
@@ -220,6 +226,11 @@ export async function reviewClassification(
 
     const effectiveLabel =
       input.outcome === "overridden" ? input.overrideLabel! : c.label;
+    // A review routes the message to the Revenue Inbox, so it has to say what the
+    // message is: "uncertain" stays in the queue (PRD §6.6; same rule as saveClassification).
+    if (effectiveLabel === "uncertain") {
+      throw new DomainError("review_needs_a_label", 409);
+    }
 
     const updated = await tx.classification.update({
       where: { id: c.id },
