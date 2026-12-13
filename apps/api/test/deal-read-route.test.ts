@@ -10,6 +10,7 @@ vi.mock("@dealdock/db", async (importOriginal) => ({
   getThreadDetail: vi.fn(),
   listOffers: vi.fn(),
   listActiveExclusivities: vi.fn(),
+  listVoiceRules: vi.fn(),
   isSpeakingVoiceReady: vi.fn(async () => false),
   resolveDraftContext: vi.fn(async () => null),
 }));
@@ -55,6 +56,7 @@ beforeEach(() => {
     offer({ id: "o_mine" }),
   ]);
   vi.mocked(db.listActiveExclusivities).mockReset().mockResolvedValue([clash]);
+  vi.mocked(db.listVoiceRules).mockReset().mockResolvedValue([]);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -74,6 +76,19 @@ describe("GET /threads/:id dealRead", () => {
       quote: { offerName: "2 reels + 3 stories", minMinor: 12_000_000, maxMinor: 15_000_000, exact: true, addOns: [] },
       clashes: [clash], mood: "curious",
     });
+    expect(read.quote.holdBack).toBeNull();
+    expect(db.listVoiceRules).toHaveBeenCalledWith("org_1", "ig_1", { statuses: ["active", "pinned"] });
+  });
+
+  it("holds the price back when the creator's rule says not to quote in a first reply", async () => {
+    vi.stubEnv("FEATURE_DEAL_READ_ENABLED", "true");
+    const rule = { id: "r_1", key: "brand.no_price_first", text: "Never quote prices in the first reply to a brand", scope: "brand_deal", status: "pinned" };
+    vi.mocked(db.listVoiceRules).mockResolvedValue([rule] as never);
+    vi.mocked(db.getThreadDetail).mockResolvedValue(detail({ lastOutboundAt: null }) as never);
+    expect((await get()).json().dealRead.quote.holdBack).toBe("Never quote prices in the first reply to a brand");
+    // Once the creator has replied, the rule no longer applies.
+    vi.mocked(db.getThreadDetail).mockResolvedValue(detail({ lastOutboundAt: new Date("2026-12-13T10:00:00Z") }) as never);
+    expect((await get()).json().dealRead.quote.holdBack).toBeNull();
   });
 
   it("never reads a likely scam or anything that isn't money", async () => {
