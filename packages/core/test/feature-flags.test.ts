@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { FEATURE_FLAGS, featureFlags, isFeatureEnabled } from "../src/feature-flags";
 
 it("uses each flag's default when its env var is unset", () => {
-  expect(featureFlags({})).toEqual({ invoices: true, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false, dealRead: false, dealsWorkspace: false, creatorKnowledge: false, instagramProfileSync: false, brandReview: false });
+  expect(featureFlags({})).toEqual({ invoices: true, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false, dealRead: false, dealsWorkspace: false, creatorKnowledge: false, instagramProfileSync: false, brandReview: false, postDetection: false, paymentDetection: false });
 });
 
 it("switches only on exactly \"true\" or \"false\"", () => {

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { MessageSource, RawInstagramProfile } from "@dealdock/core";
+import type { MessageSource, RawInstagramProfile, RecentPost } from "@dealdock/core";
 import {
   postShortcode,
   RateBudgetExceededError,
@@ -60,6 +60,10 @@ const ACCOUNT_FIELDS = "username,name,biography,website,followers_count,media_co
 /** Recent feed posts for engagement: counts only, never captions or media. */
 const RECENT_MEDIA_FIELDS = "id,timestamp,like_count,comments_count";
 const RECENT_MEDIA_LIMIT = "25";
+/** Recent posts to match to deliverables (flag postDetection): captions and links, no pictures. */
+const RECENT_POST_FIELDS = "id,caption,permalink,timestamp,media_type,media_product_type";
+/** Instagram's caption limit. */
+const CAPTION_CHARS = 2200;
 
 interface GraphError {
   message?: string;
@@ -407,6 +411,30 @@ export class InstagramGraphAdapter implements MessagingProvider {
       profilePictureUrl: stringOrNull(body.profile_picture_url),
       media: media.map((item) => ({ timestamp: typeof item.timestamp === "string" ? item.timestamp : null, likeCount: num(item.like_count), commentsCount: num(item.comments_count) })),
     };
+  }
+
+  /**
+   * The last 25 reels and feed posts with captions, newest first: one read
+   * from the account's budget. Media without a numeric id or an https link
+   * are left out.
+   */
+  async listRecentPosts(account: ConnectedAccount): Promise<RecentPost[]> {
+    type Media = { id?: unknown; caption?: unknown; permalink?: unknown; timestamp?: unknown; media_type?: unknown; media_product_type?: unknown };
+    const body = await this.graphGet<{ data?: Media[] }>(account, `${accountPath(account)}/media`, { fields: RECENT_POST_FIELDS, limit: RECENT_MEDIA_LIMIT });
+    return (body.data ?? []).flatMap((media): RecentPost[] => {
+      const id = typeof media.id === "string" && /^\d{1,32}$/.test(media.id) ? media.id : null;
+      const permalink = typeof media.permalink === "string" && media.permalink.startsWith("https://") && media.permalink.length <= 500 ? media.permalink : null;
+      if (!id || !permalink) return [];
+      const at = typeof media.timestamp === "string" ? new Date(media.timestamp) : null;
+      return [{
+        mediaId: id,
+        permalink,
+        caption: typeof media.caption === "string" ? media.caption.slice(0, CAPTION_CHARS) : null,
+        postedAt: at && Number.isFinite(at.getTime()) ? at.toISOString() : null,
+        mediaType: stringOrNull(media.media_type),
+        productType: stringOrNull(media.media_product_type),
+      }];
+    });
   }
 
   // ── Send (called ONLY by the API-layer send gate) ────────────────────────

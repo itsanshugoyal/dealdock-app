@@ -147,6 +147,10 @@ export const useEmailAccounts = (enabled = true) => useLazy("emailAccounts", () 
 export const useCommentLeads = () => useLazy("commentLeads", () => appStore.loadCommentLeads());
 export const useDeals = (status: "open" | "all" = "open", igAccountId?: string) => useLazy("deals", () => appStore.loadDeals({ status, igAccountId }), [status, igAccountId]);
 export const useRenewals = () => useLazy("renewals", () => appStore.loadRenewals());
+/** Flag postDetection: posts waiting for a yes or no (read from Instagram by the API). */
+export const usePostSuggestions = (enabled = true) => useLazy("postSuggestions", () => appStore.loadPostSuggestions(), [], enabled);
+/** Flag paymentDetection: messages that read like a payment, matched to a deal. */
+export const usePaymentHints = (enabled = true) => useLazy("paymentHints", () => appStore.loadPaymentHints(), [], enabled);
 /** Needs manage_settings: pass `enabled` false for seats that can't read it (the API answers 403). */
 export const useLeadSources = (enabled = true) => useLazy("leadSources", () => appStore.loadLeadSources(), [], enabled);
 /** Needs manage_settings: pass `enabled` false for seats that can't read it (the API answers 403). */

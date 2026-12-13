@@ -22,6 +22,13 @@ import {
   type ReviewDecision,
   type ReviewLinkDto,
   type ReviewLinkRequest,
+  PAYMENT_HINT_DAYS,
+  SUGGESTION_CAPTION_CHARS,
+  captionChecks,
+  matchPayment,
+  matchPost,
+  type PaymentHintDto,
+  type PostSuggestionDto,
   canReplyPrivately,
   checkScam,
   computeInvoice,
@@ -110,7 +117,7 @@ import {
   applyChip, applyInstruction, asEmail, baseDraft, SIGNOFF, DAY, dealDraft, DEMO_ACCOUNT_ID, DEMO_ACCOUNTS, DEMO_BILL_TO, DEMO_BILLING, DEMO_CREATOR, DEMO_EMAIL_INBOX, DEMO_GOAL_MINOR, DEMO_LEAK_BASELINE_MINOR, demoPdf,
   DEMO_MONEY, DEMO_SCANNED, DEMO_TIMEZONE, HOUR, learnedSignals, measureStyle, MINUTE, offerFor, SAMPLE_INBOUND,
   saleConversation, SEED_SALES, SEED_THREADS, seedOffers, seedRules, seedSamples, styleCardFrom, suggestDealFrom, toneWav, wavDataUrl, wavDurationMs,
-  WEEKLY_MATCH, WEEKLY_SENT, DEMO_INSTAGRAM_PROFILE, type DraftSubject, type SeedThread,
+  WEEKLY_MATCH, WEEKLY_SENT, DEMO_INSTAGRAM_PROFILE, demoPaymentMessages, demoRecentPosts, type DraftSubject, type SeedThread,
 } from "./demo-data";
 import { invoiceDueDefault, liveInvoices, usagePriceFor, whoFrom } from "./deals";
 import { leadPaymentsOf, leadSourcesView, seedPipeline, type DemoLeadEvent } from "./demo-pipeline";
@@ -175,6 +182,10 @@ interface DemoState {
   knowledge?: Record<string, { knowledge: CreatorKnowledge; updatedAt: string }>;
   /** Instagram profiles read so far (preview instagramProfileSync), by creator account; absent in older sessions. */
   instagramProfiles?: Record<string, InstagramProfile>;
+  /** The creator's answer per demo post (preview postDetection), by media id; absent until one is answered. */
+  postAnswers?: Record<string, "confirmed" | "dismissed">;
+  /** Messages the creator said aren't payments (preview paymentDetection); absent until one is dismissed. */
+  paymentHintsDismissed?: string[];
   refreshedAt: string;
   lastDistilledAt: string;
   consent: Record<string, { granted: boolean; consentedAt: string | null; revokedAt: string | null }>;
@@ -286,6 +297,9 @@ class DemoStore implements AppStoreApi {
       ledgerView: this.ledgerAccountInvalid ? failed(IDLE, "Creator not found.", 404) : ready(ledgerViewOf(state, this.ledgerMonth ?? currentMonth, this.ledgerAccount)),
       emailAccounts: has("emailAccounts") ? ready({ accounts: state.emailAccounts ?? [], available: true }) : IDLE,
       commentLeads: has("commentLeads") ? ready(commentLeadsOf(state)) : IDLE,
+      // As the API: a route that doesn't exist while its preview is off.
+      postSuggestions: !has("postSuggestions") ? IDLE : demoFeatures().postDetection ? ready(postSuggestionsOf(state, now)) : failed(IDLE, "This isn't available.", 404),
+      paymentHints: !has("paymentHints") ? IDLE : demoFeatures().paymentDetection ? ready(paymentHintsOf(state, now)) : failed(IDLE, "This isn't available.", 404),
       deals: has("deals") ? ready((state.deals ?? []).filter((deal) => (this.dealsQuery.status === "all" || isDealOpen(deal)) && (!this.dealsQuery.igAccountId || deal.igAccountId === this.dealsQuery.igAccountId)).map((deal) => withPaid(deal, state.ledger))) : IDLE,
       // The API's rule (core renewalsDue) on the org's calendar.
       renewals: has("renewals") ? ready(renewalsDue((state.deals ?? []).map((deal) => withPaid(deal, state.ledger)), now, state.settings.timezone).map(({ deal, festive }) => ({ deal, festive }))) : IDLE,
@@ -1164,6 +1178,56 @@ class DemoStore implements AppStoreApi {
     this.audit("deal.updated", { threadId: deal.threadId, handle: deal.counterpartyHandle });
     this.emit();
     return withPaid(next, this.s.ledger);
+  }
+
+  // ── Posts and payments noticed (previews postDetection, paymentDetection), as the API ──
+
+  loadPostSuggestions(): Promise<PostSuggestionDto[] | null> { return this.load("postSuggestions"); }
+  async scanPosts(): Promise<PostSuggestionDto[]> {
+    await this.init();
+    if (!demoFeatures().postDetection) throw demoError(404, "feature_disabled", "This isn't available.");
+    return (await this.loadPostSuggestions()) ?? [];
+  }
+  async confirmPostSuggestion(id: string) {
+    await this.init();
+    if (!demoFeatures().postDetection) throw demoError(404, "feature_disabled", "This isn't available.");
+    const now = Date.now();
+    const suggestion = postSuggestionsOf(this.s, now).find((item) => item.id === id);
+    if (!suggestion) throw demoError(409, "suggestion_closed", "This post was already answered.");
+    const deal = this.deal(suggestion.dealId);
+    const item = deal.terms.deliverables.find((entry) => entry.id === suggestion.deliverableId);
+    if (!item) throw demoError(404, "not_found", "This deliverable isn't on the deal any more.");
+    const live = { ...withStatus(item, "posted", now), postUrl: suggestion.permalink, postedAt: suggestion.postedAt ?? new Date(now).toISOString() };
+    const brief = deal.terms.brief ? { ...deal.terms.brief, checked: [...new Set([...deal.terms.brief.checked, ...suggestion.checks.brief])] } : deal.terms.brief;
+    const disclosure = [...new Set([...deal.terms.disclosure, ...suggestion.checks.disclosure])];
+    const next: DealDto = { ...deal, terms: this.dealTerms({ deliverables: deal.terms.deliverables.map((entry) => (entry.id === item.id ? live : entry)), brief, disclosure }, deal.terms), updatedAt: new Date(now).toISOString() };
+    this.saveDeal(next);
+    this.s.postAnswers = { ...(this.s.postAnswers ?? {}), [suggestion.id.replace(/^post-/, "")]: "confirmed" };
+    this.audit("post.confirmed", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+    return withPaid(next, this.s.ledger);
+  }
+  async dismissPostSuggestion(id: string) {
+    await this.init();
+    if (!demoFeatures().postDetection) throw demoError(404, "feature_disabled", "This isn't available.");
+    const suggestion = postSuggestionsOf(this.s, Date.now()).find((item) => item.id === id);
+    if (!suggestion) return;
+    this.s.postAnswers = { ...(this.s.postAnswers ?? {}), [suggestion.id.replace(/^post-/, "")]: "dismissed" };
+    const deal = this.deal(suggestion.dealId);
+    this.audit("post.dismissed", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+  }
+  loadPaymentHints(): Promise<PaymentHintDto[] | null> { return this.load("paymentHints"); }
+  async dismissPaymentHint(id: string) {
+    await this.init();
+    if (!demoFeatures().paymentDetection) throw demoError(404, "feature_disabled", "This isn't available.");
+    const hint = paymentHintsOf(this.s, Date.now()).find((item) => item.id === id);
+    this.s.paymentHintsDismissed = [...new Set([...(this.s.paymentHintsDismissed ?? []), id])];
+    if (hint) {
+      const deal = this.deal(hint.dealId);
+      this.audit("payment_hint.dismissed", { threadId: hint.threadId, handle: deal.counterpartyHandle });
+    }
+    this.emit();
   }
 
   // ── Brand review (preview brandReview), as the API ─────────────────────
@@ -2324,6 +2388,50 @@ function rosterOf(state: DemoState, threads: DemoThread[], mtd: DemoLedgerEntry[
       reviewQueueSize: mine.filter((thread) => thread.routedTo === "review_queue" && !thread.reviewed).length,
     };
   });
+}
+
+/** The API's post matching (core matchPost) on the demo's recent posts: one open question per deliverable. */
+function postSuggestionsOf(state: DemoState, now: number): PostSuggestionDto[] {
+  const answered = state.postAnswers ?? {};
+  const deals = (state.deals ?? []).filter((deal) => deal.igAccountId === DEMO_ACCOUNT_ID);
+  const waiting = new Set<string>();
+  const suggestions: PostSuggestionDto[] = [];
+  for (const post of demoRecentPosts(now)) {
+    if (answered[post.mediaId]) continue;
+    const open = deals.map((deal) => ({ ...deal, terms: { ...deal.terms, deliverables: deal.terms.deliverables.filter((item) => !waiting.has(`${deal.id}:${item.id}`)) } }));
+    const found = matchPost(post, DEMO_ACCOUNT_ID, open);
+    if (!found) continue;
+    waiting.add(`${found.deal.id}:${found.item.id}`);
+    suggestions.push({
+      id: `post-${post.mediaId}`, igAccountId: DEMO_ACCOUNT_ID, dealId: found.deal.id, deliverableId: found.item.id, permalink: post.permalink,
+      caption: post.caption ? post.caption.slice(0, SUGGESTION_CAPTION_CHARS) : null, postedAt: post.postedAt, mediaType: post.mediaType,
+      reasons: found.reasons, checks: captionChecks(post.caption, found.deal.terms.brief ?? null, found.deal.counterpartyHandle), createdAt: post.postedAt ?? new Date(now).toISOString(),
+    });
+  }
+  return suggestions;
+}
+
+/** The API's payment reading (core matchPayment) on the demo's inbound messages and its bank alert: one hint per deal, its newest. */
+function paymentHintsOf(state: DemoState, now: number): PaymentHintDto[] {
+  const dismissed = new Set(state.paymentHintsDismissed ?? []);
+  const deals = (state.deals ?? []).map((deal) => withPaid(deal, state.ledger));
+  const since = now - PAYMENT_HINT_DAYS * DAY;
+  const messages = [
+    ...state.threads.flatMap((thread) => thread.messages.filter((message) => message.direction === "inbound" && message.sentAt >= since).map((message) => ({ id: message.id, threadId: thread.id, text: message.text, at: new Date(message.sentAt).toISOString() }))),
+    ...demoPaymentMessages(now),
+  ].filter((message) => !dismissed.has(message.id)).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const hinted = new Set<string>();
+  const hints: PaymentHintDto[] = [];
+  for (const message of messages) {
+    const found = matchPayment(message, deals, state.money.currency);
+    if (!found || hinted.has(found.deal.id)) continue;
+    hinted.add(found.deal.id);
+    hints.push({
+      id: message.id, dealId: found.deal.id, invoiceId: found.invoiceId, threadId: message.threadId, sameThread: message.threadId !== null && message.threadId === found.deal.threadId,
+      amountMinor: found.signal.amountMinor, currencyCode: found.signal.currencyCode, excerpt: found.signal.excerpt, at: message.at,
+    });
+  }
+  return hints;
 }
 
 /** GET /comment-leads as the API answers it: every creator's keywords, leads newest first, skipped ones left out. */

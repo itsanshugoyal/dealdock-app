@@ -187,6 +187,14 @@ Off until tried with a pilot brand; needs `dealsWorkspace` (links are made on th
 - **Read from the conversation.** When a brand's latest message reads like an approval or a change request of a draft that's with them, the conversation offers "Mark approved" or "Count a revision", never a silent change.
 - Review tint for the suggestion; "Approved" and stage tags in info, never emerald.
 
+### 4.6 Posts and payments Docky noticed (`postDetection`, `paymentDetection`, 14 December)
+
+Both off until checked on real accounts. Each is a question with a yes and a no; nothing changes until the creator answers, and nothing is sent.
+
+- **New posts (`postDetection`).** DealDock reads the creator's last 25 posts when Today or a deal page opens (at most every 30 minutes per account). A post is asked about when it tags the brand, uses their code or their hashtag, plus enough else (#ad, posted around the go-live date, the right format) to be sure, and only for a deliverable that isn't live yet. Today's "New posts" asks "Is this the 2 reels for Pune Run Expo?" with the caption, why Docky thinks so and "View post"; the deal page asks under the deliverable ("Docky spotted a post that looks like this one."). "Yes, it's live" sets the deliverable Live with the post's link and ticks the brief and disclosure items the caption shows (the toast says which); "Not this" means DealDock never asks about that post again.
+- **Looks paid (`paymentDetection`).** A message that reads like money arrived ("Payment done, UTR …", a bank alert naming the brand) on an open deal shows on Today and on the deal page, with the amount, the sentence and where it came from. A message in the deal's own conversation counts on its words; any other needs the exact amount a deal owes or an invoice's total. "will pay" and "not yet" never count. "Mark paid" opens the usual sheet (the invoice the amount matched, else the open one), so the creator still says what arrived; "Not a payment" hides it. Emerald on the Mark paid button only: the hint is a question, not money.
+- **Ready to invoice** (with `dealsWorkspace` and `invoices`). Today lists deals where everything is delivered and nothing is billed yet: "All 3 delivered · ₹80,000 to invoice", opening the deal.
+
 ## 5. Accessibility
 
 - Contrast: every text token passes WCAG AA (4.5:1) at small sizes on white, canvas, inset and its own tint in both themes; the app has a clean axe (wcag2a/aa) scan in demo mode. White text on the dark hero stays at or above 55% opacity for captions only.

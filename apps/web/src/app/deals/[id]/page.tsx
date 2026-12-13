@@ -12,6 +12,7 @@ import { useMinuteClock } from "../../../lib/keyboard";
 import { appStore, useApp, useDeals, useFeature, useMoneyContext } from "../../../lib/use-demo";
 import { BriefChecklist, DeliverableCard } from "../../../components/deal-work";
 import { DealCards, ProofSheet } from "../../../components/deals";
+import { PaymentHintLine } from "../../../components/detection";
 import { MoneyValue } from "../../../components/ui/money-value";
 import { LargeTitle } from "../../../components/kit";
 import { buttonClasses } from "../../../components/ui/button-classes";
@@ -90,6 +91,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
           )}
         </section>
         <BriefChecklist deal={deal} />
+        <PaymentHintLine deal={deal} now={now} />
         <section aria-labelledby="money-heading">
           <h2 id="money-heading" className="mb-2 px-1 text-heading text-ink">Money and terms</h2>
           <DealCards deals={[deal]} now={now} moneyOnly />

@@ -30,6 +30,11 @@ export const AUDIT_ACTIONS = [
   // Renewal prompts: "Not now" on pitching a brand again, or the pitch copied to send outside DealDock
   "deal.renewal_dismissed",
   "deal.renewal_copied",
+  // A post read from Instagram (flag postDetection): confirmed as a deliverable, or not
+  "post.confirmed",
+  "post.dismissed",
+  // A payment read from a message (flag paymentDetection) that wasn't one
+  "payment_hint.dismissed",
   // Invoices
   "invoice.created",
   "invoice.voided",

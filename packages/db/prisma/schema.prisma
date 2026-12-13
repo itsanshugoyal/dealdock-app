@@ -304,6 +304,7 @@ model Seat {
   deals          Deal[]
   invoices       Invoice[]
   reviewLinks    DeliverableReview[]
+  postDecisions  PostSuggestion[]
   reviews        Classification[] @relation("ReviewedBy")
   auditLogs      AuditLog[]
   pushSubs       PushSubscription[]
@@ -354,6 +355,9 @@ model IgAccount {
   instagramProfileFetchedAt DateTime?
   // The creator chose to show those numbers (followers, engagement) on their public rate card.
   rateCardStats             Boolean   @default(false)
+  // Post detection (flag postDetection): when the API last read this account's recent posts.
+  postsScannedAt            DateTime?
+  postSuggestions           PostSuggestion[]
 
   org        Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner      IgAccount?           @relation("ChannelOwner", fields: [ownerAccountId], references: [id], onDelete: SetNull)
@@ -439,6 +443,8 @@ model Message {
   text        String
   sentAt      DateTime
   raw         Json?
+  // Payment detection (flag paymentDetection): the creator said this message isn't a payment.
+  paymentHintDismissedAt DateTime?
 
   // Provenance — outbound only (null for inbound; enforced by a SQL CHECK).
   origin             MessageOrigin?
@@ -627,6 +633,7 @@ model Deal {
   ledgerEntries LedgerEntry[]
   invoices    Invoice[]
   reviews     DeliverableReview[]
+  postSuggestions PostSuggestion[]
   // Deletion reaches a deal without a conversation (and its invoices) through its account.
   igAccount   IgAccount    @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
 
@@ -759,6 +766,47 @@ model DeliverableReview {
   createdBy Seat? @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
 
   @@index([orgId, dealId])
+}
+
+// ── Post detection: a recent post DealDock thinks is a deliverable (flag postDetection) ──
+
+enum PostSuggestionStatus {
+  suggested
+  confirmed
+  dismissed
+}
+
+model PostSuggestion {
+  id              String               @id @default(cuid())
+  orgId           String
+  igAccountId     String
+  /** Instagram's media id: each post is asked about once. */
+  mediaId         String
+  permalink       String
+  /** The caption's start, to recognise the post. */
+  caption         String?
+  postedAt        DateTime?
+  mediaType       String?
+  dealId          String
+  /** DealDeliverable.id inside Deal.terms. */
+  deliverableId   String
+  /** MatchReason[]: why it looks like the deliverable. */
+  reasons         Json
+  /** CaptionChecks: what the caption shows of the brief and disclosure checklist. */
+  checks          Json
+  status          PostSuggestionStatus @default(suggested)
+  decidedAt       DateTime?
+  decidedBySeatId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deal      Deal      @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  igAccount IgAccount @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
+  decidedBy Seat?     @relation(fields: [decidedBySeatId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, mediaId])
+  @@index([orgId, status])
 }
 
 // ── Voice, ignore list, audit ────────────────────────────────────────────

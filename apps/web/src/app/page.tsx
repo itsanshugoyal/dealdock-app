@@ -15,6 +15,7 @@ import { CommentLeadsToday, useCommentLeadsLine } from "../components/comment-le
 import { DealDetailSheet, DealRow } from "../components/deals";
 import { DueRow } from "../components/deal-work";
 import { BrandAnswers } from "../components/brand-review";
+import { NewPosts, PaymentHints, ReadyToInvoice } from "../components/detection";
 import { SetupCard, ShortcutRow, TodayBriefing } from "../components/docky-brief";
 import { RightsAndResults } from "../components/rights-results";
 import { CopyPitchSheet, RenewalRow } from "../components/renewals";
@@ -200,7 +201,10 @@ export default function Today() {
             </Group>
           )}
 
+          <PaymentHints deals={deals.data ?? []} now={now || Date.now()} creatorOf={dealCreator} />
           <BrandAnswers deals={deals.data ?? []} now={now || Date.now()} creatorOf={dealCreator} />
+          <NewPosts deals={deals.data ?? []} now={now || Date.now()} creatorOf={dealCreator} />
+          <ReadyToInvoice deals={deals.data ?? []} creatorOf={dealCreator} />
           {dealsWorkspace ? (
             dueSoon.length > 0 && (
               <Group id="due" title={<>Due this week <span className="ml-1 text-ink-3">{dueSoon.length}</span></>} description="Drafts, go-lives and deliverables from your deals." action={<GroupLink href="/deals">All deals</GroupLink>}>

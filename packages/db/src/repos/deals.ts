@@ -18,6 +18,20 @@ import {
   renewalsDue,
   DELIVERABLE_STATUSES,
   REVIEW_LINK_DAYS,
+  BRIEF_ITEM_IDS,
+  DISCLOSURE_ITEMS,
+  MATCH_REASONS,
+  PAYMENT_HINT_DAYS,
+  POST_SCAN_MINUTES,
+  SUGGESTION_CAPTION_CHARS,
+  captionChecks,
+  matchPayment,
+  matchPost,
+  postShortcode,
+  type CurrencyCode,
+  type PaymentHintDto,
+  type PostSuggestionDto,
+  type RecentPost,
   deliverableStatus,
   isDelivered,
   reviewAnswerable,
@@ -998,4 +1012,208 @@ export async function decideReview(token: string, decision: ReviewDecision, now 
     const row = await tx.deliverableReview.findUniqueOrThrow({ where: { id: found.id }, select: PUBLIC_REVIEW_SELECT });
     return toPublicReview(row);
   });
+}
+
+// ── Post detection (flag postDetection) ──────────────────────────────────
+
+const POST_SUGGESTION_SELECT = {
+  id: true, igAccountId: true, dealId: true, deliverableId: true, permalink: true, caption: true, postedAt: true, mediaType: true, reasons: true, checks: true, createdAt: true,
+} satisfies Prisma.PostSuggestionSelect;
+type PostSuggestionRow = Prisma.PostSuggestionGetPayload<{ select: typeof POST_SUGGESTION_SELECT }>;
+
+const asList = <T extends string>(value: unknown, allowed: readonly T[]): T[] => (Array.isArray(value) ? value.filter((item): item is T => allowed.includes(item as T)) : []);
+
+function toPostSuggestion(row: PostSuggestionRow): PostSuggestionDto {
+  const checks = (row.checks ?? {}) as { brief?: unknown; disclosure?: unknown };
+  return {
+    id: row.id,
+    igAccountId: row.igAccountId,
+    dealId: row.dealId,
+    deliverableId: row.deliverableId,
+    permalink: row.permalink,
+    caption: row.caption,
+    postedAt: row.postedAt?.toISOString() ?? null,
+    mediaType: row.mediaType,
+    reasons: asList(row.reasons, MATCH_REASONS),
+    checks: { brief: asList(checks.brief, BRIEF_ITEM_IDS), disclosure: asList(checks.disclosure, DISCLOSURE_ITEMS.map((item) => item.id)) },
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Claim an account's post read: true at most once every POST_SCAN_MINUTES,
+ * so two tabs (or two seats) don't both spend the account's Graph budget.
+ */
+export async function claimPostScan(orgId: OrgId, igAccountId: string, now = new Date()): Promise<boolean> {
+  const since = new Date(now.getTime() - POST_SCAN_MINUTES * 60_000);
+  const claimed = await prisma.igAccount.updateMany({
+    where: { id: igAccountId, orgId, OR: [{ postsScannedAt: null }, { postsScannedAt: { lt: since } }] },
+    data: { postsScannedAt: now },
+  });
+  return claimed.count === 1;
+}
+
+/**
+ * An account's recent posts, matched to its running deals' deliverables.
+ * Each post is asked about once (by media id), a post already linked to a
+ * deliverable never is, and a deliverable has one open question at a time.
+ * Returns how many new suggestions there are.
+ */
+export async function recordRecentPosts(orgId: OrgId, igAccountId: string, posts: readonly RecentPost[]): Promise<number> {
+  if (posts.length === 0) return 0;
+  const [asked, pending, rows] = await Promise.all([
+    prisma.postSuggestion.findMany({ where: { orgId, mediaId: { in: posts.map((post) => post.mediaId) } }, select: { mediaId: true } }),
+    prisma.postSuggestion.findMany({ where: { orgId, igAccountId, status: "suggested" }, select: { dealId: true, deliverableId: true } }),
+    prisma.deal.findMany({ where: { orgId, igAccountId, deletedAt: null, stage: { not: "cancelled" } }, select: DEAL_SELECT }),
+  ]);
+  const deals = rows.map(toDealDto);
+  const seen = new Set(asked.map((row) => row.mediaId));
+  const linked = new Set(deals.flatMap((deal) => deal.terms.deliverables.map((item) => (item.postUrl ? postShortcode(item.postUrl) : null))).filter((code): code is string => code !== null));
+  const waiting = new Set(pending.map((row) => `${row.dealId}:${row.deliverableId}`));
+  const data: Prisma.PostSuggestionCreateManyInput[] = [];
+  for (const post of posts) {
+    const code = postShortcode(post.permalink);
+    if (seen.has(post.mediaId) || (code && linked.has(code))) continue;
+    // Deliverables already waiting on an answer sit this post out.
+    const open = deals.map((deal) => ({ ...deal, terms: { ...deal.terms, deliverables: deal.terms.deliverables.filter((item) => !waiting.has(`${deal.id}:${item.id}`)) } }));
+    const found = matchPost(post, igAccountId, open);
+    if (!found) continue;
+    waiting.add(`${found.deal.id}:${found.item.id}`);
+    const checks = captionChecks(post.caption, found.deal.terms.brief ?? null, found.deal.counterpartyHandle);
+    data.push({
+      orgId, igAccountId, mediaId: post.mediaId, permalink: post.permalink,
+      caption: post.caption ? post.caption.slice(0, SUGGESTION_CAPTION_CHARS) : null,
+      postedAt: post.postedAt ? new Date(post.postedAt) : null,
+      mediaType: post.mediaType,
+      dealId: found.deal.id, deliverableId: found.item.id,
+      reasons: found.reasons as unknown as Prisma.InputJsonValue,
+      checks: checks as unknown as Prisma.InputJsonValue,
+    });
+  }
+  if (data.length === 0) return 0;
+  return (await prisma.postSuggestion.createMany({ data, skipDuplicates: true })).count;
+}
+
+/** Posts waiting for the creator's yes or no, newest first; ones whose deliverable went live another way drop out. */
+export async function listPostSuggestions(orgId: OrgId): Promise<PostSuggestionDto[]> {
+  const rows = await prisma.postSuggestion.findMany({
+    where: { orgId, status: "suggested", deal: { deletedAt: null, stage: { not: "cancelled" } } },
+    orderBy: [{ postedAt: "desc" }, { createdAt: "desc" }],
+    take: 20,
+    select: { ...POST_SUGGESTION_SELECT, deal: { select: { terms: true } } },
+  });
+  return rows.flatMap((row) => {
+    let terms: DealTerms;
+    try {
+      terms = normalizeDealTerms(row.deal.terms);
+    } catch {
+      return [];
+    }
+    const item = terms.deliverables.find((entry) => entry.id === row.deliverableId);
+    return item && !isDelivered(item) && !item.postUrl ? [toPostSuggestion(row)] : [];
+  });
+}
+
+/**
+ * The creator's yes: the deliverable goes live with the post's link and date,
+ * and what the caption showed is ticked on the brief and disclosure checklist.
+ * 409 when it was already answered or the deliverable already has a post.
+ */
+export async function confirmPostSuggestion(orgId: OrgId, seatId: string, suggestionId: string, now = new Date()): Promise<DealDto> {
+  await requireSeatInOrg(orgId, seatId);
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.postSuggestion.findFirst({ where: { id: suggestionId, orgId }, select: { ...POST_SUGGESTION_SELECT, status: true, mediaId: true } });
+    if (!row) throw new DomainError("post suggestion not found", 404);
+    if (row.status !== "suggested") throw new DomainError("post suggestion already answered", 409);
+    const deal = await lockDeal(tx, orgId, row.dealId);
+    const current = normalizeDealTerms(deal.terms);
+    const item = current.deliverables.find((entry) => entry.id === row.deliverableId);
+    if (!item) throw new DomainError("deliverable not on deal", 404);
+    if (item.postUrl) throw new DomainError("deliverable already has a post", 409);
+    const postedAt = (row.postedAt ?? now).toISOString();
+    const live: DealDeliverable = { ...withStatus(item, "posted", now), postUrl: row.permalink, postedAt };
+    const { checks } = toPostSuggestion(row);
+    const brief = current.brief ? { ...current.brief, checked: [...new Set([...current.brief.checked, ...checks.brief])] } : current.brief;
+    const disclosure = [...new Set([...current.disclosure, ...checks.disclosure])];
+    const terms = termsOf({ deliverables: current.deliverables.map((entry) => (entry.id === item.id ? live : entry)), brief, disclosure }, current);
+    const updated = await tx.deal.update({ where: { id: deal.id }, data: { terms: terms as unknown as Prisma.InputJsonValue }, select: DEAL_SELECT });
+    await tx.postSuggestion.update({ where: { id: row.id }, data: { status: "confirmed", decidedAt: now, decidedBySeatId: seatId } });
+    await writeAudit(tx, { orgId, seatId, action: "post.confirmed", entityType: "deal", entityId: deal.id, detail: { deliverableId: item.id, mediaId: row.mediaId, ticked: [...checks.brief, ...checks.disclosure] } });
+    return toDealDto(updated);
+  });
+}
+
+/** The creator's no: the post isn't asked about again. 404 when it isn't this org's. */
+export async function dismissPostSuggestion(orgId: OrgId, seatId: string, suggestionId: string, now = new Date()): Promise<void> {
+  await requireSeatInOrg(orgId, seatId);
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.postSuggestion.findFirst({ where: { id: suggestionId, orgId }, select: { status: true, dealId: true, deliverableId: true, mediaId: true } });
+    if (!row) throw new DomainError("post suggestion not found", 404);
+    if (row.status !== "suggested") return;
+    await tx.postSuggestion.update({ where: { id: suggestionId }, data: { status: "dismissed", decidedAt: now, decidedBySeatId: seatId } });
+    await writeAudit(tx, { orgId, seatId, action: "post.dismissed", entityType: "deal", entityId: row.dealId, detail: { deliverableId: row.deliverableId, mediaId: row.mediaId } });
+  });
+}
+
+// ── Payment detection (flag paymentDetection) ────────────────────────────
+
+/** Words a payment message uses, to narrow the read before the rules run. */
+const PAYMENT_WORDS = ["paid", "payment", "credited", "transferred", "transfer", "remitt", "utr", "neft", "imps", "rtgs", "received"];
+const PAYMENT_MESSAGES_READ = 200;
+
+/**
+ * Messages from the last PAYMENT_HINT_DAYS that read like a payment, each
+ * matched to the open deal it most likely pays: one hint per deal, its
+ * newest. Messages the creator said aren't payments stay out.
+ */
+export async function listPaymentHints(orgId: OrgId, now = new Date()): Promise<PaymentHintDto[]> {
+  const deals = (await prisma.deal.findMany({ where: { orgId, deletedAt: null, stage: { in: [...OPEN_DEAL_STAGES] } }, select: DEAL_SELECT })).map(toDealDto);
+  if (deals.length === 0) return [];
+  const [messages, org] = await Promise.all([
+    prisma.message.findMany({
+      where: {
+        orgId, direction: "inbound", paymentHintDismissedAt: null,
+        sentAt: { gte: new Date(now.getTime() - PAYMENT_HINT_DAYS * DAY_MS) },
+        OR: PAYMENT_WORDS.map((word) => ({ text: { contains: word, mode: "insensitive" as const } })),
+      },
+      orderBy: { sentAt: "desc" },
+      take: PAYMENT_MESSAGES_READ,
+      select: { id: true, threadId: true, text: true, sentAt: true },
+    }),
+    prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { currencyCode: true } }),
+  ]);
+  const hinted = new Set<string>();
+  const hints: PaymentHintDto[] = [];
+  for (const message of messages) {
+    const found = matchPayment({ threadId: message.threadId, text: message.text, at: message.sentAt.toISOString() }, deals, org.currencyCode as CurrencyCode);
+    if (!found || hinted.has(found.deal.id)) continue;
+    hinted.add(found.deal.id);
+    hints.push({
+      id: message.id, dealId: found.deal.id, invoiceId: found.invoiceId, threadId: message.threadId, sameThread: message.threadId === found.deal.threadId,
+      amountMinor: found.signal.amountMinor, currencyCode: found.signal.currencyCode, excerpt: found.signal.excerpt, at: message.sentAt.toISOString(),
+    });
+  }
+  return hints;
+}
+
+/** "Not a payment": the message isn't read for one again. 404 when it isn't this org's. */
+export async function dismissPaymentHint(orgId: OrgId, seatId: string, messageId: string, now = new Date()): Promise<void> {
+  await requireSeatInOrg(orgId, seatId);
+  await prisma.$transaction(async (tx) => {
+    const message = await tx.message.findFirst({ where: { id: messageId, orgId }, select: { threadId: true, paymentHintDismissedAt: true } });
+    if (!message) throw new DomainError("message not found", 404);
+    if (message.paymentHintDismissedAt) return;
+    await tx.message.update({ where: { id: messageId }, data: { paymentHintDismissedAt: now } });
+    await writeAudit(tx, { orgId, seatId, action: "payment_hint.dismissed", entityType: "message", entityId: messageId, detail: { threadId: message.threadId } });
+  });
+}
+
+/** Instagram accounts worth reading posts for: connected and active, with a deal agreed in the last 180 days. */
+export async function listPostScanAccounts(orgId: OrgId, now = new Date()): Promise<string[]> {
+  const rows = await prisma.igAccount.findMany({
+    where: { orgId, platform: "instagram", status: "active", deals: { some: { deletedAt: null, stage: { not: "cancelled" }, agreedAt: { gte: new Date(now.getTime() - 180 * DAY_MS) } } } },
+    orderBy: { id: "asc" },
+    select: { id: true },
+  });
+  return rows.map((row) => row.id);
 }

@@ -42,6 +42,8 @@ export function emptySnapshot(state: LoadState, epoch = 0): AppSnapshot {
     ledgerView: IDLE,
     deals: IDLE,
     renewals: IDLE,
+    postSuggestions: IDLE,
+    paymentHints: IDLE,
     leadSources: IDLE,
     billingProfile: IDLE,
     emailAccounts: IDLE,

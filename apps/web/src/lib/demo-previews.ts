@@ -12,6 +12,8 @@ export const DEMO_PREVIEWS = [
   { name: "creatorKnowledge", label: "About you", description: "Your niche, audience, usual terms and FAQs, so drafts know you." },
   { name: "brandReview", label: "Brand approvals", description: "Send a brand a private link to your draft; they approve it or ask for changes without signing in." },
   { name: "instagramProfileSync", label: "Instagram profile", description: "Followers, engagement, bio and website read from your profile, answers from your deals, and your numbers on your rate card." },
+  { name: "postDetection", label: "Posts from Instagram", description: "When you post a deal's reel or post, DealDock asks if it's the one. Yes sets it live and ticks what the caption shows." },
+  { name: "paymentDetection", label: "Payments from messages", description: "A \"payment done\" message or a bank's credit alert matched to the deal it pays, with Mark paid one tap away." },
 ] as const satisfies ReadonlyArray<{ name: FeatureName; label: string; description: string }>;
 export type DemoPreviewName = (typeof DEMO_PREVIEWS)[number]["name"];
 

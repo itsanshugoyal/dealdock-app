@@ -1,5 +1,5 @@
 import { postShortcode } from "../provider";
-import type { RawInstagramProfile } from "@dealdock/core";
+import type { RawInstagramProfile, RecentPost } from "@dealdock/core";
 import type {
   ConnectedAccount,
   InboundEvent,
@@ -152,6 +152,15 @@ export class MockInstagramAdapter implements MessagingProvider {
       profilePictureUrl: null,
       media: [2, 6, 11].map((days, index) => ({ timestamp: new Date(now - days * 86_400_000).toISOString(), likeCount: 1_400 + index * 300, commentsCount: 40 + index * 10 })),
     };
+  }
+
+  /** Two recent posts: a sponsored reel that tags a brand with a code, and an everyday photo. */
+  async listRecentPosts(_account: ConnectedAccount): Promise<RecentPost[]> {
+    const now = this.now().getTime();
+    return [
+      { mediaId: "17900000000000001", permalink: "https://www.instagram.com/reel/MOCKREEL01/", caption: "#ad Race day with @punerunexpo! Use DIYA15 for 15% off #RunPune", postedAt: new Date(now - 3 * 3_600_000).toISOString(), mediaType: "VIDEO", productType: "REELS" },
+      { mediaId: "17900000000000002", permalink: "https://www.instagram.com/p/MOCKPOST02/", caption: "Sunday long run, done.", postedAt: new Date(now - 2 * 86_400_000).toISOString(), mediaType: "IMAGE", productType: "FEED" },
+    ];
   }
 
   private receipt(kind: "sent" | "audio" | "file" | "private", target: SendTarget): SendReceipt {

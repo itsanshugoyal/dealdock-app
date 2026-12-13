@@ -27,6 +27,7 @@ import {
   type VoiceRuleScope,
   type VoiceSampleDto,
   type RawInstagramProfile,
+  type RecentPost,
 } from "@dealdock/core";
 import { contentOf, usagePriceFor } from "./deals";
 import { bytesToBase64 } from "./wav";
@@ -69,6 +70,26 @@ export const DEMO_INSTAGRAM_PROFILE: RawInstagramProfile = {
     commentsCount: [188, 96, 241, 122, 84, 310, 131, 102, 167, 149, 77, 205][index]!,
   })),
 };
+/**
+ * Diya's last posts as the demo "reads" them (preview postDetection): the Pune
+ * Run Expo reel, with their tag, code and hashtag, and an everyday photo.
+ * Fictional links on instagram.com's real shape.
+ */
+export function demoRecentPosts(now: number): RecentPost[] {
+  return [
+    { mediaId: "17900000000000301", permalink: "https://www.instagram.com/reel/DEMOEXPO1/", caption: "#ad Race-day kit check with @punerunexpo 🏃‍♀️ Everything I'm wearing on Sunday, and what's in the bag. Use DIYA15 for 15% off your expo pass. #PuneRunExpo", postedAt: new Date(now - 3 * 3_600_000).toISOString(), mediaType: "VIDEO", productType: "REELS" },
+    { mediaId: "17900000000000302", permalink: "https://www.instagram.com/p/DEMORUN2/", caption: "Sunday long run, done. 18 km and a very big breakfast.", postedAt: new Date(now - 2 * 86_400_000).toISOString(), mediaType: "IMAGE", productType: "FEED" },
+  ];
+}
+
+/**
+ * A bank's credit alert in Diya's email (preview paymentDetection): it matches
+ * the Pune Run Expo balance invoice to the rupee. Fictional bank and numbers.
+ */
+export function demoPaymentMessages(now: number): Array<{ id: string; threadId: string | null; text: string; at: string }> {
+  return [{ id: "demo-bank-alert-1", threadId: null, text: "Dear customer, INR 66,080.00 has been credited to your a/c XX4821 by NEFT from PUNE RUN EXPO PVT LTD. Ref UTR N349260001234. Available balance is not shown for your security.", at: new Date(now - 5 * 3_600_000).toISOString() }];
+}
+
 /** Conversations the demo Leak Scan "reads" (the fixture corpus size). */
 export const DEMO_SCANNED = 214;
 

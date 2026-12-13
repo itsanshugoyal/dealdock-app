@@ -26,6 +26,8 @@ import {
   type DealUpdateRequest,
   type DealBriefTerms,
   type PublicReviewDto,
+  type PaymentHintDto,
+  type PostSuggestionDto,
   type ReviewDecision,
   type ReviewLinkDto,
   type ReviewLinkRequest,
@@ -491,8 +493,8 @@ export class ApiStore implements AppStoreApi {
    */
   private markStale(...changed: SliceKey[]) {
     const next: Partial<Record<SliceKey, Slice<unknown>>> = {};
-    // Whatever changes deals can change which brands are due a renewal pitch.
-    const keys = changed.includes("deals") && !changed.includes("renewals") ? [...changed, "renewals" as const] : changed;
+    // Whatever changes deals can change which brands are due a renewal pitch, and which posts and payments are still questions.
+    const keys = changed.includes("deals") ? [...new Set<SliceKey>([...changed, "renewals", "postSuggestions", "paymentHints"])] : changed;
     for (const key of keys) {
       this.staleAt.set(key, this.seq);
       this.forget(key);
@@ -1044,6 +1046,35 @@ export class ApiStore implements AppStoreApi {
       : response.status === 429 ? "Too many tries. Wait a minute, then try again."
       : "That didn't go through. Try again in a moment.";
     throw Object.assign(new Error(message), { status: response.status });
+  }
+
+  // ── Posts and payments noticed (flags postDetection, paymentDetection) ──
+
+  loadPostSuggestions() {
+    return this.loadSlice("postSuggestions", "/posts/suggestions", (raw) => arr(obj(raw).suggestions) as PostSuggestionDto[]);
+  }
+  async scanPosts() {
+    const result = await this.request<{ suggestions?: unknown }>("/posts/scan", jsonInit("POST", {}));
+    const suggestions = arr(result?.suggestions) as PostSuggestionDto[];
+    this.replaceSlice("postSuggestions", suggestions);
+    return suggestions;
+  }
+  async confirmPostSuggestion(id: string) {
+    const deal = await this.write<DealDto>(`/posts/suggestions/${enc(id)}/confirm`, jsonInit("POST", {}), (saved) => {
+      this.patchSlice("postSuggestions", (items) => items.filter((item) => item.id !== id));
+      this.applyDeal(saved);
+    });
+    await this.settle({ thread: deal.threadId ?? undefined, stale: ["deals"] });
+    return deal;
+  }
+  async dismissPostSuggestion(id: string) {
+    await this.write(`/posts/suggestions/${enc(id)}/dismiss`, jsonInit("POST", {}), () => this.patchSlice("postSuggestions", (items) => items.filter((item) => item.id !== id)));
+  }
+  loadPaymentHints() {
+    return this.loadSlice("paymentHints", "/deals/payment-hints", (raw) => arr(obj(raw).hints) as PaymentHintDto[]);
+  }
+  async dismissPaymentHint(id: string) {
+    await this.write(`/deals/payment-hints/${enc(id)}/dismiss`, jsonInit("POST", {}), () => this.patchSlice("paymentHints", (items) => items.filter((item) => item.id !== id)));
   }
 
   // ── About you ──────────────────────────────────────────────────────────

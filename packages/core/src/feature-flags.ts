@@ -60,6 +60,16 @@ export const FEATURE_FLAGS = {
     default: false,
     description: "A private link a creator puts in their reply so a brand can approve a draft or ask for changes without signing in; approvals move the deliverable on.",
   },
+  postDetection: {
+    env: "FEATURE_POST_DETECTION_ENABLED",
+    default: false,
+    description: "Reads the creator's recent reels and posts (instagram_business_basic, in the API) and asks whether one is a deal's deliverable; a yes sets it live and ticks what the caption shows.",
+  },
+  paymentDetection: {
+    env: "FEATURE_PAYMENT_DETECTION_ENABLED",
+    default: false,
+    description: "Reads recent messages for a payment (\"payment done, UTR…\", a bank's credit alert) matched to the deal it pays, and offers Mark paid; nothing is recorded until the creator confirms.",
+  },
 } as const satisfies Record<string, { env: string; default: boolean; description: string }>;
 
 export type FeatureName = keyof typeof FEATURE_FLAGS;

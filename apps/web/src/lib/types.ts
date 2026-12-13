@@ -28,6 +28,8 @@ import type {
   DealReadDto,
   DealBriefTerms,
   PublicReviewDto,
+  PostSuggestionDto,
+  PaymentHintDto,
   ReviewDecision,
   ReviewLinkDto,
   ReviewLinkRequest,
@@ -394,6 +396,10 @@ export interface AppSnapshot {
   deals: Slice<DealDto[]>;
   /** GET /renewals: brands to pitch again (Today). */
   renewals: Slice<RenewalDto[]>;
+  /** GET /posts/suggestions (flag postDetection): recent posts that look like a deal's deliverable. */
+  postSuggestions: Slice<PostSuggestionDto[]>;
+  /** GET /deals/payment-hints (flag paymentDetection): messages that read like a payment, matched to a deal. */
+  paymentHints: Slice<PaymentHintDto[]>;
   /** GET /lead-sources: connected booking and payment tools, and what they reported that matched no conversation. */
   leadSources: Slice<LeadSourcesResponse>;
   /** GET /settings/billing-profile: the workspace's, or one creator's (falling back to the workspace's). */
@@ -537,6 +543,18 @@ export interface AppStoreApi {
   loadPublicReview(token: string): Promise<PublicReviewDto | null>;
   /** The brand's answer on that page, without a session. */
   decideReview(token: string, decision: ReviewDecision): Promise<PublicReviewDto>;
+  /** Flag postDetection: posts waiting for a yes or no. */
+  loadPostSuggestions(): Promise<PostSuggestionDto[] | null>;
+  /** Flag postDetection: read the creator's recent posts (the API reads each account at most every 30 minutes), then list what's waiting. */
+  scanPosts(): Promise<PostSuggestionDto[]>;
+  /** Yes: the deliverable goes live with that post, and what its caption shows is ticked. Nothing is sent. */
+  confirmPostSuggestion(id: string): Promise<DealDto>;
+  /** No: the post isn't asked about again. */
+  dismissPostSuggestion(id: string): Promise<void>;
+  /** Flag paymentDetection: messages that read like a payment, matched to the deal they pay. */
+  loadPaymentHints(): Promise<PaymentHintDto[] | null>;
+  /** "Not a payment": the message isn't read for one again. */
+  dismissPaymentHint(id: string): Promise<void>;
   /** About you (flag creatorKnowledge); without an account, the solo creator's. */
   loadKnowledge(igAccountId?: string): Promise<KnowledgeResponse | null>;
   saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge): Promise<KnowledgeResponse>;

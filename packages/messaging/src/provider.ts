@@ -1,4 +1,4 @@
-import type { DeliverableMetrics, MessageDirection, MessageSource, RawInstagramProfile } from "@dealdock/core";
+import type { DeliverableMetrics, MessageDirection, MessageSource, RawInstagramProfile, RecentPost } from "@dealdock/core";
 
 /**
  * MessagingProvider — the single seam between DealDock and any DM platform.
@@ -212,6 +212,15 @@ export interface MessagingProvider {
    * @throws TokenExpiredError / RateBudgetExceededError like other reads.
    */
   getAccountProfile?(account: ConnectedAccount): Promise<RawInstagramProfile | null>;
+
+  /**
+   * The account's recent reels and feed posts, newest first, with captions:
+   * what DealDock matches to deliverables (flag postDetection). Stories can't
+   * be listed. instagram_business_basic only. Token-bearing read: API process
+   * only, within the account's budget.
+   * @throws TokenExpiredError / RateBudgetExceededError like other reads.
+   */
+  listRecentPosts?(account: ConnectedAccount): Promise<RecentPost[]>;
 }
 
 /** A post's results as the platform reports them (lifetime totals); null where it returned no number. */
@@ -224,13 +233,5 @@ export interface MediaInsights {
   metrics: DeliverableMetrics;
 }
 
-/** The shortcode in an Instagram post link (/p/, /reel/, /reels/, /tv/, with or without the handle first), or null. */
-export function postShortcode(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "https:" || !/(?:^|\.)instagram\.com$/i.test(parsed.hostname)) return null;
-    return /^\/(?:[A-Za-z0-9._]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]{5,40})(?:\/|$)/.exec(parsed.pathname)?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
+/** The shortcode in an Instagram post link: the rule lives in core, where post detection uses it too. */
+export { postShortcode } from "@dealdock/core";

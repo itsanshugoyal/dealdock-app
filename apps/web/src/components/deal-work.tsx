@@ -13,6 +13,7 @@ import { atHandle, pluralize } from "../lib/format";
 import { appStore, useFeature, useMoneyContext } from "../lib/use-demo";
 import { Tag } from "./kit";
 import { ReviewLine } from "./brand-review";
+import { PostQuestionLine } from "./detection";
 import { Button } from "./ui/button";
 import { cx } from "./ui/cx";
 import { Select, TextArea, TextField } from "./ui/field";
@@ -133,6 +134,7 @@ export function DeliverableCard({ deal, item, now }: { deal: DealDto; item: Deal
         </div>
       </div>
       <ReviewLine deal={deal} item={item} now={now} />
+      <PostQuestionLine deal={deal} item={item} now={now} />
       {editing && <DeliverableSheet deal={deal} item={item} onClose={() => setEditing(false)} />}
     </li>
   );
