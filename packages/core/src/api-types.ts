@@ -210,6 +210,10 @@ export interface KnowledgeResponse {
   /** Filled from paid deals, newest first; never typed in. */
   pastBrands: string[];
   updatedAt: string | null;
+  /** Flag instagramProfileSync: the profile last read from Instagram (null until the first read). Absent while the flag is off. */
+  instagram?: import("./instagram-profile").InstagramProfile | null;
+  /** Answers worked out from the creator's own deals, for empty fields only. Absent while instagramProfileSync is off. */
+  suggestions?: import("./instagram-profile").KnowledgeSuggestion[];
 }
 
 export interface DraftDto {
@@ -514,6 +518,19 @@ export interface PublicRateCard {
   /** Org locale, so amounts read the way the creator writes them (lakh grouping in en-IN). */
   locale: string;
   offers: PublicRateCardOffer[];
+  /** Flag instagramProfileSync, and only when the creator turned it on: their Instagram numbers, as a media kit. */
+  stats?: PublicRateCardStats | null;
+}
+
+/** The media kit numbers on a public rate card: the creator's own public figures, never audience details. */
+export interface PublicRateCardStats {
+  followers: number | null;
+  engagementPercent: number | null;
+  avgLikes: number | null;
+  avgComments: number | null;
+  postsPerWeek: number | null;
+  mediaCount: number | null;
+  fetchedAt: string;
 }
 
 /** POST /offers/rate-card (create or rotate) and DELETE /offers/rate-card/:igAccountId (turn off). */
@@ -521,6 +538,8 @@ export interface RateCardLinkResponse {
   igAccountId: string;
   /** Null once turned off. */
   token: string | null;
+  /** Flag instagramProfileSync: the card shows the creator's Instagram numbers. Absent while the flag is off. */
+  showStats?: boolean;
 }
 
 // ── Insights (Today + Revenue screens) ────────────────────────────────────

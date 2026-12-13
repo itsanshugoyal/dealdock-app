@@ -14,7 +14,8 @@ import {
 } from "@dealdock/messaging";
 import { connectGraphAccount, disconnectAccount, getOrganization } from "@dealdock/db";
 import { requireAuth } from "../auth";
-import { isCommentLeadsEnabled, isInsightsEnabled, isUnifiedLoginEnabled } from "../feature-flags";
+import { isCommentLeadsEnabled, isFeatureEnabled, isInsightsEnabled, isUnifiedLoginEnabled } from "../feature-flags";
+import { syncInstagramProfile } from "../instagram-profile";
 import { instagramGraphBase } from "../graph";
 import { AccountRef, requireIgAccount, requirePermission, requireWritable } from "../guards";
 
@@ -127,13 +128,18 @@ export async function igRoutes(app: FastifyInstance) {
     for (const profile of profiles) {
       try {
         await subscribeToInstagramWebhooks({ graphBase: instagramGraphBase() }, accessToken, profile.userId, isCommentLeadsEnabled() ? ["comments", "messages"] : ["messages"]);
-        connected.push(await connectGraphAccount(orgId as never, {
+        const account = await connectGraphAccount(orgId as never, {
           igUserId: profile.userId,
           handle: profile.username,
           accountType: type === "BUSINESS" ? "business" : "creator",
           accessToken,
           expiresIn,
-        }));
+        });
+        connected.push(account);
+        // Profile sync (flag instagramProfileSync): About you fills itself from the profile. Best-effort, after the redirect.
+        if (isFeatureEnabled("instagramProfileSync")) {
+          void syncInstagramProfile(orgId as never, account.id, req.log).catch((err: Error) => req.log.warn({ err: err.name }, "ig: profile sync after connect failed"));
+        }
       } catch (err) {
         // The first failure is the caller's answer (e.g. the tier cap); a later one keeps what's connected.
         if (!connected.length) {

@@ -50,6 +50,11 @@ export const FEATURE_FLAGS = {
     default: false,
     description: "About you: niche, audience, default terms, what you won't promote and FAQs that drafts use, plus its optional setup item.",
   },
+  instagramProfileSync: {
+    env: "FEATURE_INSTAGRAM_PROFILE_SYNC_ENABLED",
+    default: false,
+    description: "Reads the creator's own Instagram profile (bio, website, followers, recent posts' likes and comments) with instagram_business_basic, so About you and the rate card fill themselves.",
+  },
 } as const satisfies Record<string, { env: string; default: boolean; description: string }>;
 
 export type FeatureName = keyof typeof FEATURE_FLAGS;

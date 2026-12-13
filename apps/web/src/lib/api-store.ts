@@ -1014,6 +1014,13 @@ export class ApiStore implements AppStoreApi {
   saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge) {
     return this.write<KnowledgeResponse>("/knowledge", jsonInit("PUT", { igAccountId, knowledge }), (saved) => this.replaceSlice("knowledge", saved));
   }
+  refreshInstagramProfile(igAccountId?: string) {
+    return this.write<KnowledgeResponse>("/knowledge/instagram/refresh", jsonInit("POST", igAccountId ? { igAccountId } : {}), (saved) => this.replaceSlice("knowledge", saved));
+  }
+  async setRateCardStats(igAccountId: string, show: boolean) {
+    await this.write<{ igAccountId: string; show: boolean }>(`/offers/rate-card/${enc(igAccountId)}/stats`, jsonInit("PUT", { show }), (result) =>
+      this.patchSlice("settings", (settings) => ({ ...settings, accounts: settings.accounts.map((account) => (account.id === result.igAccountId ? { ...account, rateCardStats: result.show } : account)) })));
+  }
 
   // ── Your voice ─────────────────────────────────────────────────────────
 
@@ -1572,7 +1579,7 @@ function toSettings(raw: unknown): SettingsView {
     accounts: arr(row.accounts).filter((item) => obj(item).provider !== "gmail").map((item) => {
       const account = obj(item);
       const status = account.status === "disconnected" || account.status === "token_expired" ? account.status : "active";
-      return { id: str(account.id), handle: str(account.handle), status, provider: str(account.provider) || "instagram_graph", rateCardToken: str(account.rateCardToken) || null };
+      return { id: str(account.id), handle: str(account.handle), status, provider: str(account.provider) || "instagram_graph", rateCardToken: str(account.rateCardToken) || null, rateCardStats: account.rateCardStats === true };
     }),
     voiceConsent: arr(row.voiceConsent).map((item) => { const consent = obj(item); return { igAccountId: str(consent.igAccountId), consented: Boolean(consent.consented) }; }),
     deletionRequestedAt: iso(row.deletionRequestedAt),

@@ -26,6 +26,7 @@ import {
   type VoiceRuleDto,
   type VoiceRuleScope,
   type VoiceSampleDto,
+  type RawInstagramProfile,
 } from "@dealdock/core";
 import { contentOf, usagePriceFor } from "./deals";
 import { bytesToBase64 } from "./wav";
@@ -51,6 +52,23 @@ export const DEMO_ACCOUNTS = [
   { id: "ig-demo-ira", handle: "ira.wanders" },
 ];
 export const DEMO_ACCOUNT_ID = DEMO_ACCOUNTS[0]!.id;
+
+/** Diya's Instagram profile as the demo "reads" it (preview instagramProfileSync): fictional numbers, a reserved .example site. */
+export const DEMO_INSTAGRAM_PROFILE: RawInstagramProfile = {
+  username: "diya.moves",
+  name: "Diya Mehra",
+  biography: "Running and strength coach in Pune 🏃‍♀️ Marathon prep, mobility, real food. Collabs: DM or email",
+  website: "https://diya.example/kit",
+  followersCount: 142_800,
+  mediaCount: 486,
+  profilePictureUrl: null,
+  // Twelve recent posts, two to three a week: likes and comments only.
+  media: [1, 3, 6, 8, 10, 13, 15, 17, 20, 22, 25, 27].map((daysAgo, index) => ({
+    timestamp: new Date(Date.UTC(2026, 11, 14) - daysAgo * 86_400_000).toISOString(),
+    likeCount: [5_210, 3_980, 6_420, 4_150, 3_620, 7_840, 4_400, 3_910, 5_060, 4_720, 3_380, 5_590][index]!,
+    commentsCount: [188, 96, 241, 122, 84, 310, 131, 102, 167, 149, 77, 205][index]!,
+  })),
+};
 /** Conversations the demo Leak Scan "reads" (the fixture corpus size). */
 export const DEMO_SCANNED = 214;
 

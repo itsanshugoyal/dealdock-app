@@ -190,7 +190,7 @@ export async function getOrgSettings(orgId: OrgId) {
       monthlyGoalMinor: true,
       igAccounts: {
         orderBy: [{ connectedAt: "asc" }, { id: "asc" }],
-        select: { id: true, handle: true, status: true, provider: true, rateCardToken: true, voice: { select: { consentedAt: true, revokedAt: true } } },
+        select: { id: true, handle: true, status: true, provider: true, rateCardToken: true, rateCardStats: true, voice: { select: { consentedAt: true, revokedAt: true } } },
       },
     },
   });
@@ -201,7 +201,7 @@ export async function getOrgSettings(orgId: OrgId) {
     timezone: org.timezone,
     nudgeDelayDays: org.nudgeDelayDays,
     // The rate-card token is the creator's own link, for every seat that drafts their replies.
-    accounts: org.igAccounts.map(({ id, handle, status, provider, rateCardToken }) => ({ id, handle, status, provider, rateCardToken })),
+    accounts: org.igAccounts.map(({ id, handle, status, provider, rateCardToken, rateCardStats }) => ({ id, handle, status, provider, rateCardToken, rateCardStats })),
     voiceConsent: voiceConsentOf(org.igAccounts),
     deletionRequestedAt: org.deletionRequestedAt,
     monthlyGoalMinor: org.monthlyGoalMinor === null ? null : minorUnitsToNumber(org.monthlyGoalMinor, "monthlyGoalMinor"),

@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { CURRENCY_SYMBOL, DEFAULT_LOCALE, formatMoneyExact, parseMoneyInput, type CurrencyCode } from "@dealdock/core";
-import { ArrowLeft, ArrowRight, AudioLines, Camera, Check, CheckCheck, ChevronDown, Eye, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
-import { atHandle } from "../../lib/format";
+import { ArrowLeft, ArrowRight, AudioLines, Camera, Check, CheckCheck, ChevronDown, ChevronRight, Eye, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
+import { atHandle, compactCount } from "../../lib/format";
 import { EMAIL_ERRORS, PILOT_CONTACT, currencyForTimeZone, friendlyConnectError, nextStep, pilotInviteHelp, progressIndex, progressSteps, stepFromQuery, type Step } from "../../lib/onboarding-flow";
 import { errorMessage } from "../../lib/snapshot";
-import { IS_DEMO_MODE, appStore, useApp, useEmailAccounts, useFeature, useOnboarding } from "../../lib/use-demo";
+import { IS_DEMO_MODE, appStore, useApp, useEmailAccounts, useFeature, useKnowledge, useMoneyContext, useOnboarding } from "../../lib/use-demo";
 import type { LeakScanSummary } from "../../lib/types";
 import { Docky } from "../../components/docky";
 import { LabelDot, Logo } from "../../components/kit";
@@ -691,6 +691,8 @@ function Reveal() {
         </div>
       )}
 
+      <ProfilePayoff />
+
       <div className="relative mt-auto flex flex-col gap-3 pt-10">
         {biggest ? (
           <button type="button" onClick={() => router.push(`/thread/${biggest.threadId}`)} className="dd-press flex h-[56px] w-full items-center justify-center gap-2 rounded-full bg-hero-accent text-button text-on-hero-accent shadow-[0_16px_40px_-12px_rgba(47,213,142,0.8)]">
@@ -701,6 +703,30 @@ function Reveal() {
         <p className="flex items-center justify-center gap-1.5 text-caption text-white/45"><CheckCheck aria-hidden size={14} />Review each conversation before replying. Nothing sends without you.</p>
       </div>
     </div>
+  );
+}
+
+/** Profile sync (flags creatorKnowledge and instagramProfileSync): what Docky read from Instagram, so About you never asks for it. */
+function ProfilePayoff() {
+  const about = useFeature("creatorKnowledge");
+  const sync = useFeature("instagramProfileSync");
+  const knowledge = useKnowledge(undefined, about && sync);
+  const { locale } = useMoneyContext();
+  const profile = about && sync ? knowledge.data?.instagram ?? null : null;
+  if (!profile) return null;
+  const facts = [
+    profile.followers !== null ? `${compactCount(profile.followers, locale)} followers` : null,
+    profile.engagementPercent !== null ? `${profile.engagementPercent}% engagement` : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <Link href="/about-you" className="dd-press relative mt-7 flex items-center gap-3 rounded-[22px] bg-white/[0.05] px-4 py-3.5 ring-1 ring-white/10 hover:bg-white/10">
+      <Avatar handle={profile.username} src={profile.pictureUrl} size={44} channel="instagram" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-semibold text-white">Docky read your Instagram profile</span>
+        <span className="block text-caption text-white/60">{facts ? `${facts}. ` : ""}About you is filled from it, so you won&apos;t be asked.</span>
+      </span>
+      <ChevronRight aria-hidden size={18} className="shrink-0 text-white/50" />
+    </Link>
   );
 }
 

@@ -16,7 +16,7 @@ import { prisma } from "../client";
 import { minorUnitsToNumber } from "../money";
 import type { OrgId } from "../org-id";
 import { creatorAccountOf } from "../seat-scope";
-import { isFeatureEnabled, parseKnowledge, type CreatorKnowledge } from "@dealdock/core";
+import { isFeatureEnabled, parseInstagramProfile, parseKnowledge, withInstagramProfile, type CreatorKnowledge } from "@dealdock/core";
 import { pastBrandsOf } from "./knowledge";
 import { channelOf, listActiveExclusivities } from "./deals";
 import { hasVoiceConsent } from "../voice-consent";
@@ -192,7 +192,7 @@ export async function getCreatorContext(
           select: { id: true, key: true, text: true, scope: true, status: true, source: true, evidence: true },
         })
       : Promise.resolve([]),
-    prisma.igAccount.findFirst({ where: { id: igAccountId, orgId }, select: { rateCardToken: true, knowledge: true } }),
+    prisma.igAccount.findFirst({ where: { id: igAccountId, orgId }, select: { rateCardToken: true, knowledge: true, instagramProfile: true } }),
   ]);
   // About you (flag creatorKnowledge): only while the feature is on does it reach a prompt.
   const withKnowledge = isFeatureEnabled("creatorKnowledge");
@@ -223,7 +223,15 @@ export async function getCreatorContext(
     measured: measuredOf(styleCard),
     styleOverrides: consented ? ((voice?.styleOverrides as Partial<StyleCard> | null) ?? null) : null,
     learningPaused: voice?.learningPaused ?? false,
-    ...(withKnowledge ? { knowledge: parseKnowledge(account?.knowledge ?? null), pastBrands } : {}),
+    // With profile sync on, Instagram's numbers fill what the creator left empty; what they typed wins.
+    ...(withKnowledge
+      ? {
+          knowledge: isFeatureEnabled("instagramProfileSync")
+            ? withInstagramProfile(parseKnowledge(account?.knowledge ?? null), parseInstagramProfile(account?.instagramProfile ?? null))
+            : parseKnowledge(account?.knowledge ?? null),
+          pastBrands,
+        }
+      : {}),
   };
 }
 

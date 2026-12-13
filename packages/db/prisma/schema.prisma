@@ -348,6 +348,11 @@ model IgAccount {
   // About you (flag creatorKnowledge): what drafts know about this creator (CreatorKnowledgeSchema). Null until saved.
   knowledge          Json?
   knowledgeUpdatedAt DateTime?
+  // Instagram profile sync (flag instagramProfileSync): InstagramProfileSchema, read by the API with this account's token. Null until the first read.
+  instagramProfile          Json?
+  instagramProfileFetchedAt DateTime?
+  // The creator chose to show those numbers (followers, engagement) on their public rate card.
+  rateCardStats             Boolean   @default(false)
 
   org        Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner      IgAccount?           @relation("ChannelOwner", fields: [ownerAccountId], references: [id], onDelete: SetNull)

@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
-import { CreatorKnowledgeSchema, knowledgeSections, type CreatorKnowledge, type KnowledgeResponse } from "@dealdock/core";
+import { CreatorKnowledgeSchema, instagramFills, knowledgeSections, withInstagramProfile, type CreatorKnowledge, type KnowledgeResponse, type ProfileField } from "@dealdock/core";
 import { CalendarDays, ChevronDown, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ABOUT_SECTIONS, countFrom, listFrom, type AboutSectionId } from "../../lib/about-you";
 import { formatDate } from "../../lib/format";
 import { appStore, useApp, useCan, useFeature, useKnowledge, useMoneyContext } from "../../lib/use-demo";
 import { Group, LargeTitle, Tag } from "../../components/kit";
+import { DealSuggestions, FromInstagram, InstagramProfileCard } from "../../components/instagram-profile";
+import { useMinuteClock } from "../../lib/keyboard";
 import { DockyMark } from "../../components/docky";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Skeleton } from "../../components/ui/feedback";
@@ -39,6 +41,7 @@ function AboutYou() {
   const knowledge = useKnowledge(account, enabled);
   const canEdit = useCan("manage_settings") === true;
   const [editing, setEditing] = useState<Editing>(null);
+  const now = useMinuteClock() || Date.now();
   const data = knowledge.data;
   // Links like /about-you#faqs (from a draft's "Add it") land once the sections exist.
   const ready = Boolean(data);
@@ -70,7 +73,9 @@ function AboutYou() {
     />
   ) : null;
 
-  const progress = data ? knowledgeSections(data.knowledge) : null;
+  // Profile sync: Instagram's numbers count where the creator left a field empty.
+  const shown = data ? withInstagramProfile(data.knowledge, data.instagram ?? null) : null;
+  const progress = shown ? knowledgeSections(shown) : null;
   return (
     <div className="mx-auto w-full max-w-[920px] pb-12">
       <LargeTitle
@@ -91,6 +96,8 @@ function AboutYou() {
                 {" "}Prices live in <Link href={account ? `/offers?account=${encodeURIComponent(account)}` : "/offers"} className="font-semibold text-brand underline-offset-2 hover:underline">Offers</Link>.
               </p>
             </div>
+            <InstagramProfileCard data={data} canEdit={canEdit} now={now} />
+            <DealSuggestions data={data} canEdit={canEdit} />
             <Sections data={data} canEdit={canEdit} onEdit={setEditing} />
           </>
         )}
@@ -101,7 +108,9 @@ function AboutYou() {
 }
 
 function Sections({ data, canEdit, onEdit }: { data: KnowledgeResponse; canEdit: boolean; onEdit: (editing: Editing) => void }) {
-  const { you, audience, defaults, wontDo, busy, faqs } = data.knowledge;
+  const fills = new Set(instagramFills(data.knowledge, data.instagram ?? null));
+  const { you, audience, defaults, wontDo, busy, faqs } = withInstagramProfile(data.knowledge, data.instagram ?? null);
+  const ig = (field: ProfileField, value: ReactNode) => (value !== null && fills.has(field) ? <>{value}<FromInstagram /></> : value);
   const { locale, timezone } = useMoneyContext();
   const count = new Intl.NumberFormat(locale);
   const section = (id: AboutSectionId) => ABOUT_SECTIONS.find((item) => item.id === id)!;
@@ -116,19 +125,19 @@ function Sections({ data, canEdit, onEdit }: { data: KnowledgeResponse; canEdit:
           ["Niche", you.niche],
           ["Based in", you.city],
           ["Creates in", you.languages.join(", ") || null],
-          ["In your words", you.bio],
-          ["Media kit and links", you.links.length ? <span className="flex flex-col">{you.links.map((link) => <a key={link} href={link} target="_blank" rel="noreferrer" className="truncate text-brand underline-offset-2 hover:underline">{link.replace(/^https:\/\//, "")}</a>)}</span> : null],
+          ["In your words", ig("bio", you.bio)],
+          ["Media kit and links", ig("links", you.links.length ? <span className="flex flex-col">{you.links.map((link) => <a key={link} href={link} target="_blank" rel="noreferrer" className="truncate text-brand underline-offset-2 hover:underline">{link.replace(/^https:\/\//, "")}</a>)}</span> : null)],
         ]} />
       </Group>
 
       <Group id="audience" title={section("audience").title} description={section("audience").description} action={edit("audience", Object.values(audience).some((value) => (Array.isArray(value) ? value.length > 0 : value !== null)))}>
         <Facts rows={[
-          ["Followers", audience.followers === null ? null : count.format(audience.followers)],
+          ["Followers", ig("followers", audience.followers === null ? null : count.format(audience.followers))],
           ["Average views per reel", audience.avgViews === null ? null : count.format(audience.avgViews)],
           ["Top cities", audience.topCities.join(", ") || null],
           ["Age", audience.ageRange],
           ["Gender split", audience.genderSplit],
-          ["Engagement rate", audience.engagementPercent === null ? null : `${audience.engagementPercent}%`],
+          ["Engagement rate", ig("engagementPercent", audience.engagementPercent === null ? null : `${audience.engagementPercent}%`)],
         ]} />
       </Group>
 

@@ -43,6 +43,9 @@ export const AUDIT_ACTIONS = [
   // The private rate-card link: made (or replaced, which ends the old one) and turned off
   "rate_card.link_created",
   "rate_card.link_turned_off",
+  // Its Instagram numbers (flag instagramProfileSync), shown or hidden by the creator
+  "rate_card.stats_shown",
+  "rate_card.stats_hidden",
   // Writing voice
   "voice.consent_granted",
   "voice.consent_revoked",

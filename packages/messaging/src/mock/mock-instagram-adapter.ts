@@ -1,4 +1,5 @@
 import { postShortcode } from "../provider";
+import type { RawInstagramProfile } from "@dealdock/core";
 import type {
   ConnectedAccount,
   InboundEvent,
@@ -136,6 +137,21 @@ export class MockInstagramAdapter implements MessagingProvider {
   async getMediaInsights(_account: ConnectedAccount, postUrl: string): Promise<MediaInsights | null> {
     const shortcode = postShortcode(postUrl);
     return shortcode ? { mediaId: `mock-media-${shortcode}`, permalink: postUrl, mediaType: "VIDEO", postedAt: null, metrics: { ...MOCK_INSIGHTS } } : null;
+  }
+
+  /** A fixed profile and three recent posts, so About you's Instagram card runs without Meta. */
+  async getAccountProfile(account: ConnectedAccount): Promise<RawInstagramProfile | null> {
+    const now = this.now().getTime();
+    return {
+      username: account.handle || "mock.creator",
+      name: "Mock Creator",
+      biography: "Fitness and food · Pune · DMs for collabs",
+      website: "https://example.com/kit",
+      followersCount: 48_200,
+      mediaCount: 318,
+      profilePictureUrl: null,
+      media: [2, 6, 11].map((days, index) => ({ timestamp: new Date(now - days * 86_400_000).toISOString(), likeCount: 1_400 + index * 300, commentsCount: 40 + index * 10 })),
+    };
   }
 
   private receipt(kind: "sent" | "audio" | "file" | "private", target: SendTarget): SendReceipt {

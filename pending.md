@@ -166,6 +166,7 @@ Order, DNS values and vendor details are in [the go-live guide](docs/go-live-202
   - [ ] `dealRead` (`FEATURE_DEAL_READ_ENABLED`): check the read on real brand messages and emails, especially budgets and the rate-card quote, before turning it on. The column (`Classification.dealRead`, migration `202612130001_deal_read`) stays empty while it's off.
   - [ ] `dealsWorkspace` (`FEATURE_DEALS_WORKSPACE_ENABLED`): try the deliverable statuses and the brief with a pilot creator on a phone.
   - [ ] `creatorKnowledge` (`FEATURE_CREATOR_KNOWLEDGE_ENABLED`): migration `202612130002_creator_knowledge` adds `IgAccount.knowledge`. Check that drafts use the facts and FAQ answers without inventing others, on the Claude and Groq pipelines, before turning it on.
+  - [ ] `instagramProfileSync` (`FEATURE_INSTAGRAM_PROFILE_SYNC_ENABLED`): migration `202612140001_instagram_profile` adds `IgAccount.instagramProfile`, `instagramProfileFetchedAt` and `rateCardStats`. Connect a real pilot account and check the numbers against the Instagram app (engagement is likes and comments per recent post over followers), that a hidden like count is left out, and that the rate card shows them only after the creator turns them on. Audience demographics stay behind `insights` (App Review).
 
 ## After validation
 

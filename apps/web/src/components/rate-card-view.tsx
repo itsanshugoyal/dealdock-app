@@ -7,6 +7,7 @@ import { dealTypeText } from "../lib/format";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, IS_DEMO_MODE } from "../lib/use-demo";
 import { HeroCard, Logo } from "./kit";
+import { MediaKitStats } from "./instagram-profile";
 import { Button } from "./ui/button";
 import { cx } from "./ui/cx";
 import { Skeleton } from "./ui/feedback";
@@ -81,6 +82,7 @@ function Card({ card }: { card: PublicRateCard }) {
           {card.offers.length ? `${card.offers.length} ${card.offers.length === 1 ? "offer" : "offers"} · prices in ${card.currencyCode}, before any tax` : "No offers are listed right now."}
         </p>
       </HeroCard>
+      {card.stats && <MediaKitStats stats={card.stats} locale={card.locale} />}
       {card.offers.length > 0 && (
         <ul aria-label="Offers" className="mt-5 flex flex-col gap-3">
           {card.offers.map((offer, index) => <OfferItem key={`${offer.name}-${index}`} offer={offer} ctx={ctx} />)}

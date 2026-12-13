@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { byDealUrgency, DEFAULT_NUDGE_DELAY_DAYS, dueWithin, isDealOpen, knowledgeSections, owedTotals, type DealDto } from "@dealdock/core";
+import { byDealUrgency, DEFAULT_NUDGE_DELAY_DAYS, dueWithin, isDealOpen, knowledgeSections, owedTotals, withInstagramProfile, type DealDto } from "@dealdock/core";
 import { BellRing, CheckCheck, ScanSearch } from "lucide-react";
 import { accountBigOneThreshold, byValueDesc, displayName, followUpDue, formatDate, isBigOne, needsYou, pluralize, toCheck, waitingLowMinor } from "../lib/format";
 import { dockyBrief, justWon, todayMood } from "../lib/docky-brief";
@@ -92,7 +92,7 @@ export default function Today() {
         pushOn: notifications.data.subscribed,
         sent: threads.some((thread) => !thread.unreplied),
         sold: dashboard.mtdDealCount > 0 || (deals.data?.length ?? 0) > 0,
-        aboutFilled: aboutStep && knowledge.data ? knowledgeSections(knowledge.data.knowledge).filled : null,
+        aboutFilled: aboutStep && knowledge.data ? knowledgeSections(withInstagramProfile(knowledge.data.knowledge, knowledge.data.instagram ?? null)).filled : null,
       })
     : null;
 

@@ -10,6 +10,7 @@ export const DEMO_PREVIEWS = [
   { name: "dealRead", label: "Docky's read", description: "What a brand asked, what your reply needs and what to watch, with your own price." },
   { name: "dealsWorkspace", label: "Deals and deliverables", description: "A Deals tab with each deliverable's status and dates, the brief checklist and Due this week on Today." },
   { name: "creatorKnowledge", label: "About you", description: "Your niche, audience, usual terms and FAQs, so drafts know you." },
+  { name: "instagramProfileSync", label: "Instagram profile", description: "Followers, engagement, bio and website read from your profile, answers from your deals, and your numbers on your rate card." },
 ] as const satisfies ReadonlyArray<{ name: FeatureName; label: string; description: string }>;
 export type DemoPreviewName = (typeof DEMO_PREVIEWS)[number]["name"];
 

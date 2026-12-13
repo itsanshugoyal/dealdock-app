@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { MessageSource } from "@dealdock/core";
+import type { MessageSource, RawInstagramProfile } from "@dealdock/core";
 import {
   postShortcode,
   RateBudgetExceededError,
@@ -55,6 +55,11 @@ const PROFILE_FIELDS = "name,username,profile_pic,follower_count,is_verified_use
 export const INSIGHT_METRICS = ["views", "reach", "likes", "comments", "shares", "saved"] as const;
 /** Pages of 50 recent media searched for a post before giving up: the posts a deal covers are recent. */
 const MEDIA_PAGES = 4;
+/** The account's own profile (instagram_business_basic): what About you reads instead of asking. */
+const ACCOUNT_FIELDS = "username,name,biography,website,followers_count,media_count,profile_picture_url";
+/** Recent feed posts for engagement: counts only, never captions or media. */
+const RECENT_MEDIA_FIELDS = "id,timestamp,like_count,comments_count";
+const RECENT_MEDIA_LIMIT = "25";
 
 interface GraphError {
   message?: string;
@@ -370,6 +375,37 @@ export class InstagramGraphAdapter implements MessagingProvider {
       mediaType: stringOrNull(match.media_type),
       postedAt: postedAt && Number.isFinite(postedAt.getTime()) ? postedAt.toISOString() : null,
       metrics: { views: read("views"), reach: read("reach"), likes: read("likes"), comments: read("comments"), shares: read("shares"), saves: read("saved") },
+    };
+  }
+
+  /**
+   * The connected account's profile and its recent posts' like and comment
+   * counts: two reads from the account's budget. Null when Instagram returns
+   * no username (the account is gone); token and budget errors throw.
+   */
+  async getAccountProfile(account: ConnectedAccount): Promise<RawInstagramProfile | null> {
+    const path = accountPath(account);
+    const body = await this.graphGet<Record<string, unknown>>(account, path, { fields: ACCOUNT_FIELDS });
+    const username = stringOrNull(body.username);
+    if (!username) return null;
+    type Media = { timestamp?: string; like_count?: unknown; comments_count?: unknown };
+    let media: Media[] = [];
+    try {
+      media = (await this.graphGet<{ data?: Media[] }>(account, `${path}/media`, { fields: RECENT_MEDIA_FIELDS, limit: RECENT_MEDIA_LIMIT })).data ?? [];
+    } catch (error) {
+      // The profile alone is still worth keeping; only token and budget errors stop the read.
+      if (error instanceof TokenExpiredError || error instanceof RateBudgetExceededError) throw error;
+    }
+    const num = (value: unknown) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null);
+    return {
+      username,
+      name: stringOrNull(body.name),
+      biography: stringOrNull(body.biography),
+      website: stringOrNull(body.website),
+      followersCount: num(body.followers_count),
+      mediaCount: num(body.media_count),
+      profilePictureUrl: stringOrNull(body.profile_picture_url),
+      media: media.map((item) => ({ timestamp: typeof item.timestamp === "string" ? item.timestamp : null, likeCount: num(item.like_count), commentsCount: num(item.comments_count) })),
     };
   }
 

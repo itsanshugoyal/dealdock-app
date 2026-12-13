@@ -5,7 +5,7 @@ import { LABEL_FOR_DEAL_TYPE, OFFER_ADD_ONS, parseMoneyInput, type DealType, typ
 import { ChevronDown, Copy, ExternalLink, Link2, LockKeyhole, Pencil, Plus, Tags } from "lucide-react";
 import { dealTypeText } from "../../lib/format";
 import { errorMessage } from "../../lib/snapshot";
-import { appStore, useCan, useMoneyContext, useOffers, useSettings } from "../../lib/use-demo";
+import { appStore, useCan, useFeature, useMoneyContext, useOffers, useSettings } from "../../lib/use-demo";
 import { LargeTitle } from "../../components/kit";
 import { Disclosure } from "../../components/sheet-parts";
 import { Button, buttonClasses } from "../../components/ui/button";
@@ -83,8 +83,11 @@ export default function OffersPage() {
  * and turn off; turning off (or making a new one) ends the old link at once.
  * Creators to pick from show on Roster only.
  */
-function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; handle: string; rateCardToken?: string | null }>; roster: boolean }) {
+function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; handle: string; rateCardToken?: string | null; rateCardStats?: boolean }>; roster: boolean }) {
   const canManage = useCan("manage_settings");
+  // Media kit (flag instagramProfileSync): the creator's Instagram numbers on the card, only when they turn it on.
+  const mediaKit = useFeature("instagramProfileSync");
+  const [showingStats, setShowingStats] = useState(false);
   const [chosen, setChosen] = useState(accounts[0]!.id);
   const [busy, setBusy] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
@@ -134,6 +137,19 @@ function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; hand
         <p className="mt-3 text-[14px] text-ink-2">No link yet. The workspace owner can make one here.</p>
       ) : (
         <Button className="mt-3" size="sm" variant="secondary" icon={Link2} loading={busy} loadingLabel="Making it…" onClick={() => void change(true)}>Create link</Button>
+      )}
+      {mediaKit && url && canManage !== false && (
+        <Switch
+          className="mt-3"
+          checked={Boolean(account.rateCardStats)}
+          disabled={showingStats}
+          label="Show my Instagram numbers"
+          description="Followers, engagement, average likes and posts a week from your profile, so the card works as a media kit. Never your audience details."
+          onChange={(show) => {
+            setShowingStats(true);
+            void toastAction(() => appStore.setRateCardStats(account.id, show), { success: show ? "Your numbers are on the card." : "Numbers taken off the card.", fallback: "That didn't save. Try again." }).finally(() => setShowingStats(false));
+          }}
+        />
       )}
       <ConfirmDialog open={confirmOff} onClose={() => setConfirmOff(false)} title="Turn off this link?" confirmLabel="Turn off link" cancelLabel="Keep it" destructive busy={busy} busyLabel="Turning off…" onConfirm={() => void change(false)}>
         Anyone who opens it sees that it&apos;s gone. You can make a new link any time; the old one won&apos;t come back.

@@ -255,7 +255,7 @@ export interface SettingsView {
   timezone: string;
   nudgeDelayDays: number;
   /** rateCardToken: the creator's private rate-card link (/rates/<token>); null when off. */
-  accounts: Array<{ id: string; handle: string; status: AccountStatus; provider: string; rateCardToken?: string | null }>;
+  accounts: Array<{ id: string; handle: string; status: AccountStatus; provider: string; rateCardToken?: string | null; /** Flag instagramProfileSync: the rate card shows their Instagram numbers. */ rateCardStats?: boolean }>;
   voiceConsent: Array<{ igAccountId: string; consented: boolean }>;
   deletionRequestedAt: string | null;
   monthlyGoalMinor: number | null;
@@ -528,6 +528,10 @@ export interface AppStoreApi {
   /** About you (flag creatorKnowledge); without an account, the solo creator's. */
   loadKnowledge(igAccountId?: string): Promise<KnowledgeResponse | null>;
   saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge): Promise<KnowledgeResponse>;
+  /** Flag instagramProfileSync: read the creator's Instagram profile again (at most every ten minutes); answers with About you. */
+  refreshInstagramProfile(igAccountId?: string): Promise<KnowledgeResponse>;
+  /** Flag instagramProfileSync: show or hide the creator's Instagram numbers on their rate card. */
+  setRateCardStats(igAccountId: string, show: boolean): Promise<void>;
 
   // Your voice (writing style)
   loadVoice(igAccountId?: string): Promise<VoiceStudio | null>;

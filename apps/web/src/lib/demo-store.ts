@@ -90,12 +90,15 @@ import {
   type VoiceRuleStatus,
   type VoiceSampleDto,
   type VoiceStudio,
+  knowledgeSuggestions,
+  summarizeInstagramProfile,
+  type InstagramProfile,
 } from "@dealdock/core";
 import {
   applyChip, applyInstruction, asEmail, baseDraft, SIGNOFF, DAY, dealDraft, DEMO_ACCOUNT_ID, DEMO_ACCOUNTS, DEMO_BILL_TO, DEMO_BILLING, DEMO_CREATOR, DEMO_EMAIL_INBOX, DEMO_GOAL_MINOR, DEMO_LEAK_BASELINE_MINOR, demoPdf,
   DEMO_MONEY, DEMO_SCANNED, DEMO_TIMEZONE, HOUR, learnedSignals, measureStyle, MINUTE, offerFor, SAMPLE_INBOUND,
   saleConversation, SEED_SALES, SEED_THREADS, seedOffers, seedRules, seedSamples, styleCardFrom, suggestDealFrom, toneWav, wavDataUrl, wavDurationMs,
-  WEEKLY_MATCH, WEEKLY_SENT, type DraftSubject, type SeedThread,
+  WEEKLY_MATCH, WEEKLY_SENT, DEMO_INSTAGRAM_PROFILE, type DraftSubject, type SeedThread,
 } from "./demo-data";
 import { invoiceDueDefault, liveInvoices, usagePriceFor, whoFrom } from "./deals";
 import { leadPaymentsOf, leadSourcesView, seedPipeline, type DemoLeadEvent } from "./demo-pipeline";
@@ -158,6 +161,8 @@ interface DemoState {
   commentLeads?: CommentLeadDto[];
   /** About you by creator account (preview creatorKnowledge); absent until one is saved. */
   knowledge?: Record<string, { knowledge: CreatorKnowledge; updatedAt: string }>;
+  /** Instagram profiles read so far (preview instagramProfileSync), by creator account; absent in older sessions. */
+  instagramProfiles?: Record<string, InstagramProfile>;
   refreshedAt: string;
   lastDistilledAt: string;
   consent: Record<string, { granted: boolean; consentedAt: string | null; revokedAt: string | null }>;
@@ -1081,7 +1086,13 @@ class DemoStore implements AppStoreApi {
         name: offer.name, dealType: offer.dealType, priceMinMinor: offer.priceMinMinor, priceMaxMinor: offer.priceMaxMinor,
         details: offer.details, link: offer.link, availability: offer.availability, addOns: offer.dealType === "brand" ? offer.addOns ?? null : null,
       })),
+      // As the API: the media kit numbers only with the preview on and the creator's say-so.
+      ...(demoFeatures().instagramProfileSync ? { stats: account.rateCardStats ? this.rateCardStats(account.id) : null } : {}),
     };
+  }
+  private rateCardStats(igAccountId: string): PublicRateCard["stats"] {
+    const profile = this.knowledgeOf(igAccountId).instagram;
+    return profile ? { followers: profile.followers, engagementPercent: profile.engagementPercent, avgLikes: profile.avgLikes, avgComments: profile.avgComments, postsPerWeek: profile.postsPerWeek, mediaCount: profile.mediaCount, fetchedAt: profile.fetchedAt } : null;
   }
 
   // ── Usage rights and proof of results ──────────────────────────────────
@@ -1535,9 +1546,37 @@ class DemoStore implements AppStoreApi {
     const saved = this.s.knowledge?.[igAccountId];
     const paid = (this.s.deals ?? []).filter((deal) => deal.igAccountId === igAccountId && deal.stage === "paid" && deal.dealType === "brand");
     const pastBrands = [...new Map(paid.map((deal) => (deal.counterpartyName ?? deal.counterpartyHandle).trim()).map((name) => [name.toLowerCase(), name])).values()].slice(0, 8);
-    return { igAccountId, knowledge: saved?.knowledge ?? EMPTY_KNOWLEDGE, pastBrands, updatedAt: saved?.updatedAt ?? null };
+    const knowledge = saved?.knowledge ?? EMPTY_KNOWLEDGE;
+    const base = { igAccountId, knowledge, pastBrands, updatedAt: saved?.updatedAt ?? null };
+    if (!demoFeatures().instagramProfileSync) return base;
+    // As the API: the profile read so far (Diya's was read when she connected), and answers from this creator's deals.
+    const instagram = this.s.instagramProfiles?.[igAccountId] ?? (igAccountId === DEMO_ACCOUNT_ID ? summarizeInstagramProfile(DEMO_INSTAGRAM_PROFILE, new Date(Date.parse(this.s.refreshedAt))) : null);
+    const deals = (this.s.deals ?? []).filter((deal) => deal.igAccountId === igAccountId);
+    return { ...base, instagram, suggestions: knowledgeSuggestions(knowledge, deals, Date.now(), this.s.settings.timezone) };
   }
-  async loadKnowledge(igAccountId?: string) {
+  async refreshInstagramProfile(igAccountId?: string) {
+    await this.init();
+    if (!demoFeatures().instagramProfileSync) throw demoError(404, "feature_disabled", "This isn't available.");
+    const id = igAccountId ?? DEMO_ACCOUNT_ID;
+    const account = this.s.settings.accounts.find((item) => item.id === id);
+    if (!account) throw demoError(404, "not_found", "That creator isn't in this workspace.");
+    // Fictional numbers: Diya's own, or a smaller account's for the other creators.
+    const raw = id === DEMO_ACCOUNT_ID ? DEMO_INSTAGRAM_PROFILE : { ...DEMO_INSTAGRAM_PROFILE, username: account.handle, name: null, biography: null, website: null, followersCount: 38_600, mediaCount: 204 };
+    this.s.instagramProfiles = { ...this.s.instagramProfiles, [id]: summarizeInstagramProfile(raw, new Date()) };
+    this.knowledgeAccount = id;
+    this.requested.add("knowledge");
+    this.emit();
+    return this.knowledgeOf(id);
+  }
+  async setRateCardStats(igAccountId: string, show: boolean) {
+    await this.init();
+    if (!demoFeatures().instagramProfileSync) throw demoError(404, "feature_disabled", "This isn't available.");
+    if (!this.s.settings.accounts.some((item) => item.id === igAccountId)) throw demoError(404, "not_found", "That creator isn't in this workspace.");
+    this.s.settings = { ...this.s.settings, accounts: this.s.settings.accounts.map((item) => (item.id === igAccountId ? { ...item, rateCardStats: show } : item)) };
+    this.audit(show ? "rate_card.stats_shown" : "rate_card.stats_hidden");
+    this.emit();
+  }
+  async loadKnowledge(igAccountId?: string): Promise<KnowledgeResponse | null> {
     await this.init();
     // As the API: a route that doesn't exist while About you is off.
     if (!demoFeatures().creatorKnowledge) throw demoError(404, "feature_disabled", "This isn't available.");

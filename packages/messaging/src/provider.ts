@@ -1,4 +1,4 @@
-import type { DeliverableMetrics, MessageDirection, MessageSource } from "@dealdock/core";
+import type { DeliverableMetrics, MessageDirection, MessageSource, RawInstagramProfile } from "@dealdock/core";
 
 /**
  * MessagingProvider — the single seam between DealDock and any DM platform.
@@ -202,6 +202,16 @@ export interface MessagingProvider {
    * @throws TokenExpiredError / RateBudgetExceededError like other reads.
    */
   getMediaInsights?(account: ConnectedAccount, postUrl: string): Promise<MediaInsights | null>;
+
+  /**
+   * The connected account's own profile (bio, website, followers, post
+   * count, picture) and its recent feed posts' like and comment counts, for
+   * About you (flag instagramProfileSync). instagram_business_basic only.
+   * Token-bearing read: API process only, within the account's budget.
+   * Platforms without a public profile (email) don't implement it.
+   * @throws TokenExpiredError / RateBudgetExceededError like other reads.
+   */
+  getAccountProfile?(account: ConnectedAccount): Promise<RawInstagramProfile | null>;
 }
 
 /** A post's results as the platform reports them (lifetime totals); null where it returned no number. */
