@@ -27,6 +27,10 @@ import type {
   ExclusivityNote,
   DealReadDto,
   DealBriefTerms,
+  PublicReviewDto,
+  ReviewDecision,
+  ReviewLinkDto,
+  ReviewLinkRequest,
   DeliverableStatus,
   Insights,
   InvoiceCreateRequest,
@@ -525,6 +529,14 @@ export interface AppStoreApi {
   updateDeliverable(dealId: string, deliverableId: string, patch: DeliverablePatch): Promise<DealDto>;
   /** Deals workspace: the brand's brief and the boxes ticked before posting. */
   saveDealBrief(dealId: string, brief: DealBriefTerms): Promise<DealDto>;
+  /** Brand review (flag brandReview): a private approval link for a deliverable's draft; the creator puts it in their own reply. */
+  createReviewLink(dealId: string, deliverableId: string, body: ReviewLinkRequest): Promise<{ link: ReviewLinkDto; deal: DealDto }>;
+  /** Turn an approval link off: whoever opens it sees that it's gone. */
+  revokeReviewLink(dealId: string, linkId: string): Promise<DealDto>;
+  /** The brand's page behind a link, without a session; null when the link is off or unknown. */
+  loadPublicReview(token: string): Promise<PublicReviewDto | null>;
+  /** The brand's answer on that page, without a session. */
+  decideReview(token: string, decision: ReviewDecision): Promise<PublicReviewDto>;
   /** About you (flag creatorKnowledge); without an account, the solo creator's. */
   loadKnowledge(igAccountId?: string): Promise<KnowledgeResponse | null>;
   saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge): Promise<KnowledgeResponse>;

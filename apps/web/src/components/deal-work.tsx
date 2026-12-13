@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useState } from "react";
 import { ChevronRight, CircleCheck, Clock, Pencil } from "lucide-react";
 import {
-  BRIEF_ITEM_IDS, DELIVERABLE_STATUSES, DELIVERABLE_STATUS_TEXT, DISCLOSURE_ITEMS, dealOwedMinor, dealProgress, deliverableStatus, isDelivered, normalizeBrief,
-  type BriefItemId, type DealBriefTerms, type DealDeliverable, type DealDto, type DeliverableStatus, type DueItem,
+  BRIEF_ITEM_IDS, DELIVERABLE_STAGES, DELIVERABLE_STAGE_TEXT, DISCLOSURE_ITEMS, STAGE_STATUS, dealOwedMinor, dealProgress, deliverableStage, deliverableStageText, isContentDeliverable, isDelivered, normalizeBrief,
+  type BriefItemId, type DealBriefTerms, type DealDeliverable, type DealDto, type DeliverableStage, type DueItem,
 } from "@dealdock/core";
 import { dealStage, dealWith, deliverableName } from "../lib/deals";
 import { deliverableWhen, nextStep, statusText } from "../lib/deal-work";
 import { atHandle, pluralize } from "../lib/format";
-import { appStore, useMoneyContext } from "../lib/use-demo";
+import { appStore, useFeature, useMoneyContext } from "../lib/use-demo";
 import { Tag } from "./kit";
+import { ReviewLine } from "./brand-review";
 import { Button } from "./ui/button";
 import { cx } from "./ui/cx";
 import { Select, TextArea, TextField } from "./ui/field";
@@ -24,13 +25,12 @@ import { toastAction } from "./ui/toast";
 
 export const dealHref = (dealId: string) => `/deals/${encodeURIComponent(dealId)}`;
 
-const STATUS_TONE: Record<DeliverableStatus, "neutral" | "info" | "review" | "money" | "waiting"> = {
-  todo: "neutral", drafting: "info", approval: "review", approved: "info", posted: "money", results: "money",
-};
+// Emerald is for money only: a live post is done, not paid.
+const STAGE_TONE: Record<DeliverableStage, "neutral" | "info" | "review"> = { make: "neutral", brand: "review", ready: "info", live: "neutral" };
 
+/** The four stages a creator sees: To make, With the brand, Ready to post, Live. */
 export function StatusTag({ item }: { item: DealDeliverable }) {
-  const status = deliverableStatus(item);
-  return <Tag tone={STATUS_TONE[status]}>{DELIVERABLE_STATUS_TEXT[status]}</Tag>;
+  return <Tag tone={STAGE_TONE[deliverableStage(item)]}>{deliverableStageText(item)}</Tag>;
 }
 
 /** The one-tap next step on a deliverable. Changes the deal only; nothing goes to the brand. */
@@ -41,7 +41,7 @@ export function NextStepButton({ deal, item, size = "sm" }: { deal: DealDto; ite
   const move = async () => {
     setBusy(true);
     await toastAction(() => appStore.updateDeliverable(deal.id, item.id, { status: step.status }), {
-      success: `${deliverableName(item.label)}: ${DELIVERABLE_STATUS_TEXT[step.status].toLowerCase()}.`,
+      success: `${deliverableName(item.label)}: ${deliverableStageText({ ...item, status: step.status }).toLowerCase()}.`,
       fallback: "That didn't save. Try again.",
     });
     setBusy(false);
@@ -113,6 +113,8 @@ export function DeliverableCard({ deal, item, now }: { deal: DealDto; item: Deal
   const { locale, timezone } = useMoneyContext();
   const [editing, setEditing] = useState(false);
   const when = deliverableWhen(item, now, locale, timezone);
+  // Content still to make: the approval link below is the way to the brand, so the one-tap step steps aside.
+  const reviewing = useFeature("brandReview") && isContentDeliverable(item) && deliverableStage(item) === "make";
   return (
     <li className="rounded-2xl bg-inset px-4 py-3">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
@@ -126,10 +128,11 @@ export function DeliverableCard({ deal, item, now }: { deal: DealDto; item: Deal
           </p>
         </div>
         <div className="flex items-center gap-2 max-sm:basis-full">
-          <NextStepButton deal={deal} item={item} />
+          {!reviewing && <NextStepButton deal={deal} item={item} />}
           <Button size="sm" variant="ghost" icon={Pencil} aria-label={`Change ${deliverableName(item.label)}`} onClick={() => setEditing(true)}>Edit</Button>
         </div>
       </div>
+      <ReviewLine deal={deal} item={item} now={now} />
       {editing && <DeliverableSheet deal={deal} item={item} onClose={() => setEditing(false)} />}
     </li>
   );
@@ -146,13 +149,15 @@ function endOfDay(day: string, timeZone: string): string | null {
 
 function DeliverableSheet({ deal, item, onClose }: { deal: DealDto; item: DealDeliverable; onClose: () => void }) {
   const { timezone } = useMoneyContext();
-  const status = deliverableStatus(item);
-  const [form, setForm] = useState({ status, draftDueAt: dayOf(item.draftDueAt, timezone), goLiveAt: dayOf(item.goLiveAt, timezone), revisionsUsed: item.revisionsUsed === null || item.revisionsUsed === undefined ? "" : String(item.revisionsUsed) });
+  const stage = deliverableStage(item);
+  // A service has two steps; one saved mid-way (before this rule) shows as to do.
+  const content = isContentDeliverable(item);
+  const [form, setForm] = useState({ stage: content || stage === "live" ? stage : "make" as DeliverableStage, draftDueAt: dayOf(item.draftDueAt, timezone), goLiveAt: dayOf(item.goLiveAt, timezone), revisionsUsed: item.revisionsUsed === null || item.revisionsUsed === undefined ? "" : String(item.revisionsUsed) });
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     const saved = await toastAction(() => appStore.updateDeliverable(deal.id, item.id, {
-      ...(form.status !== status ? { status: form.status } : {}),
+      ...(form.stage !== stage ? { status: STAGE_STATUS[form.stage] } : {}),
       draftDueAt: endOfDay(form.draftDueAt, timezone),
       goLiveAt: endOfDay(form.goLiveAt, timezone),
       revisionsUsed: form.revisionsUsed === "" ? null : Math.max(0, Math.min(50, Math.round(Number(form.revisionsUsed)) || 0)),
@@ -163,8 +168,10 @@ function DeliverableSheet({ deal, item, onClose }: { deal: DealDto; item: DealDe
   return (
     <Sheet open onClose={onClose} title={deliverableName(item.label)} description={<bdi>{dealWith(deal)}</bdi>} footer={<Button variant="primary" loading={busy} onClick={() => void save()}>Save</Button>}>
       <div className="flex flex-col gap-4 pb-1">
-        <Select label="Status" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as DeliverableStatus })}>
-          {DELIVERABLE_STATUSES.map((value) => <option key={value} value={value}>{DELIVERABLE_STATUS_TEXT[value]}</option>)}
+        <Select label="Stage" value={form.stage} onChange={(event) => setForm({ ...form, stage: event.target.value as DeliverableStage })}>
+          {content
+            ? DELIVERABLE_STAGES.map((value) => <option key={value} value={value}>{DELIVERABLE_STAGE_TEXT[value]}</option>)
+            : (["make", "live"] as const).map((value) => <option key={value} value={value}>{value === "make" ? "To do" : "Done"}</option>)}
         </Select>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField type="date" label="Draft to the brand by" value={form.draftDueAt} onChange={(event) => setForm({ ...form, draftDueAt: event.target.value })} />

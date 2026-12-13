@@ -46,6 +46,11 @@ export const AUDIT_ACTIONS = [
   // Its Instagram numbers (flag instagramProfileSync), shown or hidden by the creator
   "rate_card.stats_shown",
   "rate_card.stats_hidden",
+  // Brand review links (flag brandReview): made or turned off by the creator, answered by the brand
+  "review.link_created",
+  "review.link_revoked",
+  "review.approved",
+  "review.changes_requested",
   // Writing voice
   "voice.consent_granted",
   "voice.consent_revoked",

@@ -303,6 +303,7 @@ model Seat {
   ledgerEntries  LedgerEntry[]
   deals          Deal[]
   invoices       Invoice[]
+  reviewLinks    DeliverableReview[]
   reviews        Classification[] @relation("ReviewedBy")
   auditLogs      AuditLog[]
   pushSubs       PushSubscription[]
@@ -625,6 +626,7 @@ model Deal {
   createdBy   Seat?        @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
   ledgerEntries LedgerEntry[]
   invoices    Invoice[]
+  reviews     DeliverableReview[]
   // Deletion reaches a deal without a conversation (and its invoices) through its account.
   igAccount   IgAccount    @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
 
@@ -714,6 +716,48 @@ model Invoice {
   drafts      Draft[]
 
   @@unique([orgId, number])
+  @@index([orgId, dealId])
+}
+
+// ── Brand review: a private link where a brand approves a draft (flag brandReview) ──
+
+enum ReviewStatus {
+  open
+  approved
+  changes
+  revoked
+}
+
+/**
+ * One draft sent to a brand for approval. The token is the capability (no
+ * login); it expires, and a new link for the same deliverable ends the old
+ * one. DealDock never sends it: the creator puts it in their own reply.
+ */
+model DeliverableReview {
+  id              String       @id @default(cuid())
+  orgId           String
+  dealId          String
+  /** DealDeliverable.id inside Deal.terms. */
+  deliverableId   String
+  token           String       @unique
+  draftUrl        String
+  note            String?
+  /** 1 for the first draft; one more after each round of changes. */
+  round           Int
+  status          ReviewStatus @default(open)
+  decisionNote    String?
+  /** The name the brand gave, if any. */
+  decidedBy       String?
+  decidedAt       DateTime?
+  expiresAt       DateTime
+  createdBySeatId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deal      Deal  @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  createdBy Seat? @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
+
   @@index([orgId, dealId])
 }
 

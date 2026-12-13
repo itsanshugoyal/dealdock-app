@@ -25,6 +25,10 @@ import {
   type DealType,
   type DealUpdateRequest,
   type DealBriefTerms,
+  type PublicReviewDto,
+  type ReviewDecision,
+  type ReviewLinkDto,
+  type ReviewLinkRequest,
   type DraftDto,
   type DraftRequest,
   type InboxResponse,
@@ -1004,6 +1008,42 @@ export class ApiStore implements AppStoreApi {
     this.applyDeal(deal);
     await this.settle({ stale: ["deals"] });
     return deal;
+  }
+
+  // ── Brand review (flag brandReview) ────────────────────────────────────
+
+  async createReviewLink(dealId: string, deliverableId: string, body: ReviewLinkRequest) {
+    const made = await this.write<{ link: ReviewLinkDto; deal: DealDto }>(`/deals/${enc(dealId)}/deliverables/${enc(deliverableId)}/review-links`, jsonInit("POST", body));
+    this.applyDeal(made.deal);
+    await this.settle({ thread: made.deal.threadId ?? undefined, stale: ["deals"] });
+    return made;
+  }
+  async revokeReviewLink(dealId: string, linkId: string) {
+    const deal = await this.write<DealDto>(`/deals/${enc(dealId)}/review-links/${enc(linkId)}`, { method: "DELETE" });
+    this.applyDeal(deal);
+    await this.settle({ thread: deal.threadId ?? undefined, stale: ["deals"] });
+    return deal;
+  }
+  /** The brand's page: no session and no account, so it never goes through authorizedFetch. */
+  private publicReviewUrl(token: string, path = "") {
+    const base = this.localDevelopment ? "/api/dev" : process.env.NEXT_PUBLIC_API_URL;
+    if (!base) throw new Error("DealDock is not configured for this environment.");
+    return `${base.replace(/\/$/, "")}/public/reviews/${enc(token)}${path}`;
+  }
+  async loadPublicReview(token: string): Promise<PublicReviewDto | null> {
+    const response = await fetch(this.publicReviewUrl(token), { cache: "no-store", credentials: "omit" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("This page didn't load. Try again in a moment.");
+    return (await response.json()) as PublicReviewDto;
+  }
+  async decideReview(token: string, decision: ReviewDecision): Promise<PublicReviewDto> {
+    const response = await fetch(this.publicReviewUrl(token, "/decision"), { ...jsonInit("POST", decision), headers: { "content-type": "application/json" }, cache: "no-store", credentials: "omit" });
+    if (response.ok) return (await response.json()) as PublicReviewDto;
+    const message = response.status === 409 ? "This draft has already been answered, or the link has expired."
+      : response.status === 404 ? "This link was turned off. Ask the creator for a new one."
+      : response.status === 429 ? "Too many tries. Wait a minute, then try again."
+      : "That didn't go through. Try again in a moment.";
+    throw Object.assign(new Error(message), { status: response.status });
   }
 
   // ── About you ──────────────────────────────────────────────────────────

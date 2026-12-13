@@ -22,7 +22,11 @@ describe("deliverable words", () => {
     expect(deliverableWhen(item({ status: "approval", goLiveAt: iso(3) }), now, "en-IN", tz)).toEqual({ text: "Goes live Wed", late: false });
     expect(deliverableWhen(item({ dueAt: iso(-2) }), now, "en-IN", tz)).toMatchObject({ text: "Was due 11 Dec", late: true });
     expect(deliverableWhen(item({ done: true, dueAt: iso(1) }), now, "en-IN", tz)).toBeNull();
-    expect(nextStep(item())).toEqual({ status: "drafting", label: "Start making it" });
+    expect(nextStep(item())).toEqual({ status: "approval", label: "Sent to the brand" });
+    expect(nextStep(item({ status: "drafting" }))).toEqual({ status: "approval", label: "Sent to the brand" });
+    expect(nextStep(item({ status: "approved" }))).toEqual({ status: "posted", label: "Posted" });
+    expect(nextStep(item({ status: "posted" }))).toBeNull();
+    expect(nextStep(item({ label: "45-minute session" }))).toEqual({ status: "posted", label: "Mark done" });
     expect(nextStep(item({ status: "approval" }))).toEqual({ status: "approved", label: "Brand approved" });
     expect(nextStep(item({ status: "results" }))).toBeNull();
   });

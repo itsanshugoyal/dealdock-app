@@ -10,13 +10,35 @@ import { DELIVERABLE_STATUSES } from "./deals";
 const DAY_MS = 86_400_000;
 const ms = (at: string | number | Date) => (typeof at === "number" ? at : typeof at === "string" ? Date.parse(at) : at.getTime());
 
+/**
+ * The four stages a creator sees. The six stored statuses stay, so older deals
+ * read the same: "making it" is still to make, and results sent is still live.
+ */
+export const DELIVERABLE_STAGES = ["make", "brand", "ready", "live"] as const;
+export type DeliverableStage = (typeof DELIVERABLE_STAGES)[number];
+
+export const DELIVERABLE_STAGE_TEXT: Record<DeliverableStage, string> = {
+  make: "To make",
+  brand: "With the brand",
+  ready: "Ready to post",
+  live: "Live",
+};
+
+const STAGE_OF: Record<DeliverableStatus, DeliverableStage> = {
+  todo: "make", drafting: "make", approval: "brand", approved: "ready", posted: "live", results: "live",
+};
+
+/** The status a stage is saved as when the creator picks it. */
+export const STAGE_STATUS: Record<DeliverableStage, DeliverableStatus> = { make: "todo", brand: "approval", ready: "approved", live: "posted" };
+
+/** Each stored status in the creator's words: its stage's. */
 export const DELIVERABLE_STATUS_TEXT: Record<DeliverableStatus, string> = {
-  todo: "To make",
-  drafting: "Making it",
-  approval: "Sent for approval",
-  approved: "Approved",
-  posted: "Posted",
-  results: "Results sent",
+  todo: DELIVERABLE_STAGE_TEXT.make,
+  drafting: DELIVERABLE_STAGE_TEXT.make,
+  approval: DELIVERABLE_STAGE_TEXT.brand,
+  approved: DELIVERABLE_STAGE_TEXT.ready,
+  posted: DELIVERABLE_STAGE_TEXT.live,
+  results: DELIVERABLE_STAGE_TEXT.live,
 };
 
 const rank = (status: DeliverableStatus) => DELIVERABLE_STATUSES.indexOf(status);
@@ -30,6 +52,37 @@ export function deliverableStatus(item: Pick<DealDeliverable, "status" | "done" 
   return item.status && rank(item.status) >= rank(recorded) ? item.status : recorded;
 }
 
+const CONTENT_FORMATS = new Set(["reel", "story", "post", "carousel", "video", "short", "ugc"]);
+const CONTENT_WORDS = /\b(reels?|stor(y|ies)|posts?|carousels?|videos?|shorts?|youtube|ugc|tiktoks?|blogs?|tweets?|photos?|static)\b/i;
+
+/**
+ * Content (a reel, a post, a story) goes to the brand for approval and then
+ * gets posted. Anything else (a session, an event, a live) is simply done.
+ */
+export function isContentDeliverable(item: Pick<DealDeliverable, "label" | "format">): boolean {
+  if (item.format && item.format !== "other") return CONTENT_FORMATS.has(item.format);
+  return CONTENT_WORDS.test(item.label);
+}
+
+/** A deliverable's stage in words: "To do" and "Done" for a service, the four stages for content. */
+export function deliverableStageText(item: Pick<DealDeliverable, "status" | "done" | "metrics" | "label" | "format">): string {
+  const stage = deliverableStage(item);
+  if (!isContentDeliverable(item) && (stage === "make" || stage === "live")) return stage === "make" ? "To do" : "Done";
+  return DELIVERABLE_STAGE_TEXT[stage];
+}
+
+/** The one-tap next status for a deliverable: a service goes straight to done; content takes the next stage. */
+export function nextStatusFor(item: Pick<DealDeliverable, "status" | "done" | "metrics" | "label" | "format">): DeliverableStatus | null {
+  const stage = deliverableStage(item);
+  if (!isContentDeliverable(item)) return stage === "live" ? null : "posted";
+  return nextStatus(deliverableStatus(item));
+}
+
+/** The stage a deliverable is at. */
+export function deliverableStage(item: Pick<DealDeliverable, "status" | "done" | "metrics">): DeliverableStage {
+  return STAGE_OF[deliverableStatus(item)];
+}
+
 /** Live (posted, or results sent). */
 export function isDelivered(item: Pick<DealDeliverable, "status" | "done" | "metrics">): boolean {
   return rank(deliverableStatus(item)) >= rank("posted");
@@ -41,9 +94,10 @@ export function withStatus(item: DealDeliverable, status: DeliverableStatus, now
   return { ...item, status, done: live, ...(live && !item.postedAt ? { postedAt: new Date(ms(now)).toISOString() } : {}) };
 }
 
-/** The next step after `status` (null once results are sent). */
+/** The status of the stage after `status`'s (null once it's live: results sent is recorded, not a step). */
 export function nextStatus(status: DeliverableStatus): DeliverableStatus | null {
-  return DELIVERABLE_STATUSES[rank(status) + 1] ?? null;
+  const next = DELIVERABLE_STAGES[DELIVERABLE_STAGES.indexOf(STAGE_OF[status]) + 1];
+  return next ? STAGE_STATUS[next] : null;
 }
 
 /** The date that matters next for a deliverable: the draft date while it's being made, then go-live, then its due date. */
@@ -60,8 +114,8 @@ export type DealWorkStage = "to_make" | "approval" | "to_post" | "to_invoice" | 
 /** The deals page's groups, in order. */
 export const DEAL_WORK_STAGES: ReadonlyArray<{ id: DealWorkStage; label: string }> = [
   { id: "to_make", label: "To make" },
-  { id: "approval", label: "Waiting on brand approval" },
-  { id: "to_post", label: "To post" },
+  { id: "approval", label: "With the brand" },
+  { id: "to_post", label: "Ready to post" },
   { id: "to_invoice", label: "To invoice" },
   { id: "awaiting_payment", label: "Waiting for payment" },
   { id: "done", label: "Done" },

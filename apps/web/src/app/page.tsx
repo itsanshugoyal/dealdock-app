@@ -14,6 +14,7 @@ import { appStore, useApp, useDeals, useEmailAccounts, useFeature, useInsights, 
 import { CommentLeadsToday, useCommentLeadsLine } from "../components/comment-leads";
 import { DealDetailSheet, DealRow } from "../components/deals";
 import { DueRow } from "../components/deal-work";
+import { BrandAnswers } from "../components/brand-review";
 import { SetupCard, ShortcutRow, TodayBriefing } from "../components/docky-brief";
 import { RightsAndResults } from "../components/rights-results";
 import { CopyPitchSheet, RenewalRow } from "../components/renewals";
@@ -199,6 +200,7 @@ export default function Today() {
             </Group>
           )}
 
+          <BrandAnswers deals={deals.data ?? []} now={now || Date.now()} creatorOf={dealCreator} />
           {dealsWorkspace ? (
             dueSoon.length > 0 && (
               <Group id="due" title={<>Due this week <span className="ml-1 text-ink-3">{dueSoon.length}</span></>} description="Drafts, go-lives and deliverables from your deals." action={<GroupLink href="/deals">All deals</GroupLink>}>

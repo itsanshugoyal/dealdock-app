@@ -20,6 +20,7 @@ export * from "./deals";
 export * from "./deal-work";
 export * from "./creator-knowledge";
 export * from "./instagram-profile";
+export * from "./brand-review";
 export * from "./invoices";
 export * from "./scam";
 export * from "./rate-card";

@@ -50,7 +50,7 @@ const TABS: NavItem[] = [
 /** Routes rendered without chrome. */
 const CHROMELESS = ["/onboarding", "/sign-in", "/sign-up"];
 /** Public pages, open without a session: rendered bare (proxy.ts lists the same routes). */
-const PUBLIC = ["/rates/"];
+const PUBLIC = ["/rates/", "/approve/"];
 /** Paddle's payment link, for payers who may be signed out (proxy.ts makes it public too). */
 const PUBLIC_EXACT = ["/pay"];
 /** Focused routes hide the phone tab bar (the conversation owns the bottom edge). */

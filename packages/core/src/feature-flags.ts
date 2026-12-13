@@ -55,6 +55,11 @@ export const FEATURE_FLAGS = {
     default: false,
     description: "Reads the creator's own Instagram profile (bio, website, followers, recent posts' likes and comments) with instagram_business_basic, so About you and the rate card fill themselves.",
   },
+  brandReview: {
+    env: "FEATURE_BRAND_REVIEW_ENABLED",
+    default: false,
+    description: "A private link a creator puts in their reply so a brand can approve a draft or ask for changes without signing in; approvals move the deliverable on.",
+  },
 } as const satisfies Record<string, { env: string; default: boolean; description: string }>;
 
 export type FeatureName = keyof typeof FEATURE_FLAGS;

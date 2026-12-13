@@ -53,13 +53,13 @@ test.describe("redesign v2 in the demo", () => {
     await page.goto("/deals");
     await expect(page.getByRole("heading", { name: "Deals", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Waiting on brand approval/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /With the brand/ })).toBeVisible();
     await noOverflow(page);
     await noAxeViolations(page);
 
     await page.goto("/deals/deal-expo");
-    await page.getByRole("button", { name: "Brand approved" }).first().click();
-    await expect(page.getByText("Approved", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: /^Brand approved/ }).first().click();
+    await expect(page.getByText("Ready to post", { exact: true }).first()).toBeVisible();
     await noAxeViolations(page);
   });
 

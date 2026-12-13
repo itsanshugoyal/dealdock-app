@@ -19,6 +19,7 @@ import { rosterRoutes } from "./routes/roster";
 import { notificationRoutes } from "./routes/notifications";
 import { threadDetailRoutes } from "./routes/thread-detail";
 import { offerRoutes } from "./routes/offers";
+import { brandReviewRoutes } from "./routes/brand-review";
 import { knowledgeRoutes } from "./routes/knowledge";
 import { insightRoutes } from "./routes/insights";
 import { auditRoutes } from "./routes/audit";
@@ -124,6 +125,7 @@ export function buildServer() {
   app.register(notificationRoutes);
   app.register(threadDetailRoutes);
   app.register(offerRoutes);
+  app.register(brandReviewRoutes);
   app.register(knowledgeRoutes);
   app.register(insightRoutes);
   app.register(auditRoutes);

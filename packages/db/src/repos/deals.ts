@@ -13,8 +13,20 @@ import {
   invoiceLineDescription,
   invoiceShareMinor,
   isDealOpen,
+  isFeatureEnabled,
   normalizeDealTerms,
   renewalsDue,
+  DELIVERABLE_STATUSES,
+  REVIEW_LINK_DAYS,
+  deliverableStatus,
+  isDelivered,
+  reviewAnswerable,
+  revisionAfterChanges,
+  withStatus,
+  type DeliverableStatus,
+  type PublicReviewDto,
+  type ReviewDecision,
+  type ReviewLinkDto,
   type Channel,
   type DealCreateRequest,
   type DealDeliverable,
@@ -36,6 +48,7 @@ import { writeAudit } from "../audit-log";
 import { creatorAccountOf, requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
 import { minorUnitsToNumber, requireMinorUnits } from "../money";
 import { INVOICE_SELECT, lockIssuerProfile, nextNumberOf, supplierOf, toInvoiceDto, type InvoiceRow } from "../invoice-rows";
+import { REVIEW_SELECT, toReviewDto } from "../review-rows";
 
 /**
  * Deals: one agreement carried from the conversation to the money
@@ -71,6 +84,7 @@ const DEAL_SELECT = {
   thread: { select: { participantHandle: true, participantName: true, igAccount: { select: { platform: true } } } },
   invoices: { select: INVOICE_SELECT, orderBy: [{ issuedAt: "asc" }, { id: "asc" }] },
   ledgerEntries: { where: { deletedAt: null }, select: { amountMinor: true } },
+  reviews: { select: REVIEW_SELECT, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
 } satisfies Prisma.DealSelect;
 type DealRow = Prisma.DealGetPayload<{ select: typeof DEAL_SELECT }>;
 
@@ -121,6 +135,8 @@ function toDealDto(row: DealRow): DealDto {
     paidMinor: row.ledgerEntries.reduce((sum, entry) => sum + minorUnitsToNumber(entry.amountMinor), 0),
     usageHandledAt: iso(row.usageHandledAt),
     renewalHandledAt: iso(row.renewalHandledAt),
+    // Brand review (flag brandReview): the approval links, for the deliverables and the reply composer.
+    ...(isFeatureEnabled("brandReview") ? { reviews: row.reviews.map(toReviewDto) } : {}),
   };
 }
 
@@ -805,5 +821,181 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
       });
     }
     return { invoice: toInvoiceDto(paid), deal: toDealDto(settled) };
+  });
+}
+
+// ── Brand review (flag brandReview) ───────────────────────────────────────
+
+const DAY_MS = 86_400_000;
+const statusRank = (status: DeliverableStatus) => DELIVERABLE_STATUSES.indexOf(status);
+
+/**
+ * A private approval link for one deliverable's draft. A new link ends the
+ * open one, so the brand only ever answers the latest draft, and the
+ * deliverable moves to "Sent for approval". Nothing is sent: the creator puts
+ * the link in their own reply. 409 once the deliverable is posted.
+ */
+export async function createReviewLink(
+  orgId: OrgId,
+  seatId: string,
+  dealId: string,
+  deliverableId: string,
+  input: { draftUrl: string; note: string | null },
+  token: string,
+  now = new Date(),
+): Promise<{ link: ReviewLinkDto; deal: DealDto }> {
+  await requireSeatInOrg(orgId, seatId);
+  return prisma.$transaction(async (tx) => {
+    const deal = await lockDeal(tx, orgId, dealId);
+    const current = normalizeDealTerms(deal.terms);
+    const item = current.deliverables.find((entry) => entry.id === deliverableId);
+    if (!item) throw new DomainError("deliverable not on deal", 404);
+    if (isDelivered(item)) throw new DomainError("deliverable already posted", 409);
+    await tx.deliverableReview.updateMany({ where: { orgId, dealId, deliverableId, status: "open" }, data: { status: "revoked" } });
+    // The draft's round: one more than the rounds of changes asked so far (a link turned off doesn't count).
+    const round = (await tx.deliverableReview.count({ where: { orgId, dealId, deliverableId, status: "changes" } })) + 1;
+    const row = await tx.deliverableReview.create({
+      data: { orgId, dealId, deliverableId, token, draftUrl: input.draftUrl, note: input.note, round, expiresAt: new Date(now.getTime() + REVIEW_LINK_DAYS * DAY_MS), createdBySeatId: seatId },
+      select: REVIEW_SELECT,
+    });
+    const moved = deliverableStatus(item) === "approval" ? item : withStatus(item, "approval", now);
+    const terms = termsOf({ deliverables: current.deliverables.map((entry) => (entry.id === deliverableId ? moved : entry)) }, current);
+    const updated = await tx.deal.update({ where: { id: deal.id }, data: { terms: terms as unknown as Prisma.InputJsonValue }, select: DEAL_SELECT });
+    await writeAudit(tx, { orgId, seatId, action: "review.link_created", entityType: "deal", entityId: deal.id, detail: { deliverableId, round } });
+    return { link: toReviewDto(row), deal: toDealDto(updated) };
+  });
+}
+
+/** Turn an open approval link off: whoever opens it sees that it's gone. 404 when it isn't this deal's. */
+export async function revokeReviewLink(orgId: OrgId, seatId: string, dealId: string, linkId: string): Promise<DealDto> {
+  await requireSeatInOrg(orgId, seatId);
+  return prisma.$transaction(async (tx) => {
+    const deal = await lockDeal(tx, orgId, dealId);
+    const link = await tx.deliverableReview.findFirst({ where: { id: linkId, orgId, dealId }, select: { status: true, deliverableId: true } });
+    if (!link) throw new DomainError("review link not found", 404);
+    if (link.status === "open") {
+      await tx.deliverableReview.update({ where: { id: linkId }, data: { status: "revoked" } });
+      await writeAudit(tx, { orgId, seatId, action: "review.link_revoked", entityType: "deal", entityId: deal.id, detail: { deliverableId: link.deliverableId } });
+    }
+    return toDealDto(await tx.deal.findFirstOrThrow({ where: { id: deal.id }, select: DEAL_SELECT }));
+  });
+}
+
+const PUBLIC_REVIEW_SELECT = {
+  ...REVIEW_SELECT,
+  orgId: true,
+  deal: {
+    select: {
+      deletedAt: true,
+      stage: true,
+      terms: true,
+      counterpartyHandle: true,
+      counterpartyName: true,
+      thread: { select: { participantHandle: true, participantName: true } },
+      igAccount: { select: { handle: true } },
+    },
+  },
+} satisfies Prisma.DeliverableReviewSelect;
+type PublicReviewRow = Prisma.DeliverableReviewGetPayload<{ select: typeof PUBLIC_REVIEW_SELECT }>;
+
+/** What the brand sees: the creator, the deliverable, the draft link and the brief it was made to. No amounts, no contact details. */
+function toPublicReview(row: PublicReviewRow): PublicReviewDto | null {
+  let terms: DealTerms;
+  try {
+    terms = normalizeDealTerms(row.deal.terms);
+  } catch {
+    return null;
+  }
+  const item = terms.deliverables.find((entry) => entry.id === row.deliverableId);
+  if (!item) return null;
+  const brief = terms.brief ?? null;
+  return {
+    creatorHandle: row.deal.igAccount.handle,
+    brand: row.deal.thread?.participantName ?? row.deal.counterpartyName ?? row.deal.thread?.participantHandle ?? row.deal.counterpartyHandle,
+    deliverable: item.label,
+    draftUrl: row.draftUrl,
+    note: row.note,
+    round: row.round,
+    revisionsIncluded: terms.revisionsIncluded,
+    revisionsUsed: item.revisionsUsed ?? 0,
+    brief: brief ? { mustInclude: brief.mustInclude, hashtags: brief.hashtags, mentions: brief.mentions, promoCode: brief.promoCode } : null,
+    status: row.status,
+    decisionNote: row.decisionNote,
+    decidedAt: row.decidedAt?.toISOString() ?? null,
+    expiresAt: row.expiresAt.toISOString(),
+  };
+}
+
+/**
+ * SYSTEM CONTEXT (public, the token is the capability): the review behind a
+ * link. Null when it doesn't exist, was turned off, or its deal is gone.
+ */
+export async function getPublicReview(token: string): Promise<PublicReviewDto | null> {
+  const row = await prisma.deliverableReview.findUnique({ where: { token }, select: PUBLIC_REVIEW_SELECT });
+  if (!row || row.status === "revoked" || row.deal.deletedAt || row.deal.stage === "cancelled") return null;
+  return toPublicReview(row);
+}
+
+/**
+ * SYSTEM CONTEXT (public): the brand's answer. Approval moves the deliverable
+ * to "Ready to post"; a change request takes it back to "To make" and counts a
+ * revision. A link answers once, before it expires ("closed" otherwise);
+ * null when there's nothing behind it.
+ */
+/**
+ * SYSTEM CONTEXT (public): what the creator's push says after a brand answers
+ * a link. Null unless the link was answered.
+ */
+export async function reviewNotice(token: string): Promise<{ orgId: string; dealId: string; brand: string; deliverable: string; decision: "approved" | "changes" } | null> {
+  const row = await prisma.deliverableReview.findUnique({ where: { token }, select: { ...PUBLIC_REVIEW_SELECT, dealId: true } });
+  if (!row || (row.status !== "approved" && row.status !== "changes")) return null;
+  const review = toPublicReview(row);
+  if (!review) return null;
+  const handle = row.deal.thread?.participantHandle ?? row.deal.counterpartyHandle;
+  const brand = row.deal.thread?.participantName ?? row.deal.counterpartyName ?? (handle ? `@${handle}` : "The brand");
+  return { orgId: row.orgId, dealId: row.dealId, brand, deliverable: review.deliverable, decision: row.status };
+}
+
+export async function decideReview(token: string, decision: ReviewDecision, now = new Date()): Promise<PublicReviewDto | "closed" | null> {
+  const found = await prisma.deliverableReview.findUnique({ where: { token }, select: { id: true, orgId: true, dealId: true } });
+  if (!found) return null;
+  return prisma.$transaction(async (tx) => {
+    let deal: DealRow;
+    try {
+      deal = await lockDeal(tx, found.orgId as OrgId, found.dealId);
+    } catch (error) {
+      if (error instanceof DomainError && error.status === 404) return null;
+      throw error;
+    }
+    const link = await tx.deliverableReview.findUniqueOrThrow({ where: { id: found.id }, select: { status: true, expiresAt: true, deliverableId: true, round: true } });
+    if (link.status === "revoked" || deal.stage === "cancelled") return null;
+    if (!reviewAnswerable({ status: link.status, expiresAt: link.expiresAt.toISOString() }, now.getTime())) return "closed";
+    const current = normalizeDealTerms(deal.terms);
+    const item = current.deliverables.find((entry) => entry.id === link.deliverableId);
+    if (!item) return null;
+    const status = deliverableStatus(item);
+    let next = item;
+    if (decision.decision === "approved") {
+      if (statusRank(status) < statusRank("approved")) next = withStatus(item, "approved", now);
+    } else {
+      const { used } = revisionAfterChanges(item.revisionsUsed, current.revisionsIncluded);
+      next = { ...(statusRank(status) <= statusRank("approval") ? withStatus(item, "drafting", now) : item), revisionsUsed: used };
+    }
+    const terms = termsOf({ deliverables: current.deliverables.map((entry) => (entry.id === item.id ? next : entry)) }, current);
+    await tx.deal.update({ where: { id: deal.id }, data: { terms: terms as unknown as Prisma.InputJsonValue } });
+    await tx.deliverableReview.update({
+      where: { id: found.id },
+      data: { status: decision.decision, decisionNote: decision.note || null, decidedBy: decision.name || null, decidedAt: now },
+    });
+    await writeAudit(tx, {
+      orgId: found.orgId,
+      seatId: null,
+      action: decision.decision === "approved" ? "review.approved" : "review.changes_requested",
+      entityType: "deal",
+      entityId: deal.id,
+      detail: { deliverableId: item.id, round: link.round },
+    });
+    const row = await tx.deliverableReview.findUniqueOrThrow({ where: { id: found.id }, select: PUBLIC_REVIEW_SELECT });
+    return toPublicReview(row);
   });
 }

@@ -10,6 +10,18 @@ import {
   type CreatorKnowledge,
   type KnowledgeResponse,
   withStatus,
+  DELIVERABLE_STATUSES,
+  REVIEW_LINK_DAYS,
+  ReviewDecisionSchema,
+  ReviewLinkRequestSchema,
+  deliverableStatus,
+  isDelivered,
+  reviewAnswerable,
+  revisionAfterChanges,
+  type PublicReviewDto,
+  type ReviewDecision,
+  type ReviewLinkDto,
+  type ReviewLinkRequest,
   canReplyPrivately,
   checkScam,
   computeInvoice,
@@ -232,7 +244,7 @@ class DemoStore implements AppStoreApi {
     return this.s.threads.find((thread) => thread.id === id || thread.classificationId === id);
   }
   /** Audit rows carry the API's own action names (AUDIT_ACTIONS), so Activity reads the same in both modes. */
-  private audit(action: AuditAction, extra: Partial<AuditRow> = {}, actor = ACTOR) {
+  private audit(action: AuditAction, extra: Partial<AuditRow> = {}, actor: AuditRow["actor"] = ACTOR) {
     this.s.audit.unshift({ id: `audit-${Date.now()}-${this.s.audit.length}`, at: new Date().toISOString(), action, actor, threadId: null, handle: null, editDistance: null, originalDraft: null, finalText: null, asVoice: false, ...extra });
   }
   /** The API's follow-up rule (isNudgeDue in @dealdock/core) on this conversation's clock and the org's delay. */
@@ -1154,6 +1166,101 @@ class DemoStore implements AppStoreApi {
     return withPaid(next, this.s.ledger);
   }
 
+  // ── Brand review (preview brandReview), as the API ─────────────────────
+
+  async createReviewLink(dealId: string, deliverableId: string, body: ReviewLinkRequest) {
+    await this.init();
+    if (!demoFeatures().brandReview) throw demoError(404, "feature_disabled", "This isn't available.");
+    const parsed = ReviewLinkRequestSchema.safeParse(body);
+    if (!parsed.success) throw demoError(400, "invalid_body", parsed.error.issues[0]?.message ?? "Check the draft link.");
+    const deal = this.deal(dealId);
+    const item = deal.terms.deliverables.find((entry) => entry.id === deliverableId);
+    if (!item) throw demoError(404, "not_found", "This deliverable isn't on the deal any more.");
+    if (isDelivered(item)) throw demoError(409, "deliverable_posted", "This one is already posted.");
+    const now = Date.now();
+    // A new link ends the open one; the round counts the changes asked so far.
+    const reviews = (deal.reviews ?? []).map((review) => (review.deliverableId === deliverableId && review.status === "open" ? { ...review, status: "revoked" as const } : review));
+    const round = reviews.filter((review) => review.deliverableId === deliverableId && review.status === "changes").length + 1;
+    const link: ReviewLinkDto = {
+      id: `review-${now}`, dealId, deliverableId, token: randomToken(), draftUrl: parsed.data.draftUrl, round, status: "open", note: parsed.data.note || null,
+      decisionNote: null, decidedBy: null, decidedAt: null, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + REVIEW_LINK_DAYS * DAY).toISOString(),
+    };
+    const moved = deliverableStatus(item) === "approval" ? item : withStatus(item, "approval", now);
+    const next: DealDto = { ...deal, reviews: [...reviews, link], terms: this.dealTerms({ deliverables: deal.terms.deliverables.map((entry) => (entry.id === deliverableId ? moved : entry)) }, deal.terms), updatedAt: link.createdAt };
+    this.saveDeal(next);
+    this.audit("review.link_created", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+    return { link, deal: withPaid(next, this.s.ledger) };
+  }
+  async revokeReviewLink(dealId: string, linkId: string) {
+    await this.init();
+    if (!demoFeatures().brandReview) throw demoError(404, "feature_disabled", "This isn't available.");
+    const deal = this.deal(dealId);
+    const link = (deal.reviews ?? []).find((review) => review.id === linkId);
+    if (!link) throw demoError(404, "not_found", "This link isn't on the deal any more.");
+    if (link.status === "open") {
+      this.saveDeal({ ...deal, reviews: (deal.reviews ?? []).map((review) => (review.id === linkId ? { ...review, status: "revoked" as const } : review)) });
+      this.audit("review.link_revoked", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+      this.emit();
+    }
+    return withPaid(this.deal(dealId), this.s.ledger);
+  }
+  private reviewByToken(token: string): { deal: DealDto; link: ReviewLinkDto } | null {
+    for (const deal of this.s.deals ?? []) {
+      const link = (deal.reviews ?? []).find((review) => review.token === token);
+      if (link) return link.status === "revoked" || deal.stage === "cancelled" ? null : { deal, link };
+    }
+    return null;
+  }
+  private publicReview(deal: DealDto, link: ReviewLinkDto): PublicReviewDto | null {
+    const item = deal.terms.deliverables.find((entry) => entry.id === link.deliverableId);
+    const account = this.s.settings.accounts.find((entry) => entry.id === deal.igAccountId);
+    if (!item || !account) return null;
+    const brief = deal.terms.brief ?? null;
+    return {
+      creatorHandle: account.handle, brand: deal.counterpartyName ?? deal.counterpartyHandle, deliverable: item.label, draftUrl: link.draftUrl, note: link.note, round: link.round,
+      revisionsIncluded: deal.terms.revisionsIncluded, revisionsUsed: item.revisionsUsed ?? 0,
+      brief: brief ? { mustInclude: brief.mustInclude, hashtags: brief.hashtags, mentions: brief.mentions, promoCode: brief.promoCode } : null,
+      status: link.status, decisionNote: link.decisionNote, decidedAt: link.decidedAt, expiresAt: link.expiresAt,
+    };
+  }
+  async loadPublicReview(token: string): Promise<PublicReviewDto | null> {
+    await this.init();
+    if (!demoFeatures().brandReview) return null;
+    const found = this.reviewByToken(token);
+    return found ? this.publicReview(found.deal, found.link) : null;
+  }
+  async decideReview(token: string, decision: ReviewDecision): Promise<PublicReviewDto> {
+    await this.init();
+    if (!demoFeatures().brandReview) throw demoError(404, "feature_disabled", "This link was turned off. Ask the creator for a new one.");
+    const parsed = ReviewDecisionSchema.safeParse(decision);
+    if (!parsed.success) throw demoError(400, "invalid_body", "Say what to change, so they can fix it.");
+    const found = this.reviewByToken(token);
+    if (!found) throw demoError(404, "not_found", "This link was turned off. Ask the creator for a new one.");
+    const { deal, link } = found;
+    const now = Date.now();
+    if (!reviewAnswerable(link, now)) throw demoError(409, "review_closed", "This draft has already been answered, or the link has expired.");
+    const item = deal.terms.deliverables.find((entry) => entry.id === link.deliverableId);
+    if (!item) throw demoError(404, "not_found", "This link was turned off. Ask the creator for a new one.");
+    const rank = (status: (typeof DELIVERABLE_STATUSES)[number]) => DELIVERABLE_STATUSES.indexOf(status);
+    const status = deliverableStatus(item);
+    const answer = parsed.data;
+    const next = answer.decision === "approved"
+      ? (rank(status) < rank("approved") ? withStatus(item, "approved", now) : item)
+      : { ...(rank(status) <= rank("approval") ? withStatus(item, "drafting", now) : item), revisionsUsed: revisionAfterChanges(item.revisionsUsed, deal.terms.revisionsIncluded).used };
+    const decided: ReviewLinkDto = { ...link, status: answer.decision, decisionNote: answer.note || null, decidedBy: answer.name || null, decidedAt: new Date(now).toISOString() };
+    const saved: DealDto = {
+      ...deal,
+      reviews: (deal.reviews ?? []).map((review) => (review.id === link.id ? decided : review)),
+      terms: this.dealTerms({ deliverables: deal.terms.deliverables.map((entry) => (entry.id === item.id ? next : entry)) }, deal.terms),
+      updatedAt: decided.decidedAt!,
+    };
+    this.saveDeal(saved);
+    this.audit(answer.decision === "approved" ? "review.approved" : "review.changes_requested", { threadId: deal.threadId, handle: deal.counterpartyHandle }, null);
+    this.emit();
+    return this.publicReview(saved, decided)!;
+  }
+
   // ── Your voice ─────────────────────────────────────────────────────────
 
   async loadVoice(igAccountId?: string) {
@@ -2021,7 +2128,14 @@ function revenueEntry(deal: DealDto, amountMinor: number, paidAt: string, invoic
 
 /** A deal as the API returns it: its invoices, and the revenue recorded for it so far (paidMinor). */
 function withPaid(deal: DealDto, ledger: DemoLedgerEntry[]): DealDto {
-  return { ...deal, invoices: deal.invoices ?? [], paidMinor: ledger.filter((entry) => entry.dealId === deal.id).reduce((sum, entry) => sum + entry.amountMinor, 0) };
+  // Approval links come with the deal only while brand review is on, as from the API.
+  const { reviews, ...rest } = deal;
+  return {
+    ...rest,
+    invoices: deal.invoices ?? [],
+    paidMinor: ledger.filter((entry) => entry.dealId === deal.id).reduce((sum, entry) => sum + entry.amountMinor, 0),
+    ...(demoFeatures().brandReview ? { reviews: reviews ?? [] } : {}),
+  };
 }
 
 function seedAudit(state: DemoState, now: number): AuditRow[] {

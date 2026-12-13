@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  dealProgress, dealWorkStage, deliverableDate, deliverableStatus, dueWithin, isInProduction, nextStatus, normalizeDealTerms, normalizeBrief, withStatus,
+  DELIVERABLE_STAGES, DELIVERABLE_STATUSES, DELIVERABLE_STATUS_TEXT, STAGE_STATUS,
+  dealProgress, dealWorkStage, deliverableDate, deliverableStage, deliverableStageText, deliverableStatus, dueWithin, isContentDeliverable, nextStatusFor, isInProduction, nextStatus, normalizeDealTerms, normalizeBrief, withStatus,
   type DealDeliverable, type DealDto,
 } from "../src/index";
 
@@ -30,6 +31,28 @@ describe("deliverable status", () => {
     expect(withStatus(item({ status: "posted", done: true }), "approved", now)).toMatchObject({ done: false });
     expect(nextStatus("approval")).toBe("approved");
     expect(nextStatus("results")).toBeNull();
+  });
+
+  it("shows four stages: making it is still to make, and results sent is still live", () => {
+    expect(DELIVERABLE_STATUSES.map((status) => deliverableStage(item({ status })))).toEqual(["make", "make", "brand", "ready", "live", "live"]);
+    expect(DELIVERABLE_STATUSES.map((status) => DELIVERABLE_STATUS_TEXT[status])).toEqual(["To make", "To make", "With the brand", "Ready to post", "Live", "Live"]);
+    // The one-tap step skips "making it" and stops at live.
+    expect(DELIVERABLE_STATUSES.map(nextStatus)).toEqual(["approval", "approval", "approved", "posted", null, null]);
+    expect(DELIVERABLE_STAGES.map((stage) => STAGE_STATUS[stage])).toEqual(["todo", "approval", "approved", "posted"]);
+  });
+
+  it("keeps a service to two steps: to do, then done", () => {
+    const session = item({ label: "45-minute session" });
+    expect(isContentDeliverable(session)).toBe(false);
+    expect(isContentDeliverable(item({ label: "Stage session", format: "live" }))).toBe(false);
+    expect(isContentDeliverable(item({ label: "2 reels" }))).toBe(true);
+    expect(isContentDeliverable(item({ label: "Launch content", format: "carousel" }))).toBe(true);
+    expect(deliverableStageText(session)).toBe("To do");
+    expect(nextStatusFor(session)).toBe("posted");
+    expect(deliverableStageText({ ...session, status: "posted", done: true })).toBe("Done");
+    expect(nextStatusFor({ ...session, status: "posted", done: true })).toBeNull();
+    expect(deliverableStageText(item({ label: "2 reels", status: "approved" }))).toBe("Ready to post");
+    expect(nextStatusFor(item({ label: "2 reels" }))).toBe("approval");
   });
 
   it("dates the next step: the draft while making it, then go-live, then due", () => {

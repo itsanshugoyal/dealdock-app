@@ -1,5 +1,5 @@
 import {
-  DELIVERABLE_STATUS_TEXT, dealOwedMinor, dealProgress, deliverableDate, deliverableStatus, isDelivered, nextStatus,
+  dealOwedMinor, dealProgress, deliverableDate, deliverableStageText, isContentDeliverable, isDelivered, nextStatusFor,
   type DealDeliverable, type DealDto, type DeliverableStatus,
 } from "@dealdock/core";
 import { deliverableName, dueWords, openInvoice } from "./deals";
@@ -23,19 +23,13 @@ export function deliverableWhen(item: DealDeliverable, now: number, locale: stri
   return { text: late ? `Was due ${when}` : `Due ${when}`, late };
 }
 
-/** The one-tap step on a deliverable: what it moves to, and the button's words. */
+/** The one-tap step on a deliverable: the next stage, and the button's words (none once it's live or done). */
 export function nextStep(item: DealDeliverable): { status: DeliverableStatus; label: string } | null {
-  const status = nextStatus(deliverableStatus(item));
+  const status = nextStatusFor(item);
   if (!status) return null;
-  const LABEL: Record<DeliverableStatus, string> = {
-    todo: "Back to do",
-    drafting: "Start making it",
-    approval: "Sent for approval",
-    approved: "Brand approved",
-    posted: "Posted",
-    results: "Results sent",
-  };
-  return { status, label: LABEL[status] };
+  if (!isContentDeliverable(item)) return { status, label: "Mark done" };
+  const LABEL: Partial<Record<DeliverableStatus, string>> = { approval: "Sent to the brand", approved: "Brand approved", posted: "Posted" };
+  return { status, label: LABEL[status] ?? "Next" };
 }
 
 /** The deal page's money line: what came in, what's still owed and when the next invoice is due. */
@@ -49,7 +43,7 @@ export function dealMoney(deal: DealDto): { receivedMinor: number; owedMinor: nu
 }
 
 export function statusText(item: DealDeliverable): string {
-  return DELIVERABLE_STATUS_TEXT[deliverableStatus(item)];
+  return deliverableStageText(item);
 }
 
 /**

@@ -713,6 +713,8 @@ export interface DealDto {
   usageHandledAt?: string | null;
   /** When the creator pitched this brand again or said "Not now" to the renewal prompt; null until then. */
   renewalHandledAt?: string | null;
+  /** Flag brandReview: the approval links made for this deal's deliverables, oldest first. Absent while the flag is off. */
+  reviews?: import("./brand-review").ReviewLinkDto[];
 }
 
 /** Another of the creator account's deals whose exclusivity is still running (ThreadDetail.exclusivities). */

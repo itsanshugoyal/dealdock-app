@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { EMPTY_DEAL_TERMS, invoiceProof, isDealOpen, type DealDto, type DraftChip, type DraftPurpose, type ExclusivityNote, type InvoiceDto, type LeadEventDto, type LearnedSignal } from "@dealdock/core";
+import { EMPTY_DEAL_TERMS, invoiceProof, isDealOpen, reviewMessage, type DealDto, type DraftChip, type DraftPurpose, type ExclusivityNote, type InvoiceDto, type LeadEventDto, type LearnedSignal } from "@dealdock/core";
 import {
   ArrowLeft, ArrowRight, BookOpenText, CheckCheck, ChevronDown, ChevronRight, Clock, Copy, Download, ExternalLink, FileText, Handshake, Hourglass, Info, Link2, Mail, MoreHorizontal, PenLine, RefreshCw, SendHorizontal, ShieldAlert, Undo2, UserRound, X,
 } from "lucide-react";
@@ -18,6 +18,8 @@ import { runUndoable, secondsLeft, undoAction, usePendingAction, type PendingAct
 import { appStore, useApp, useEmailAccounts, useThread, type DemoMessage, type DemoThread } from "../lib/use-demo";
 import type { SendResult } from "../lib/types";
 import { DealBriefNote, DealPanel } from "./deal-brief";
+import { ApprovalSuggestion, openReviewFor, reviewUrl } from "./brand-review";
+import { deliverableName } from "../lib/deals";
 import { DockyMark } from "./docky";
 import { LabelDot, ListenButton, ScamWarning, SlideToSend, Tag, VoiceNote, VoiceProvenance } from "./kit";
 import { PushPrompt } from "./pwa";
@@ -195,6 +197,9 @@ export function Conversation({ id }: { id: string }) {
   // The creator's private rate-card link, when they made one: a brand reply can share it in one tap.
   const rateCardToken = settings.data?.accounts.find((item) => item.id === view?.igAccountId)?.rateCardToken ?? null;
   const rateCardUrl = rateCardToken && typeof window !== "undefined" ? `${window.location.origin}/rates/${encodeURIComponent(rateCardToken)}` : null;
+  // Brand review (flag brandReview): an open approval link on this conversation's deals goes into the reply in one tap.
+  const openReview = features.brandReview && thread && typeof window !== "undefined" ? openReviewFor(thread.deals, now || Date.now()) : null;
+  const openReviewUrl = openReview ? reviewUrl(openReview.link.token) : null;
 
   // The store applies every write below to this conversation itself; nothing here reloads it.
   async function regenerate(chip: DraftChip | "regenerate", force = false, steer?: string) {
@@ -297,6 +302,15 @@ export function Conversation({ id }: { id: string }) {
   function addRateCard() {
     if (!rateCardUrl) return;
     setText((current) => (current.includes(rateCardUrl) ? current : `${current.trimEnd()}${current.trim() ? "\n" : ""}${rateCardUrl}`));
+    setEdited(true);
+    composer.current?.focus();
+  }
+
+  /** The approval link, with a line saying what it is, as its own paragraph. Still a draft: the creator sends it. */
+  function addApprovalLink() {
+    if (!openReview || !openReviewUrl) return;
+    const line = reviewMessage(deliverableName(openReview.item.label), openReviewUrl, openReview.link.round);
+    setText((current) => (current.includes(openReviewUrl) ? current : `${current.trimEnd()}${current.trim() ? "\n\n" : ""}${line}`));
     setEdited(true);
     composer.current?.focus();
   }
@@ -499,6 +513,9 @@ export function Conversation({ id }: { id: string }) {
           {phase !== "sending" && thread?.leadPayments?.map((payment) => (
             <PaymentBanner key={payment.id} payment={payment} onRecord={() => { setRecording(payment); setSheet("deal"); }} />
           ))}
+          {phase !== "sending" && thread && !scam && (
+            <ApprovalSuggestion deals={thread.deals} lastInbound={[...view.messages].reverse().find((message) => message.direction === "inbound") ?? null} />
+          )}
           {view.dealSignal && view.state !== "closed" && phase !== "sending" && !scam && !thread?.leadPayments?.length && (
             <button type="button" onClick={() => setSheet("deal")} className="dd-press flex items-center gap-3 rounded-2xl bg-money-tint p-3 text-left">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-money text-on-money"><CheckCheck aria-hidden size={20} /></span>
@@ -660,6 +677,9 @@ export function Conversation({ id }: { id: string }) {
                         {/* "Send your rates": the creator's private rate-card link, put into the draft as it is, without writing a new one. */}
                         {rateCardUrl && !draft.purpose && view.topLabel === "brand_deal" && (
                           <Chip variant="action" icon={Link2} disabled={busyChip !== null || text.includes(rateCardUrl)} onClick={addRateCard}>Add rate card link</Chip>
+                        )}
+                        {openReviewUrl && (
+                          <Chip variant="action" icon={Link2} disabled={busyChip !== null || text.includes(openReviewUrl)} onClick={addApprovalLink}>Add approval link</Chip>
                         )}
                         <button
                           type="button"
