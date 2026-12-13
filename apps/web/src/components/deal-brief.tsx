@@ -82,7 +82,12 @@ function QuoteBox({ quote, onUse }: { quote: NonNullable<DealReadDto["quote"]>; 
       {quote.addOns.map((addOn) => (
         <p key={addOn.label} className="text-caption text-ink-3">+ {addOn.label} <MoneyValue minor={addOn.minor} mode="exact" kind="neutral" />{addOn.unit ? ` ${addOn.unit}` : ""}</p>
       ))}
-      {onUse && <Button variant="secondary" size="sm" icon={Quote} className="mt-2" onClick={() => onUse(instruction)}>Use in reply</Button>}
+      {quote.holdBack ? (
+        <>
+          <p className="mt-2 text-caption text-ink-2"><b className="font-semibold text-ink">Your rule:</b> {quote.holdBack.replace(/[.!\s]+$/, "")}. The draft asks first.</p>
+          {onUse && <Button variant="ghost" size="sm" icon={Quote} className="mt-1 -ml-2" onClick={() => onUse(instruction)}>Quote anyway</Button>}
+        </>
+      ) : onUse && <Button variant="secondary" size="sm" icon={Quote} className="mt-2" onClick={() => onUse(instruction)}>Use in reply</Button>}
     </div>
   );
 }

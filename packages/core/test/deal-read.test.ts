@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDealRead, deliverablesText, formatCounts, parseDealReadExtract, quoteForRead, readMood, type DealReadExtract, type ExclusivityNote } from "../src";
+import { buildDealRead, deliverablesText, formatCounts, parseDealReadExtract, priceHoldBack, quoteForRead, readMood, type DealReadExtract, type ExclusivityNote } from "../src";
 
 const offer = (name: string, min: number, max: number | null, dealType = "brand", addOns: Record<string, number | null> | null = null) => ({ name, dealType, priceMinMinor: min, priceMaxMinor: max, addOns: addOns as never });
 const extract = (patch: Partial<DealReadExtract> = {}): DealReadExtract => ({
@@ -84,5 +84,40 @@ describe("the read a conversation shows", () => {
     expect(parseDealReadExtract({ ...extract(), budgetMinor: -1 })).toBeNull();
     expect(parseDealReadExtract({ ...extract(), deliverables: [{ format: "tweet", count: 1 }] })).toBeNull();
     expect(parseDealReadExtract("nonsense")).toBeNull();
+  });
+});
+
+describe("the creator's rule about quoting first", () => {
+  const rule = (key: string, text: string, patch: Partial<{ scope: string; status: string }> = {}) => ({ key, text, scope: "brand_deal", status: "pinned", ...patch });
+  const first = { label: "brand_deal" as const, firstReply: true, briefMissing: false };
+
+  it("holds the price back in the first reply, and lets it through once they've replied", () => {
+    const rules = [rule("brand.no_price_first", "Never quote prices in the first reply to a brand")];
+    expect(priceHoldBack(rules, first)).toBe("Never quote prices in the first reply to a brand");
+    expect(priceHoldBack(rules, { ...first, firstReply: false })).toBeNull();
+  });
+
+  it("holds it back while the brief is missing when the rule asks for the brief first", () => {
+    const rules = [rule("brand.brief_first", "Ask brands for the brief before quoting a rate", { status: "active" })];
+    expect(priceHoldBack(rules, { ...first, firstReply: false, briefMissing: true })).toBe("Ask brands for the brief before quoting a rate");
+    expect(priceHoldBack(rules, { ...first, firstReply: false, briefMissing: false })).toBeNull();
+  });
+
+  it("reads a rule the creator wrote in their own words", () => {
+    expect(priceHoldBack([rule("custom.1", "Don't share my rates before they send a budget")], { ...first, firstReply: false, briefMissing: true })).not.toBeNull();
+  });
+
+  it("ignores suggestions, muted rules and other kinds of message", () => {
+    expect(priceHoldBack([rule("brand.no_price_first", "Never quote prices first", { status: "candidate" })], first)).toBeNull();
+    expect(priceHoldBack([rule("brand.no_price_first", "Never quote prices first", { status: "muted" })], first)).toBeNull();
+    expect(priceHoldBack([rule("brand.no_price_first", "Never quote prices first", { scope: "coaching_lead" })], first)).toBeNull();
+  });
+
+  it("puts the rule on the read's quote, and leaves a read without rules as it was", () => {
+    const ask = extract({ deliverables: [{ format: "reel", count: 1 }] });
+    const offers = [offer("Reel", 5_000_000, null)];
+    const held = buildDealRead(ask, { ...ctx, offers, rules: [rule("brand.no_price_first", "Never quote prices first")], firstReply: true });
+    expect(held.quote?.holdBack).toBe("Never quote prices first");
+    expect(buildDealRead(ask, { ...ctx, offers }).quote?.holdBack).toBeNull();
   });
 });

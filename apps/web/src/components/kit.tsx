@@ -126,7 +126,7 @@ export function Group({ title, description, action, children, className, padded 
 /** A "See all" style link for group headers. */
 export function GroupLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <Link href={href} className="dd-press inline-flex items-center gap-0.5 rounded-full text-label font-semibold text-brand hover:text-brand-strong">
+    <Link href={href} className="dd-press inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full text-label font-semibold text-brand hover:text-brand-strong">
       {children}
       <ChevronRight aria-hidden size={16} />
     </Link>

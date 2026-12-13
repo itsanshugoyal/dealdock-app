@@ -78,10 +78,11 @@ export function dealPrimaryAction(deal: Pick<DealDto, "stage" | "dueAt" | "creat
 }
 
 /** Revenue's money action on an owed deal: its open invoice, the balance after an advance, or the deal itself (always, with Invoices off). */
-export function owedAction(deal: Pick<DealDto, "invoices">, invoices = true): "invoice_paid" | "balance" | "paid" {
+export function owedAction(deal: Pick<DealDto, "invoices">, invoices = true): "invoice_paid" | "balance" | "invoice" | "paid" {
   if (!invoices) return "paid";
   if (openInvoice(deal)) return "invoice_paid";
-  return liveInvoices(deal).length ? "balance" : "paid";
+  // Nothing billed yet: the invoice comes first ("Mark paid" stays beside it for brands that pay without one).
+  return liveInvoices(deal).length ? "balance" : "invoice";
 }
 
 /* ── Invoices ──────────────────────────────────────────────────────────── */

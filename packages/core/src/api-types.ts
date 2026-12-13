@@ -794,6 +794,8 @@ export interface DealReadQuote {
   exact: boolean;
   /** Priced add-ons the message asks about (usage, partnership ads, exclusivity), per the offer's unit. */
   addOns: Array<{ label: string; minor: number; unit: string | null }>;
+  /** The creator's own voice rule that says not to quote yet ("Never quote prices in the first reply"); the read shows it in place of "Use in reply". */
+  holdBack?: string | null;
 }
 
 /**

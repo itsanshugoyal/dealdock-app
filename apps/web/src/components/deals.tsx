@@ -254,7 +254,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
     <Sheet
       open={open}
       onClose={onClose}
-      title={editing ? "Edit deal" : elsewhere ? "Add a deal" : "Record a deal"}
+      title={editing ? "Edit deal" : "Record a deal"}
       description={reported
         ? <>{paidWords(reported, locale)}{reported.payerName ? <> by <bdi>{reported.payerName}</bdi></> : null}. {reportedMinor === null ? "Enter what reached you, then save." : "Check it, then save to add it to your revenue."}</>
         : elsewhere
@@ -549,10 +549,12 @@ const MONEY_ACTIONS: ReadonlySet<DealAction> = new Set(["paid", "invoice_paid"])
  * sends here. A deal agreed elsewhere has no conversation, so its card offers
  * the invoice PDF to share instead.
  */
-export function DealCards({ deals, thread, now, drafting = null, onDraft }: {
+export function DealCards({ deals, thread, now, drafting = null, onDraft, moneyOnly = false }: {
   deals: DealDto[];
   thread?: DemoThread;
   now: number;
+  /** The deal page: its Deliverables section owns dates and posts, so the card keeps to money and invoices. */
+  moneyOnly?: boolean;
   /** The deal whose recap, reminder or invoice note is being written. */
   drafting?: string | null;
   onDraft?: (deal: DealDto, purpose: DraftPurpose, invoiceId?: string) => void;
@@ -675,6 +677,7 @@ export function DealCards({ deals, thread, now, drafting = null, onDraft }: {
             onTick={(id) => void tick(deal, id, true)}
             onPreview={setPreviewing}
             onProof={() => setProofing(deal)}
+            moneyOnly={moneyOnly}
           />
         );
       })}
@@ -745,7 +748,7 @@ export function DealDetailSheet({ deal, creator, onClose }: { deal: DealDto | nu
 
 const KIND_WORD: Record<InvoiceDto["kind"], string | null> = { full: null, advance: "Advance", balance: "Balance" };
 
-function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onProof }: {
+function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onProof, moneyOnly = false }: {
   deal: DealDto;
   now: number;
   ticking: boolean;
@@ -754,10 +757,11 @@ function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onPro
   onTick: (deliverableId: string) => void;
   onPreview: (invoice: InvoiceDto) => void;
   onProof: () => void;
+  moneyOnly?: boolean;
 }) {
   const { locale, timezone } = useMoneyContext();
   const stage = dealStage(deal, now);
-  const next = nextDeliverable(deal.terms);
+  const next = moneyOnly ? null : nextDeliverable(deal.terms);
   const more = deal.terms.deliverables.filter((item) => !item.done).length - (next ? 1 : 0);
   const titleId = `deal-${deal.id}`;
   const invoices = deal.invoices ?? [];
@@ -765,7 +769,7 @@ function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onPro
   const invoiced = liveInvoices(deal).length > 0;
   // Once something is delivered, its post and results are the next thing to keep.
   const posted = deal.terms.deliverables.filter((item) => item.postUrl).length;
-  const delivered = deal.terms.deliverables.some((item) => item.done || item.postUrl);
+  const delivered = !moneyOnly && deal.terms.deliverables.some((item) => item.done || item.postUrl);
   return (
     <article aria-labelledby={titleId} className="rounded-[20px] bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
@@ -1138,11 +1142,19 @@ export function DealRow({ deal, now, creator, onOpen }: { deal: DealDto; now: nu
  * the balance after an advance, or mark it paid (`onPaid`). A deal agreed
  * elsewhere opens its deal sheet from its name (`onOpen`).
  */
-export function OwedRow({ deal, now, creator, onPaid, onOpen }: { deal: DealDto; now: number; creator?: string | null; onPaid: () => void; onOpen?: () => void }) {
+export function OwedRow({ deal, now, creator, onPaid, onMarkPaid, onOpen }: {
+  deal: DealDto; now: number; creator?: string | null;
+  /** The row's main action: invoice it, invoice the balance or mark the open invoice paid. */
+  onPaid: () => void;
+  /** "Mark paid" beside "Create invoice", for a brand that paid without one. */
+  onMarkPaid?: () => void;
+  onOpen?: () => void;
+}) {
   const { locale, timezone } = useMoneyContext();
   const late = daysOverdue(deal, now);
   const action = owedAction(deal, useFeature("invoices"));
-  const label = action === "invoice_paid" ? ACTION.invoice_paid.label : action === "balance" ? ACTION.balance.label : ACTION.paid.label;
+  const label = ACTION[action].label;
+  const billing = action === "balance" || action === "invoice";
   const paidMinor = deal.paidMinor ?? 0;
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -1170,7 +1182,8 @@ export function OwedRow({ deal, now, creator, onPaid, onOpen }: { deal: DealDto;
               <BellRing aria-hidden size={16} className="shrink-0" />Remind
             </Link>
           )}
-          <Button size="sm" variant={action === "balance" ? "secondary" : "money"} icon={action === "balance" ? FilePlus2 : CheckCheck} aria-label={`${label}: ${deal.title}`} onClick={onPaid}>{label}</Button>
+          <Button size="sm" variant={billing ? "secondary" : "money"} icon={billing ? FilePlus2 : CheckCheck} aria-label={`${label}: ${deal.title}`} onClick={onPaid}>{label}</Button>
+          {action === "invoice" && onMarkPaid && <Button size="sm" variant="ghost" icon={CheckCheck} aria-label={`Mark paid: ${deal.title}`} onClick={onMarkPaid}>Mark paid</Button>}
         </div>
       </div>
     </li>

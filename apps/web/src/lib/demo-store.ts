@@ -347,6 +347,9 @@ class DemoStore implements AppStoreApi {
       label: thread.topLabel,
       offers: this.s.offers.filter((offer) => offer.active && (offer.igAccountId === null || offer.igAccountId === account)).sort((a, b) => a.sortOrder - b.sortOrder),
       exclusivities: thread.topLabel === "brand_deal" ? exclusivitiesAgainst(this.s.deals ?? [], { igAccountId: account, counterpartyHandle: thread.handle }, now) : [],
+      // As the API: the creator's rules in use, and whether they have replied yet.
+      rules: account === DEMO_ACCOUNT_ID ? this.s.rules : [],
+      firstReply: !thread.messages.some((message) => message.direction === "outbound"),
     });
   }
 

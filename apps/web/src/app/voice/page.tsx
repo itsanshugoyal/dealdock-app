@@ -83,8 +83,8 @@ function Voice() {
             <div className="flex min-w-0 flex-col gap-5">
               <MatchHero studio={studio} />
               <Noticed studio={studio} />
-              <TryIt studio={studio} />
               <Rules studio={studio} />
+              <TryIt studio={studio} />
             </div>
             <div className="flex min-w-0 flex-col gap-5">
               <SpeakingVoice studio={studio} />

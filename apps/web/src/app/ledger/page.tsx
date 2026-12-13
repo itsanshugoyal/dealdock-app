@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { byDealUrgency, isDealOpen, owedTotals, type DealDto, type DealType } from "@dealdock/core";
+import { byDealUrgency, isDealOpen, owedTotals, type DealDto, type DealType, type InvoiceKind } from "@dealdock/core";
 import { CheckCheck, Download, Pencil, Plus, Target, Trash2, TrendingUp } from "lucide-react";
 import { openInvoice, owedAction, whoFrom } from "../../lib/deals";
 import { atHandle, dealTypeText, formatDate, pluralize } from "../../lib/format";
@@ -50,7 +50,7 @@ function Revenue() {
   const [editing, setEditing] = useState<DemoLedgerEntry | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
   const [paying, setPaying] = useState<Paying | null>(null);
-  const [invoicing, setInvoicing] = useState<DealDto | null>(null);
+  const [invoicing, setInvoicing] = useState<{ deal: DealDto; kind?: InvoiceKind } | null>(null);
   const [adding, setAdding] = useState(false);
   // A deal agreed outside DealDock opens here, in a sheet: it has no conversation.
   const [opened, setOpened] = useState<string | null>(null);
@@ -64,7 +64,8 @@ function Revenue() {
   const openedDeal = owing.find((deal) => deal.id === opened) ?? null;
   const settle = (deal: DealDto) => {
     const action = owedAction(deal, invoices);
-    if (action === "balance") setInvoicing(deal);
+    if (action === "balance") setInvoicing({ deal, kind: "balance" });
+    else if (action === "invoice") setInvoicing({ deal });
     else setPaying({ deal, invoice: action === "invoice_paid" ? openInvoice(deal) : null });
   };
   const owed = owedTotals(owing, now || Date.now());
@@ -113,7 +114,7 @@ function Revenue() {
           const exportCsv = () => void toastAction(() => appStore.download(`/ledger/export.csv${exportQuery.size ? `?${exportQuery}` : ""}`, "dealdock-revenue.csv"), { fallback: "Export failed." });
           return (
             <>
-              <Button size="sm" variant="money" icon={Plus} disabled={!accounts.length} onClick={() => setAdding(true)}>Add a deal</Button>
+              <Button size="sm" variant="money" icon={Plus} disabled={!accounts.length} onClick={() => setAdding(true)}>Record a deal</Button>
               <Button size="sm" variant="secondary" icon={Download} disabled={!view} title="Export the displayed month and creator" className="max-sm:hidden" onClick={exportCsv}>Export CSV</Button>
               <IconButton label="Export CSV" icon={Download} variant="secondary" disabled={!view} className="sm:hidden" onClick={exportCsv} />
             </>
@@ -219,7 +220,7 @@ function Revenue() {
             className="lg:col-span-2"
           >
             <ul className="divide-y divide-hairline">
-              {owing.map((deal) => <OwedRow key={deal.id} deal={deal} now={now || Date.now()} creator={dealCreator(deal.igAccountId)} onPaid={() => settle(deal)} onOpen={() => setOpened(deal.id)} />)}
+              {owing.map((deal) => <OwedRow key={deal.id} deal={deal} now={now || Date.now()} creator={dealCreator(deal.igAccountId)} onPaid={() => settle(deal)} onMarkPaid={() => setPaying({ deal, invoice: null })} onOpen={() => setOpened(deal.id)} />)}
             </ul>
           </Group>
         )}
@@ -270,7 +271,7 @@ function Revenue() {
       <SaleSheet open={editing !== null} entry={editing} onClose={() => setEditing(null)} />
       <GoalSheet open={goalOpen} onClose={() => setGoalOpen(false)} current={goal?.monthlyGoalMinor ?? null} />
       <PaidSheet paying={paying} onClose={() => setPaying(null)} />
-      <InvoiceSheet deal={invoicing} kind="balance" onClose={() => setInvoicing(null)} />
+      <InvoiceSheet deal={invoicing?.deal ?? null} kind={invoicing?.kind} onClose={() => setInvoicing(null)} />
       <DealSheet open={adding} onClose={() => setAdding(false)} creators={accounts} igAccountId={account ?? accounts[0]?.id} />
       <DealDetailSheet deal={openedDeal} creator={openedDeal ? dealCreator(openedDeal.igAccountId) : null} onClose={() => setOpened(null)} />
     </div>

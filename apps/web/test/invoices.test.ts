@@ -51,7 +51,8 @@ describe("invoices on a deal card", () => {
     expect(dealPrimaryAction({ ...elsewhere, stage: "invoiced", dueAt: iso(NOW - 2 * DAY), invoices: [invoice()] }, NOW)).toBe("invoice_paid");
     expect(owedAction({ invoices: [invoice()] })).toBe("invoice_paid");
     expect(owedAction({ invoices: [invoice({ status: "paid" })] })).toBe("balance");
-    expect(owedAction({ invoices: [invoice({ status: "void" })] })).toBe("paid");
+    // A void invoice bills nothing: the row invoices again (Mark paid sits beside it).
+    expect(owedAction({ invoices: [invoice({ status: "void" })] })).toBe("invoice");
   });
 
   it("offers the kinds core allows, and dates a balance from today when the deal's due date was the advance's", () => {

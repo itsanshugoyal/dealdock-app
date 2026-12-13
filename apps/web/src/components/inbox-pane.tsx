@@ -209,7 +209,7 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
         </div>
         {!firstLoad && openValue > 0 && (
           <p className="mt-0.5 text-label text-ink-2">
-            <MoneyValue minor={openValue} kind="neutral" className="font-semibold text-ink" /> or more · {list.length} {pluralize(list.length, "conversation")}
+            <MoneyValue minor={openValue} kind="neutral" className="font-semibold text-ink" />+ possible · {list.length} {pluralize(list.length, "conversation")}
           </p>
         )}
         <label className="relative mt-3 block">
@@ -245,7 +245,7 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
           </div>
         )}
         {stage ? <StageBar stage={stage} counts={stageCounts(pipeline)} onPick={(next) => setParam("stage", next)} /> : (
-        <div role="tablist" aria-label="Inbox views" className="dd-scroll-x -mx-4 mt-2 flex gap-4 border-b border-hairline px-4 md:-mx-5 md:gap-3.5 md:px-5">
+        <div role="tablist" aria-label="Inbox views" className="dd-scroll-x -mx-4 mt-2 flex gap-4 border-b border-hairline px-4 max-md:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent)] md:-mx-5 md:gap-3.5 md:px-5">
           {views.map((item, index) => {
             const active = view === item.id;
             const count = item.id === "comments" ? commentCount : counts[item.id];

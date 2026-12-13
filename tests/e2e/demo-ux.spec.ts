@@ -218,7 +218,7 @@ test.describe("demo product UI regressions", () => {
 
   test("Today prioritizes an actionable closing window", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("In your creators' DMs")).toBeVisible();
+    await expect(page.getByText("Possible in your creators' DMs")).toBeVisible();
     const recommendation = page.getByRole("list", { name: "Docky's brief" }).getByRole("link", { name: /Reply to @tiffintheory\.co before the window closes/ });
     await expect(recommendation).toHaveAttribute("href", "/thread/t-tiffin");
     await expect(recommendation).toContainText(/left/);

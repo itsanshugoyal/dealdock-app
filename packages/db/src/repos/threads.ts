@@ -139,6 +139,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
     estCurrencyCode: thread.estCurrencyCode,
     rationale: top?.rationale ?? null,
     lastInboundAt: thread.lastInboundAt,
+    lastOutboundAt: thread.lastOutboundAt,
     source: thread.source,
     igAccountId: creatorAccountId(thread),
     igThreadRemoteId: thread.igThreadId,

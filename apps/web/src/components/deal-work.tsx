@@ -59,7 +59,7 @@ export function DueRow({ entry, now, creator }: { entry: DueItem<DealDto>; now: 
   const { deal, item } = entry;
   const when = deliverableWhen(item, now, locale, timezone);
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
       <Avatar handle={deal.counterpartyHandle} name={deal.counterpartyName} size={40} />
       <div className="min-w-0 flex-1">
         <Link href={dealHref(deal.id)} className="block truncate text-[15px] font-semibold leading-5 text-ink hover:underline">
@@ -71,7 +71,7 @@ export function DueRow({ entry, now, creator }: { entry: DueItem<DealDto>; now: 
           <StatusTag item={item} />
         </p>
       </div>
-      <NextStepButton deal={deal} item={item} />
+      <div className="max-sm:basis-full max-sm:pl-[52px]"><NextStepButton deal={deal} item={item} /></div>
     </li>
   );
 }
@@ -125,7 +125,7 @@ export function DeliverableCard({ deal, item, now }: { deal: DealDto; item: Deal
             {item.postUrl && <a href={item.postUrl} target="_blank" rel="noreferrer" className="text-ink underline underline-offset-2">See the post</a>}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-sm:basis-full">
           <NextStepButton deal={deal} item={item} />
           <Button size="sm" variant="ghost" icon={Pencil} aria-label={`Change ${deliverableName(item.label)}`} onClick={() => setEditing(true)}>Edit</Button>
         </div>
@@ -179,11 +179,15 @@ function DeliverableSheet({ deal, item, onClose }: { deal: DealDto; item: DealDe
 
 const EMPTY_BRIEF: DealBriefTerms = { mustInclude: [], hashtags: [], mentions: [], links: [], promoCode: null, avoid: [], productShipped: false, productReceived: false, checked: [] };
 
+/** Disclosure tags: the ASCI item "#ad or #collab at the start" covers them, so the brief's hashtag row leaves them out. */
+const DISCLOSURE_TAG = /^#(ad|ads|collab|sponsored|paidpartnership|partnership)$/i;
+
 /** Brief items as the checklist shows them, with what the brief says for each. */
-function briefRows(brief: DealBriefTerms): Array<{ id: BriefItemId; label: string; detail: string }> {
+export function briefRows(brief: DealBriefTerms): Array<{ id: BriefItemId; label: string; detail: string }> {
   const rows: Array<{ id: BriefItemId; label: string; detail: string }> = [];
+  const campaignTags = brief.hashtags.filter((tag) => !DISCLOSURE_TAG.test(tag));
   if (brief.mustInclude.length) rows.push({ id: "must_include", label: "Talking points covered", detail: brief.mustInclude.join(" · ") });
-  if (brief.hashtags.length) rows.push({ id: "hashtags", label: "Hashtags in the caption", detail: brief.hashtags.join(" ") });
+  if (campaignTags.length) rows.push({ id: "hashtags", label: "Campaign hashtags in the caption", detail: campaignTags.join(" ") });
   if (brief.mentions.length) rows.push({ id: "mentions", label: "Accounts tagged in the post", detail: brief.mentions.join(" ") });
   if (brief.links.length) rows.push({ id: "links", label: "Link added", detail: brief.links.join(" ") });
   if (brief.promoCode) rows.push({ id: "promo_code", label: "Code in the caption", detail: brief.promoCode });
@@ -200,14 +204,19 @@ export function BriefChecklist({ deal }: { deal: DealDto }) {
   const disclosure = ticking?.disclosure ?? deal.terms.disclosure;
   const rows = brief ? briefRows(brief) : [];
 
+  // The brief's "Accounts tagged" row stands in for ASCI's "Brand tagged": one row, both ticked together.
+  const tagsBrand = rows.some((row) => row.id === "mentions");
+  const disclosureItems = DISCLOSURE_ITEMS.filter((item) => !(tagsBrand && item.id === "brand_tagged"));
+  const toggle = (list: string[], id: string, on: boolean) => (on ? [...new Set([...list, id])] : list.filter((item) => item !== id));
+
   const tick = async (kind: "brief" | "disclosure", id: string, on: boolean) => {
-    const list = kind === "brief" ? checked : disclosure;
-    const next = on ? [...list, id] : list.filter((item) => item !== id);
-    setTicking({ checked: kind === "brief" ? next : checked, disclosure: kind === "disclosure" ? next : disclosure });
-    await toastAction(
-      () => (kind === "brief" ? appStore.saveDealBrief(deal.id, { ...(brief ?? EMPTY_BRIEF), checked: next }) : appStore.updateDeal(deal.id, { terms: { disclosure: next } })),
-      { fallback: "That didn't save. Try again." },
-    );
+    const nextChecked = kind === "brief" ? toggle(checked, id, on) : checked;
+    const nextDisclosure = kind === "disclosure" ? toggle(disclosure, id, on) : id === "mentions" ? toggle(disclosure, "brand_tagged", on) : disclosure;
+    setTicking({ checked: nextChecked, disclosure: nextDisclosure });
+    await toastAction(async () => {
+      if (nextChecked !== checked) await appStore.saveDealBrief(deal.id, { ...(brief ?? EMPTY_BRIEF), checked: nextChecked });
+      if (nextDisclosure !== disclosure) await appStore.updateDeal(deal.id, { terms: { disclosure: nextDisclosure } });
+    }, { fallback: "That didn't save. Try again." });
     setTicking(null);
   };
 
@@ -220,8 +229,8 @@ export function BriefChecklist({ deal }: { deal: DealDto }) {
     </li>
   );
 
-  const total = rows.length + DISCLOSURE_ITEMS.length;
-  const done = rows.filter((row) => checked.includes(row.id)).length + DISCLOSURE_ITEMS.filter((item) => disclosure.includes(item.id)).length;
+  const total = rows.length + disclosureItems.length;
+  const done = rows.filter((row) => checked.includes(row.id)).length + disclosureItems.filter((item) => disclosure.includes(item.id)).length;
   return (
     <section aria-labelledby="brief-heading" className="rounded-[20px] bg-surface px-4 py-4 shadow-card md:px-5">
       <div className="flex items-center justify-between gap-3">
@@ -234,10 +243,15 @@ export function BriefChecklist({ deal }: { deal: DealDto }) {
       {brief && (brief.productShipped || brief.productReceived) && (
         <p className="mt-2 text-caption text-ink-2">{brief.productReceived ? "Product received." : "Product on its way."}</p>
       )}
-      <ul className="mt-2 flex flex-col">
-        {rows.map((row) => box("brief", row.id, row.label, row.detail, checked.includes(row.id)))}
-        {DISCLOSURE_ITEMS.map((item) => box("disclosure", item.id, item.label, null, disclosure.includes(item.id)))}
-      </ul>
+      {rows.length > 0 && (
+        <>
+          <h3 className="mt-3 text-label font-semibold text-ink-3">From the brief</h3>
+          <ul className="flex flex-col">{rows.map((row) => box("brief", row.id, row.label, row.detail, checked.includes(row.id)))}</ul>
+        </>
+      )}
+      <h3 className="mt-3 text-label font-semibold text-ink-3">Disclosure (ASCI)</h3>
+      <p className="text-caption text-ink-3">For Reels and Stories, the label also has to be in the video itself.</p>
+      <ul className="flex flex-col">{disclosureItems.map((item) => box("disclosure", item.id, item.label, null, disclosure.includes(item.id)))}</ul>
       {!brief && <p className="mt-1 text-caption text-ink-3">Add the brand&apos;s hashtags, tags, links, code and talking points to check them here before you post.</p>}
       {editing && <BriefSheet deal={deal} brief={brief ?? EMPTY_BRIEF} onClose={() => setEditing(false)} />}
     </section>

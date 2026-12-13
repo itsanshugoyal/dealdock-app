@@ -27,8 +27,11 @@ describe("Invoices off hides every invoice step", () => {
     expect(dealPrimaryAction(deal({ stage: "invoiced", invoices: [{ ...issued, status: "paid" }] }), NOW, wrote, false)).toBe("paid");
   });
 
-  it("Revenue's owed rows only mark paid", () => {
+  it("Revenue's owed rows invoice first, then mark the invoice paid", () => {
+    expect(owedAction({ invoices: [] })).toBe("invoice");
+    expect(owedAction({ invoices: [{ ...issued, status: "paid" }] })).toBe("balance");
     expect(owedAction({ invoices: [issued] })).toBe("invoice_paid");
+    expect(owedAction({ invoices: [] }, false)).toBe("paid");
     expect(owedAction({ invoices: [issued] }, false)).toBe("paid");
     expect(owedAction({ invoices: [{ ...issued, status: "paid" }] }, false)).toBe("paid");
   });

@@ -132,16 +132,16 @@ export default function Today() {
       <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-3 md:gap-5 md:overflow-visible md:px-0 md:pb-0 [&>*]:w-[78%] [&>*]:shrink-0 [&>*]:snap-start md:[&>*]:w-auto">
         <MetricTile
           href="/inbox"
-          label={multiCreator ? "In your creators' DMs" : "In your DMs"}
-          value={firstLoad ? <Skeleton className="h-8 w-32" /> : <><MoneyCounter countId="today-waiting" minor={waitingLow} mode="compact" /><span className="ml-1.5 text-caption font-medium tracking-normal text-ink-3">or more</span></>}
+          label={multiCreator ? "Possible in your creators' DMs" : "Possible in your DMs"}
+          value={firstLoad ? <Skeleton className="h-8 w-32" /> : <><MoneyCounter countId="today-waiting" minor={waitingLow} mode="compact" /><span className="text-ink-3" title="At least this much">+</span></>}
           sub={firstLoad ? " " : waiting.length === 0 ? "Every money conversation has your reply" : <>{waiting.length} {pluralize(waiting.length, "conversation")} waiting{drafts > 0 && <> · {drafts} {pluralize(drafts, "draft")} ready</>}</>}
           footer={waiting.length > 0 ? <ValueBreakdown threads={waiting} /> : undefined}
         />
         <MetricTile
           href="/ledger"
-          label={<>Recovered in {monthName}</>}
+          label={<>Earned in {monthName}</>}
           value={firstLoad || !dashboard ? <Skeleton className="h-8 w-36" /> : <MoneyCounter countId="today-mtd" data-testid="mtd-recovered" minor={dashboard.mtdRecoveredMinor} mode="exact" kind="confirmed" />}
-          sub={<span className="inline-flex flex-wrap items-center gap-x-1.5"><CheckCheck aria-hidden size={14} className="text-recovered" />{multiCreator ? "Confirmed by your team" : "Confirmed by you"}{dashboard && <> · {dashboard.mtdDealCount} {pluralize(dashboard.mtdDealCount, "sale")}</>}</span>}
+          sub={<span className="inline-flex flex-wrap items-center gap-x-1.5"><CheckCheck aria-hidden size={14} className="text-recovered" />{dashboard ? <>{dashboard.mtdDealCount} {pluralize(dashboard.mtdDealCount, "sale")} {multiCreator ? "your team" : "you"} confirmed</> : multiCreator ? "Confirmed by your team" : "Confirmed by you"}</span>}
           visual={goal?.monthlyGoalMinor ? <ProgressRing pct={goal.pct ?? 0} projectedPct={goal.projectedMinor ? Math.min(100, (goal.projectedMinor / goal.monthlyGoalMinor) * 100) : null} size={64} label={`${Math.round(goal.pct ?? 0)}% of your monthly goal`} /> : undefined}
           footer={goal?.monthlyGoalMinor ? <p className="text-caption text-ink-3">Goal <MoneyValue minor={goal.monthlyGoalMinor} mode="compact" kind="neutral" className="font-semibold text-ink-2" />{goal.projectedMinor ? <> · on pace for <MoneyValue minor={goal.projectedMinor} mode="compact" kind="neutral" className="font-semibold text-ink-2" /></> : null}</p> : <p className="text-caption font-semibold text-brand">Set a monthly goal</p>}
         />
@@ -191,7 +191,7 @@ export default function Today() {
                         <span className="block truncate text-[15px] font-semibold text-ink">{displayName(thread.participant, thread.handle)}</span>
                         <span className="block truncate text-[14px] text-ink-2">&ldquo;{thread.dealSignal?.phrase ?? thread.preview}&rdquo;</span>
                       </span>
-                      <span className={buttonClasses({ variant: "tinted", size: "sm", className: "shrink-0" })}>Record deal</span>
+                      <span className={buttonClasses({ variant: "tinted", size: "sm", className: "shrink-0" })}>{thread.topLabel === "coaching_lead" || thread.topLabel === "course_inquiry" ? "Record a sale" : "Record a deal"}</span>
                     </Link>
                   </li>
                 ))}

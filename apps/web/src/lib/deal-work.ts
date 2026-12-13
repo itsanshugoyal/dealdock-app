@@ -1,8 +1,8 @@
 import {
-  DELIVERABLE_STATUS_TEXT, dealProgress, deliverableDate, deliverableStatus, isDelivered, nextStatus,
+  DELIVERABLE_STATUS_TEXT, dealOwedMinor, dealProgress, deliverableDate, deliverableStatus, isDelivered, nextStatus,
   type DealDeliverable, type DealDto, type DeliverableStatus,
 } from "@dealdock/core";
-import { deliverableName, dueWords } from "./deals";
+import { deliverableName, dueWords, openInvoice } from "./deals";
 
 /**
  * Deals workspace words for the screens (flag dealsWorkspace, no React): a
@@ -36,6 +36,16 @@ export function nextStep(item: DealDeliverable): { status: DeliverableStatus; la
     results: "Results sent",
   };
   return { status, label: LABEL[status] };
+}
+
+/** The deal page's money line: what came in, what's still owed and when the next invoice is due. */
+export function dealMoney(deal: DealDto): { receivedMinor: number; owedMinor: number; nextDueAt: string | null; invoiced: boolean; withTax: boolean } {
+  const live = (deal.invoices ?? []).filter((invoice) => invoice.status !== "void");
+  // Invoice totals carry GST, the fee doesn't: the line says so.
+  const withTax = live.some((invoice) => invoice.totalMinor > invoice.subtotalMinor);
+  // The fee received, as Revenue counts it (paid invoices add their GST on top).
+  const receivedMinor = deal.paidMinor ?? live.filter((invoice) => invoice.status === "paid").reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
+  return { receivedMinor, owedMinor: dealOwedMinor(deal), nextDueAt: openInvoice(deal)?.dueAt ?? null, invoiced: live.length > 0, withTax };
 }
 
 export function statusText(item: DealDeliverable): string {

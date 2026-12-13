@@ -60,8 +60,8 @@ export default function RosterPage() {
 
       <div className="px-4 md:px-8">
         <div className="grid grid-cols-2 gap-3 md:gap-5 lg:grid-cols-4">
-          <MetricTile href="/ledger" label="Recovered this month" value={loading ? <Skeleton className="h-8 w-28" /> : <MoneyValue minor={totals.recovered} mode="compact" kind="confirmed" />} sub="Confirmed by your team" />
-          <MetricTile href="/inbox" label="In DMs" value={loading ? <Skeleton className="h-8 w-28" /> : <MoneyValue minor={totals.waiting} mode="compact" kind="neutral" />} sub="Lower estimate" />
+          <MetricTile href="/ledger" label="Earned this month" value={loading ? <Skeleton className="h-8 w-28" /> : <MoneyValue minor={totals.recovered} mode="compact" kind="confirmed" />} sub="Confirmed by your team" />
+          <MetricTile href="/inbox" label="Possible in DMs" value={loading ? <Skeleton className="h-8 w-28" /> : <MoneyValue minor={totals.waiting} mode="compact" kind="neutral" />} sub="At least, across every creator" />
           <MetricTile href="/inbox" label="Need a reply" value={loading ? <Skeleton className="h-8 w-12" /> : totals.needs} sub="Across every creator" />
           <MetricTile href="/review" label="To check" value={loading ? <Skeleton className="h-8 w-12" /> : totals.check} sub="A tap each" />
         </div>
@@ -86,11 +86,11 @@ export default function RosterPage() {
                 </div>
                 <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-hairline pt-4">
                   <div>
-                    <dt className="text-caption text-ink-3">Recovered</dt>
+                    <dt className="text-caption text-ink-3">Earned</dt>
                     <dd className="text-[22px] font-semibold leading-7 tracking-[-0.02em]"><MoneyValue minor={row.mtdRecoveredMinor} kind="confirmed" /></dd>
                   </div>
                   <div>
-                    <dt className="text-caption text-ink-3">Lower estimate</dt>
+                    <dt className="text-caption text-ink-3">Possible</dt>
                     <dd className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink"><MoneyValue minor={waiting} kind="neutral" /></dd>
                   </div>
                 </dl>

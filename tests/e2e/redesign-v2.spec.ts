@@ -31,7 +31,7 @@ test.describe("redesign v2 in the demo", () => {
     await expect(page.getByText("Closest on your rate card")).toHaveCount(0);
   });
 
-  test("Docky's read shows what a brand asked for and the closest price", async ({ page }) => {
+  test("Docky's read shows what a brand asked for, the closest price and the creator's own rule", async ({ page }) => {
     await previews(page, { dealRead: true });
     await page.goto("/thread/t-kesar");
     // Narrower than 1380 px the read is Docky's compact note above the messages, its details folded.
@@ -40,7 +40,10 @@ test.describe("redesign v2 in the demo", () => {
     await note.getByText("Details", { exact: true }).click();
     await expect(note.getByText("What they want")).toBeVisible();
     await expect(note.getByText("Closest on your rate card")).toBeVisible();
-    await expect(note.getByRole("button", { name: "Use in reply" })).toBeVisible();
+    // Kesar & Clay hasn't had a reply yet and the pinned rule says never to quote first: the read says so instead of quoting.
+    await expect(note.getByText("Your rule:")).toBeVisible();
+    await expect(note.getByRole("button", { name: "Quote anyway" })).toBeVisible();
+    await expect(note.getByRole("button", { name: "Use in reply" })).toHaveCount(0);
     await noOverflow(page);
   });
 

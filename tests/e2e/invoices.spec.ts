@@ -146,8 +146,8 @@ test.describe("invoices in the demo", () => {
   test("a deal agreed outside DealDock is added from Revenue and invoiced without a conversation", async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto("/ledger");
-    await page.getByRole("button", { name: "Add a deal" }).click();
-    const sheet = page.getByRole("dialog", { name: "Add a deal" });
+    await page.getByRole("button", { name: "Record a deal" }).click();
+    const sheet = page.getByRole("dialog", { name: "Record a deal" });
     await sheet.getByLabel("Who it's with").fill("Zenith Sports");
     await sheet.getByLabel("Creator", { exact: true }).selectOption({ label: "@diya.moves" });
     await sheet.getByLabel("What", { exact: true }).fill("Launch reel");

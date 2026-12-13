@@ -124,6 +124,29 @@ export function quoteForRead(read: Pick<DealReadExtract, "deliverables" | "usage
   return { offerName: best.offer.name, minMinor: best.offer.priceMinMinor!, maxMinor: best.offer.priceMaxMinor, exact: best.exact, addOns };
 }
 
+/** A voice rule, as the read needs it. */
+export interface ReadRule { key: string; text: string; scope: string; status: string }
+
+const NO_PRICE_FIRST = /\b(never|don'?t|do not|no)\b[^.]*\b(quote|price|prices|rate|rates)\b[^.]*\b(first|before)\b/i;
+const BRIEF_FIRST = /\b(brief|budget|details)\b[^.]*\bbefore\b[^.]*\b(quot|pric|rate)/i;
+
+/**
+ * The creator's rule that says not to quote yet, or null. "Never quote in the
+ * first reply" holds until they have replied once; "ask for the brief before
+ * quoting" holds while the brief is still missing. Only rules in use (active or
+ * pinned) for this kind of message count.
+ */
+export function priceHoldBack(rules: readonly ReadRule[], ctx: { label: ClassificationLabel; firstReply: boolean; briefMissing: boolean }): string | null {
+  for (const rule of rules) {
+    if (rule.status !== "active" && rule.status !== "pinned") continue;
+    if (rule.scope !== "all" && rule.scope !== ctx.label) continue;
+    if (rule.key.endsWith("no_price_first") ? ctx.firstReply : rule.key.endsWith("brief_first") ? ctx.briefMissing
+      // A rule in the creator's own words holds until they've replied once and have the brief.
+      : (NO_PRICE_FIRST.test(rule.text) || BRIEF_FIRST.test(rule.text)) && (ctx.firstReply || ctx.briefMissing)) return rule.text;
+  }
+  return null;
+}
+
 /** Red flags make Docky concerned, open questions curious; a clean ask excites him. */
 export function readMood(read: Pick<DealReadDto, "flags" | "missing" | "clashes" | "exclusivity">): DealReadDto["mood"] {
   if (read.flags.some((flag) => flag.state === "bad")) return "concerned";
@@ -134,8 +157,14 @@ export function readMood(read: Pick<DealReadDto, "flags" | "missing" | "clashes"
 /** The read a conversation shows: the stored extract plus the price, the clashes and the mood. */
 export function buildDealRead(
   extract: DealReadExtract,
-  ctx: { messageId: string; modelVersion: string; generatedAt: string; label: ClassificationLabel; offers: readonly QuoteOffer[]; exclusivities: readonly ExclusivityNote[] },
+  ctx: {
+    messageId: string; modelVersion: string; generatedAt: string; label: ClassificationLabel; offers: readonly QuoteOffer[]; exclusivities: readonly ExclusivityNote[];
+    /** The creator's voice rules and whether they have replied yet: a "don't quote first" rule holds the price back. */
+    rules?: readonly ReadRule[]; firstReply?: boolean;
+  },
 ): DealReadDto {
+  const quote = extract.giftingOnly ? null : quoteForRead(extract, ctx.label, ctx.offers);
+  const holdBack = quote && ctx.rules?.length ? priceHoldBack(ctx.rules, { label: ctx.label, firstReply: ctx.firstReply ?? false, briefMissing: extract.missing.length > 0 }) : null;
   const check = (state: ReadCheck["state"]) => (text: string): ReadCheck => ({ text, state });
   const read: Omit<DealReadDto, "mood"> = {
     messageId: ctx.messageId,
@@ -150,7 +179,7 @@ export function buildDealRead(
     giftingOnly: extract.giftingOnly,
     dates: extract.dates,
     // A gifting-only ask has no fee to quote against.
-    quote: extract.giftingOnly ? null : quoteForRead(extract, ctx.label, ctx.offers),
+    quote: quote ? { ...quote, holdBack } : null,
     clashes: ctx.label === "brand_deal" ? [...ctx.exclusivities] : [],
     modelVersion: ctx.modelVersion,
     generatedAt: ctx.generatedAt,
