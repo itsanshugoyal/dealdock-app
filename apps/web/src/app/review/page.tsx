@@ -21,15 +21,15 @@ import { ScamWarning } from "../../components/kit";
 import { ErrorState } from "../../components/ui/feedback";
 import { toast } from "../../components/ui/toast";
 
-/** The labels a message can be sorted into, with their number keys (glyphs come from LABEL_META). */
-const CHOICES: Array<{ label: ClassificationLabel; key: string }> = [
-  { label: "brand_deal", key: "1" },
+/** The labels a message can be sorted into, with their number keys (glyphs come from LABEL_META). `text` widens a label's name here. */
+const CHOICES: Array<{ label: ClassificationLabel; key: string; text?: string }> = [
+  { label: "brand_deal", key: "1", text: "Brand or agency" },
   { label: "coaching_lead", key: "2" },
   { label: "course_inquiry", key: "3" },
   { label: "other_commerce", key: "4" },
   { label: "fan", key: "5" },
   { label: "personal", key: "6" },
-  { label: "spam", key: "7" },
+  { label: "spam", key: "7", text: "Spam or scam" },
 ];
 
 export default function ReviewPage() {
@@ -174,7 +174,7 @@ function Review() {
               return (
                 <button key={choice.label} type="button" onClick={() => decide(choice.label)} className="dd-press flex min-h-12 items-center gap-2.5 rounded-2xl bg-surface px-3 py-2 text-[14px] font-medium text-ink shadow-card hover:bg-inset">
                   <span aria-hidden className={cx("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg", meta.tint)}><meta.icon size={16} className={meta.accent} /></span>
-                  <span className="min-w-0 flex-1 text-left leading-5">{meta.text}</span>
+                  <span className="min-w-0 flex-1 text-left leading-5">{choice.text ?? meta.text}</span>
                   <Kbd keys={choice.key} />
                 </button>
               );

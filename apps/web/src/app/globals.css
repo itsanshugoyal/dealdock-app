@@ -606,7 +606,8 @@
   .dd-cv { content-visibility: auto; contain-intrinsic-size: auto 76px; }
 
   /* Scroll containers that hide their bar (chip rails). */
-  .dd-scroll-x { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  /* position: relative keeps absolutely placed children (sr-only labels) inside the scroller, so a wide table never widens the page. */
+  .dd-scroll-x { position: relative; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
   .dd-scroll-x::-webkit-scrollbar { display: none; }
 
   /* <details> disclosures draw their own chevron (group-open), never the browser's triangle. */

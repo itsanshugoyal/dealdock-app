@@ -10,7 +10,7 @@ test.describe("renewals and the coach pipeline in the demo", () => {
   test.use({ reducedMotion: "reduce" });
 
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   /** Scans only what this feature added, so another screen's work in progress can't fail it. */
   async function noAxeViolations(page: Page, selector: string) {

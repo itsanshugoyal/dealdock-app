@@ -48,10 +48,11 @@ export interface BarDatum {
 
 /** Vertical bars; each bar is a button that selects its key (Revenue month trend). */
 /** `fill` lets the bars grow to the height of their container (at least the usual 112px). */
-export function Bars({ data, selectedKey, onSelect, label, className, fill = false }: { data: BarDatum[]; selectedKey?: string; onSelect?: (key: string) => void; label: string; className?: string; fill?: boolean }) {
+/** `dense` fits a year or two of months on a phone: narrower gaps, no minimum bar width, values above the bars from md up. */
+export function Bars({ data, selectedKey, onSelect, label, className, fill = false, dense = false }: { data: BarDatum[]; selectedKey?: string; onSelect?: (key: string) => void; label: string; className?: string; fill?: boolean; dense?: boolean }) {
   const max = Math.max(1, ...data.map((item) => item.value));
   return (
-    <div role="group" aria-label={label} className={cx("flex min-w-[200px] justify-between gap-2", fill ? "items-stretch" : "items-end", className)}>
+    <div role="group" aria-label={label} className={cx("flex justify-between", dense ? "min-w-0 gap-1 md:gap-2" : "min-w-[200px] gap-2", fill ? "items-stretch" : "items-end", className)}>
       {data.map((item) => {
         const selected = item.key === selectedKey;
         return (
@@ -62,13 +63,13 @@ export function Bars({ data, selectedKey, onSelect, label, className, fill = fal
             aria-pressed={onSelect ? selected : undefined}
             disabled={!onSelect}
             onClick={() => onSelect?.(item.key)}
-            className="dd-press flex min-w-6 max-w-10 flex-1 flex-col items-center gap-1 rounded-sm disabled:cursor-default"
+            className={cx("dd-press flex max-w-10 flex-1 flex-col items-center gap-1 rounded-sm disabled:cursor-default", dense ? "min-w-0" : "min-w-6")}
           >
-            <span aria-hidden className="text-caption text-ink-3">{item.top}</span>
+            <span aria-hidden className={cx("text-caption text-ink-3", dense && "whitespace-nowrap max-md:hidden")}>{item.top}</span>
             <span aria-hidden className={cx("flex w-full items-end", fill ? "min-h-28 flex-1" : "h-28")}>
               <span className={cx("block w-full rounded-t-[4px]", selected ? "bg-recovered" : "bg-chart-muted")} style={{ height: `${Math.max(item.value > 0 ? 3 : 1, (item.value / max) * 100)}%` }} />
             </span>
-            <span aria-hidden className={cx("text-caption", selected ? "text-ink" : "text-ink-3")}>{item.label}</span>
+            <span aria-hidden className={cx(dense ? "whitespace-nowrap text-[11px] md:text-caption" : "text-caption", selected ? "text-ink" : "text-ink-3")}>{item.label}</span>
           </button>
         );
       })}

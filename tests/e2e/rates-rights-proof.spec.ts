@@ -14,7 +14,7 @@ test.describe("rates, rights and proof in the demo", () => {
   const dayText = (days: number) => new Intl.DateTimeFormat("en-IN", { timeZone: ZONE, day: "numeric", month: "short" }).format(Date.now() + days * DAY);
 
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);

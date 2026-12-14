@@ -27,6 +27,8 @@ import {
   type DealBriefTerms,
   type PublicReviewDto,
   type PaymentHintDto,
+  type ReportRange,
+  type RevenueReportDto,
   type PostSuggestionDto,
   type ReviewDecision,
   type ReviewLinkDto,
@@ -1075,6 +1077,12 @@ export class ApiStore implements AppStoreApi {
   }
   async dismissPaymentHint(id: string) {
     await this.write(`/deals/payment-hints/${enc(id)}/dismiss`, jsonInit("POST", {}), () => this.patchSlice("paymentHints", (items) => items.filter((item) => item.id !== id)));
+  }
+
+  loadRevenueReport(range: ReportRange, igAccountId?: string) {
+    const query = new URLSearchParams({ from: range.from, to: range.to });
+    if (igAccountId) query.set("igAccountId", igAccountId);
+    return this.request<RevenueReportDto>(`/ledger/report?${query}`);
   }
 
   // ── About you ──────────────────────────────────────────────────────────

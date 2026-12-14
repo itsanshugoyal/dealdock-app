@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { EMPTY_DEAL_TERMS, invoiceProof, isDealOpen, reviewMessage, type DealDto, type DraftChip, type DraftPurpose, type ExclusivityNote, type InvoiceDto, type LeadEventDto, type LearnedSignal } from "@dealdock/core";
+import { EMPTY_DEAL_TERMS, invoiceProof, isDealOpen, reviewMessage, senderNotes, type DealDto, type DraftChip, type DraftPurpose, type ExclusivityNote, type InvoiceDto, type LeadEventDto, type LearnedSignal } from "@dealdock/core";
 import {
   ArrowLeft, ArrowRight, BookOpenText, CheckCheck, ChevronDown, ChevronRight, Clock, Copy, Download, ExternalLink, FileText, Handshake, Hourglass, Info, Link2, Mail, MoreHorizontal, PenLine, RefreshCw, SendHorizontal, ShieldAlert, Undo2, UserRound, X,
 } from "lucide-react";
@@ -179,6 +179,9 @@ export function Conversation({ id }: { id: string }) {
   const needsReconnect = email ? inbox?.status === "token_expired" : Boolean(accountConnection && accountConnection.status !== "active");
   const recipient = view ? atHandle(view.handle) : "";
   const scam = Boolean(view?.scamReason);
+  // Who is writing, next to what they wrote: a company pitch from a personal address or a tiny account (core senderNotes).
+  const lastInboundText = [...(view?.messages ?? [])].reverse().find((message) => message.direction === "inbound" && message.text)?.text ?? null;
+  const senderChecks = view && !scam && view.topLabel === "brand_deal" ? senderNotes({ channel: view.channel, handle: view.handle, text: lastInboundText, followerCount: view.participant?.followerCount ?? null, verified: view.participant?.verified ?? null }) : [];
   const brief = view ? dealBrief(view, now || Date.now(), features.dealRead) : null;
   const writingConsent = settings.data?.voiceConsent.find((item) => item.igAccountId === view?.igAccountId)?.consented;
   // A closed conversation still takes a recap or a payment reminder for one of its deals.
@@ -457,10 +460,16 @@ export function Conversation({ id }: { id: string }) {
             ]}
           />
         </div>
-        {(view.scamReason || (email && view.subject)) && (
+        {(view.scamReason || senderChecks.length > 0 || (email && view.subject)) && (
           <div className="mx-auto flex max-w-[880px] flex-col gap-2 px-3 pb-2.5 md:px-6">
             {email && view.subject && <p className="flex min-w-0 items-center gap-2 text-[14px] font-semibold text-ink"><Mail aria-hidden size={16} className="shrink-0 text-ink-3" /><span className="sr-only">Subject: </span><bdi className="truncate" title={view.subject}>{view.subject}</bdi></p>}
             {view.scamReason && <ScamWarning reason={view.scamReason} />}
+            {senderChecks.length > 0 && (
+              <div role="note" className="flex items-start gap-2.5 rounded-2xl bg-waiting-tint px-3.5 py-2.5 text-[14px] leading-5 text-ink">
+                <ShieldAlert aria-hidden size={18} className="mt-px shrink-0 text-waiting" />
+                <span><b className="font-semibold text-waiting">Check before you reply.</b> {senderChecks.map((note) => note.text).join(" ")}</span>
+              </div>
+            )}
           </div>
         )}
       </header>

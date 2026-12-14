@@ -7,7 +7,7 @@ test.describe("demo product UI regressions", () => {
   test.skip(process.env.E2E_DEMO_PRODUCT !== "true", "Requires an explicitly started local demo app.");
 
   async function noHorizontalOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
 
   async function noAxeViolations(page: Page) {
@@ -253,7 +253,8 @@ test.describe("demo product UI regressions", () => {
 
   test("revenue filters persist in the URL and CSV matches the displayed creator and month", async ({ page }) => {
     await page.goto("/roster");
-    await page.locator("article").filter({ has: page.getByRole("heading", { name: "@diya.moves" }) }).getByRole("link", { name: "Revenue for @diya.moves" }).click();
+    // The table on a desk, one card per creator on a phone: only the one on screen has a role.
+    await page.getByRole("link", { name: "Revenue for @diya.moves" }).click();
     await expect(page).toHaveURL(/account=ig-demo-diya/);
     const creator = page.getByLabel("Revenue for");
     await expect(creator).toHaveValue("ig-demo-diya");

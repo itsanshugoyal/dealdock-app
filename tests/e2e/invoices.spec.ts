@@ -9,7 +9,7 @@ test.describe("invoices in the demo", () => {
   const NUMBER = /DM-\d{4}-\d{2}-\d{3}/;
 
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);

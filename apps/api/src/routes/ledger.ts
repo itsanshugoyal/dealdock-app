@@ -1,8 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { DEAL_TYPES, featureFlags } from "@dealdock/core";
-import { deleteLedgerEntry, getDashboard, getLedger, updateLedgerEntry } from "@dealdock/db";
+import { DEAL_TYPES, featureFlags, isValidRange } from "@dealdock/core";
+import { deleteLedgerEntry, getDashboard, getLedger, getRevenueReport, revenueReportLines, updateLedgerEntry } from "@dealdock/db";
 import { requireAuth } from "../auth";
+import { FEATURE_DISABLED, isFeatureEnabled } from "../feature-flags";
 import { requirePermission, requireWritable } from "../guards";
 
 const PatchBody = z.object({
@@ -14,6 +15,18 @@ const LedgerQuery = z.object({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
   igAccountId: z.string().trim().min(1).max(200).optional(),
 });
+/** A run of org-local months, both ends included, at most two financial years (core REPORT_MAX_MONTHS). */
+const ReportQuery = z.object({
+  from: z.string(),
+  to: z.string(),
+  igAccountId: z.string().trim().min(1).max(200).optional(),
+}).refine((query) => isValidRange(query), { message: "invalid_range" });
+
+const csvCell = (value: unknown) => {
+  let text = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  return '"' + text.replaceAll('"', '""') + '"';
+};
 
 export async function ledgerRoutes(app: FastifyInstance) {
   app.get("/ledger", { preHandler: requireAuth }, async (req, reply) => {
@@ -51,11 +64,6 @@ export async function ledgerRoutes(app: FastifyInstance) {
     );
     const rows = all.flatMap((l) => l.entries);
     const header = "date,handle,deal_type,amount_minor,currency,note";
-    const csvCell = (value: unknown) => {
-      let text = String(value ?? "");
-      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
-      return '"' + text.replaceAll('"', '""') + '"';
-    };
     const lines = rows.map((e) =>
       [
         e.closedAt.toISOString().slice(0, 10),
@@ -70,6 +78,41 @@ export async function ledgerRoutes(app: FastifyInstance) {
     reply.header("content-type", "text/csv");
     reply.header("content-disposition", "attachment; filename=dealdock-ledger.csv");
     return [header, ...lines].join("\n");
+  });
+
+  // Revenue for a financial year, a quarter or any months, with the tax figures (flag revenueReports).
+  app.get("/ledger/report", { preHandler: requireAuth }, async (req, reply) => {
+    if (!isFeatureEnabled("revenueReports")) return reply.code(404).send(FEATURE_DISABLED);
+    const query = ReportQuery.safeParse(req.query);
+    if (!query.success) return reply.code(400).send({ error: "invalid_query" });
+    const { from, to, igAccountId } = query.data;
+    return getRevenueReport(req.auth!.orgId, { from, to }, igAccountId);
+  });
+
+  /** The range's sales for a chartered accountant: one line each, with TDS and the invoice it settled. */
+  app.get("/ledger/report.csv", { preHandler: requireAuth }, async (req, reply) => {
+    if (!isFeatureEnabled("revenueReports")) return reply.code(404).send(FEATURE_DISABLED);
+    const query = ReportQuery.safeParse(req.query);
+    if (!query.success) return reply.code(400).send({ error: "invalid_query" });
+    const { from, to, igAccountId } = query.data;
+    const lines = await revenueReportLines(req.auth!.orgId, { from, to }, igAccountId);
+    const header = "date,month,handle,deal_type,amount_minor,currency,tds_minor,invoice_number,invoice_tax_minor,days_to_pay,note";
+    const rows = lines.map((line) => [
+      line.date,
+      line.month,
+      line.channel === "instagram" ? `@${line.handle}` : line.handle,
+      line.dealType,
+      line.amountMinor,
+      line.currencyCode,
+      line.tdsMinor ?? "",
+      line.invoiceNumber ?? "",
+      line.invoiceTaxMinor ?? "",
+      line.daysToPay ?? "",
+      line.note ?? "",
+    ].map(csvCell).join(","));
+    reply.header("content-type", "text/csv");
+    reply.header("content-disposition", `attachment; filename=dealdock-revenue-${from}-to-${to}.csv`);
+    return [header, ...rows].join("\n");
   });
 
   // `features`: the feature-flag snapshot the web reads on every core refresh (the server decides, see AGENTS.md).

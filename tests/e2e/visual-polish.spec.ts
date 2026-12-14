@@ -7,7 +7,7 @@ test.describe("demo visual polish regressions", () => {
   test.use({ reducedMotion: "reduce" });
 
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
 
   test("offer controls retain scope and editing while guidance starts collapsed", async ({ page }) => {
@@ -186,7 +186,7 @@ test.describe("demo visual polish regressions", () => {
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         if (screen.name === "today") await expect(page.getByRole("link", { name: /Reply to @tiffintheory\.co before the window closes/ })).toBeVisible();
         if (screen.name === "offers") await expect(page.getByRole("button", { name: "Edit Reel + 2 stories" })).toBeVisible();
-        if (screen.name === "roster") await expect(page.getByRole("heading", { name: "@diya.moves" })).toBeVisible();
+        if (screen.name === "roster") await expect(page.getByRole("link", { name: "Revenue for @diya.moves" })).toBeVisible();
         if (screen.name === "ledger") await expect(page.getByText(/sales? you confirmed/)).toBeVisible();
         if (screen.name === "voice") {
           await expect(page.getByText("Sent with DealDock", { exact: true })).toBeVisible();
@@ -206,6 +206,8 @@ test.describe("demo visual polish regressions", () => {
         if (screen.name === "settings") await expect(page.getByRole("heading", { name: "Appearance & sending" })).toBeVisible();
         if (screen.name === "sign-in") await expect(page.getByRole("heading", { name: "Sign-in is unavailable" })).toBeVisible();
         await noOverflow(page);
+        // Fades still run with reduced motion; axe reads a half-faded button as low contrast.
+        await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
         const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
         expect(results.violations).toEqual([]);
         await page.screenshot({ path: `.turbo/polish-${testInfo.project.name}-${theme}-${screen.name}.png`, fullPage: true, animations: "disabled" });

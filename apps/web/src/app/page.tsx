@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { byDealUrgency, DEFAULT_NUDGE_DELAY_DAYS, dueWithin, isDealOpen, knowledgeSections, owedTotals, withInstagramProfile, type DealDto } from "@dealdock/core";
+import { byDealUrgency, dealOwedMinor, DEFAULT_NUDGE_DELAY_DAYS, dueWithin, isDealOpen, isDealOverdue, knowledgeSections, owedTotals, withInstagramProfile, type DealDto } from "@dealdock/core";
 import { BellRing, CheckCheck, ScanSearch } from "lucide-react";
 import { accountBigOneThreshold, byValueDesc, displayName, followUpDue, formatDate, isBigOne, needsYou, pluralize, toCheck, waitingLowMinor } from "../lib/format";
 import { dockyBrief, justWon, todayMood } from "../lib/docky-brief";
 import { setupChecklist } from "../lib/setup-checklist";
+import { dealWith } from "../lib/deals";
+import { lastVisit, nothingNew, sinceLastVisit } from "../lib/since-last-visit";
 import { nextReply } from "../lib/today-priority";
 import { setUiPref, useUiPrefs } from "../lib/ui-prefs";
 import { useMinuteClock } from "../lib/keyboard";
@@ -65,6 +67,9 @@ export default function Today() {
   const dealsWorkspace = useFeature("dealsWorkspace");
   const dueSoon = dealsWorkspace ? dueWithin(deals.data ?? [], now || Date.now(), 7) : [];
   const owed = owedTotals(openDeals, now || Date.now());
+  // The Owed card names who's most late, biggest amount first.
+  const latePayer = openDeals.filter((deal) => isDealOverdue(deal, now || Date.now())).sort((a, b) => dealOwedMinor(b) - dealOwedMinor(a))[0] ?? null;
+  const draftQueue = useFeature("draftQueue");
   // A deal agreed outside DealDock has no conversation to open: it opens in a sheet here.
   const [opened, setOpened] = useState<string | null>(null);
   const openedDeal = openDeals.find((deal) => deal.id === opened) ?? null;
@@ -107,10 +112,21 @@ export default function Today() {
   }
 
   const real = brief.filter((item) => item.id !== "calm").length;
+  // What changed since Today was last opened in this workspace; the money waiting is on the card below.
+  const since = me.data && !firstLoad && deals.data && now ? lastVisit(me.data.orgId, now) : null;
+  const change = since !== null ? sinceLastVisit(threads, deals.data ?? [], since) : null;
+  const changes = change && !nothingNew(change) ? [
+    change.messages > 0 && <>{change.messages} new money {pluralize(change.messages, "message")}</>,
+    change.payments > 0 && <><MoneyValue minor={change.paidMinor} mode="compact" className="font-semibold text-ink" /> paid</>,
+    change.approved > 0 && <>{change.approved} {pluralize(change.approved, "draft")} approved by brands</>,
+    change.live > 0 && <>{change.live} {pluralize(change.live, "post")} live</>,
+  ].filter(Boolean) : [];
   const summary = firstLoad ? "Reading your conversations…" : (
     <>
       {real === 0 ? "Nothing needs you right now." : real === 1 ? "One thing needs you first." : `${real === 2 ? "Two" : "Three"} things need you first.`}
-      {waiting.length > 0 && <> <MoneyValue minor={waitingLow} mode="compact" className="font-semibold text-ink" /> could be waiting in {waiting.length} {pluralize(waiting.length, "conversation")}{multiCreator ? " across your creators" : ""}.</>}
+      {changes.length > 0
+        ? <> Since your last visit: {changes.map((part, index) => <span key={index}>{index > 0 ? ", " : ""}{part}</span>)}.</>
+        : waiting.length > 0 && <> <MoneyValue minor={waitingLow} mode="compact" className="font-semibold text-ink" /> could be waiting in {waiting.length} {pluralize(waiting.length, "conversation")}{multiCreator ? " across your creators" : ""}.</>}
     </>
   );
 
@@ -152,7 +168,12 @@ export default function Today() {
           label="Owed to you"
           value={deals.data === undefined && firstLoad ? <Skeleton className="h-8 w-28" /> : <MoneyValue minor={owed.owedMinor} mode="compact" kind="neutral" />}
           sub={owed.openCount === 0 ? "No deals waiting on payment" : <>{owed.openCount} {pluralize(owed.openCount, "deal")} in progress</>}
-          footer={owed.overdueMinor > 0 ? <p className="inline-flex items-center gap-1.5 rounded-full bg-waiting-tint px-2.5 py-1 text-caption font-semibold text-waiting"><BellRing aria-hidden size={13} /><MoneyValue minor={owed.overdueMinor} mode="compact" /> overdue</p> : <p className="text-caption text-ink-3">Nothing overdue</p>}
+          footer={owed.overdueMinor > 0 ? (
+            <p className="flex min-w-0 items-center gap-2 text-caption">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-waiting-tint px-2.5 py-1 font-semibold text-waiting"><BellRing aria-hidden size={13} /><MoneyValue minor={owed.overdueMinor} mode="compact" /> late</span>
+              {latePayer && <span className="min-w-0 truncate text-ink-2">{owed.overdueCount > 1 ? "Most from " : ""}<bdi className="font-semibold text-ink">{dealWith(latePayer)}</bdi></span>}
+            </p>
+          ) : <p className="text-caption text-ink-3">Nothing overdue</p>}
         />
       </div>
 
@@ -170,7 +191,7 @@ export default function Today() {
 
         {/* Main: the work, biggest first. */}
         <div className="flex min-w-0 flex-col gap-6 lg:order-1">
-          <Group id="needs" title={<>Needs your reply <span className="ml-1 text-ink-3">{waiting.length || ""}</span></>} action={<GroupLink href="/inbox">Inbox</GroupLink>}>
+          <Group id="needs" title={<>Needs your reply <span className="ml-1 text-ink-3">{waiting.length || ""}</span></>} action={draftQueue && drafts > 0 ? <GroupLink href="/drafts">Review {drafts} {pluralize(drafts, "draft")}</GroupLink> : <GroupLink href="/inbox">Inbox</GroupLink>}>
             {firstLoad ? <RowsSkeleton /> : waiting.length === 0 ? (
               <p className="px-5 py-8 text-center text-body text-ink-2">You're all caught up. New money DMs land here first.</p>
             ) : (

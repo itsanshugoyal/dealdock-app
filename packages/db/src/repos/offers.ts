@@ -1,5 +1,5 @@
 import { Prisma, type Offer } from "@prisma/client";
-import { DomainError, normalizeOfferAddOns, parseInstagramProfile, type CurrencyCode, type OfferAddOns, type OfferDto, type OfferInput, type PublicRateCard, type PublicRateCardStats, type RateCardLinkResponse } from "@dealdock/core";
+import { DomainError, normalizeOfferAddOns, offersForCreator, parseInstagramProfile, type CurrencyCode, type OfferAddOns, type OfferDto, type OfferInput, type PublicRateCard, type PublicRateCardStats, type RateCardLinkResponse } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
@@ -192,7 +192,8 @@ export async function getPublicRateCard(token: string, opts: { stats?: boolean }
     handle: account.handle,
     currencyCode: account.org.currencyCode as CurrencyCode,
     locale: account.org.locale,
-    offers: offers.map((row) => {
+    // A creator's own price for a shared offer replaces the shared one (core offersForCreator).
+    offers: offersForCreator(offers, account.id).map((row) => {
       const offer = toDto(row);
       return {
         name: offer.name, dealType: offer.dealType, priceMinMinor: offer.priceMinMinor, priceMaxMinor: offer.priceMaxMinor,

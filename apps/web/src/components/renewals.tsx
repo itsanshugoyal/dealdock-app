@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { dealRevenueMinor, type DealDto, type RenewalDto } from "@dealdock/core";
 import { Copy } from "lucide-react";
-import { dealWith } from "../lib/deals";
-import { formatDate } from "../lib/format";
+import { dealWith, deliverableName } from "../lib/deals";
+import { compactCount, formatDate } from "../lib/format";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, useMoneyContext } from "../lib/use-demo";
 import { SaveError, useLast } from "./sheet-parts";
@@ -30,6 +30,11 @@ export function RenewalRow({ renewal, creator, onCopy }: { renewal: RenewalDto; 
   const { locale, timezone } = useMoneyContext();
   const [busy, setBusy] = useState(false);
   const who = dealWith(deal);
+  // Why now: their best post's views, when results were recorded.
+  const best = deal.terms.deliverables.reduce<{ label: string; views: number } | null>((top, item) => {
+    const views = item.metrics?.views ?? null;
+    return views !== null && views > (top?.views ?? 0) ? { label: deliverableName(item.label).toLowerCase(), views } : top;
+  }, null);
   const notNow = async () => {
     setBusy(true);
     await toastAction(() => appStore.handleRenewal(deal.id, "not_now"), { success: `Okay. ${who} comes back here only after another paid deal.`, fallback: "That didn't save. Try again." });
@@ -43,6 +48,7 @@ export function RenewalRow({ renewal, creator, onCopy }: { renewal: RenewalDto; 
         <p className="mt-0.5 text-caption text-ink-2">
           {creator && <span className="font-medium">@{creator} · </span>}
           Paid <MoneyValue minor={dealRevenueMinor(deal)} mode="exact" className="font-semibold text-ink-2" />{deal.paidAt && <> on {formatDate(deal.paidAt, locale, timezone, { day: "numeric", month: "short" })}</>}
+          {best && <> · your {best.label} got {compactCount(best.views, locale)} views</>}
           {festive && <> · festive budgets are being set now</>}
         </p>
       </div>

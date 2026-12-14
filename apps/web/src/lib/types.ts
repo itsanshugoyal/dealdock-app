@@ -30,6 +30,8 @@ import type {
   PublicReviewDto,
   PostSuggestionDto,
   PaymentHintDto,
+  ReportRange,
+  RevenueReportDto,
   ReviewDecision,
   ReviewLinkDto,
   ReviewLinkRequest,
@@ -555,6 +557,8 @@ export interface AppStoreApi {
   loadPaymentHints(): Promise<PaymentHintDto[] | null>;
   /** "Not a payment": the message isn't read for one again. */
   dismissPaymentHint(id: string): Promise<void>;
+  /** Revenue › Year and tax (flag revenueReports): a range of months, for one creator when given. Not a slice: each range loads on its own. */
+  loadRevenueReport(range: ReportRange, igAccountId?: string): Promise<RevenueReportDto>;
   /** About you (flag creatorKnowledge); without an account, the solo creator's. */
   loadKnowledge(igAccountId?: string): Promise<KnowledgeResponse | null>;
   saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge): Promise<KnowledgeResponse>;

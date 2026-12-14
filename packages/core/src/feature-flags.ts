@@ -70,6 +70,16 @@ export const FEATURE_FLAGS = {
     default: false,
     description: "Reads recent messages for a payment (\"payment done, UTR…\", a bank's credit alert) matched to the deal it pays, and offers Mark paid; nothing is recorded until the creator confirms.",
   },
+  draftQueue: {
+    env: "FEATURE_DRAFT_QUEUE_ENABLED",
+    default: false,
+    description: "Today's \"Review ready drafts\": one money message and its draft after another, with Approve & send, Skip or Open conversation. Each send is still approved one by one through the send route.",
+  },
+  revenueReports: {
+    env: "FEATURE_REVENUE_REPORTS_ENABLED",
+    default: false,
+    description: "Revenue › Year and tax: a financial year, a quarter or any months, revenue by brand with days to pay, GST charged and TDS withheld, and an export for a chartered accountant. Off until an accountant reviews the figures.",
+  },
 } as const satisfies Record<string, { env: string; default: boolean; description: string }>;
 
 export type FeatureName = keyof typeof FEATURE_FLAGS;

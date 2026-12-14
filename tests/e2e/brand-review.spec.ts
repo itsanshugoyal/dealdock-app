@@ -15,7 +15,7 @@ test.describe("brand review in the demo", () => {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   /** Make a link for the expo's reels and return the brand's page address, from the message to send. */
   async function makeLink(page: Page, button: string) {

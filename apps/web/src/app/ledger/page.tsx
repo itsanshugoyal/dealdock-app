@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { byDealUrgency, isDealOpen, owedTotals, type DealDto, type DealType, type InvoiceKind } from "@dealdock/core";
+import { byDealUrgency, fiscalYearStartMonth, isDealOpen, isValidRange, owedTotals, presetRange, type DealDto, type DealType, type InvoiceKind, type ReportRange } from "@dealdock/core";
 import { CheckCheck, Download, Pencil, Plus, Target, Trash2, TrendingUp } from "lucide-react";
 import { openInvoice, owedAction, whoFrom } from "../../lib/deals";
 import { atHandle, dealTypeText, formatDate, pluralize } from "../../lib/format";
@@ -15,6 +15,8 @@ import { DealDetailSheet, DealSheet, OwedRow, PaidSheet, type Paying } from "../
 import { InvoiceSheet } from "../../components/invoices";
 import { Group, HeroCard, LargeTitle } from "../../components/kit";
 import { PipelineSummary } from "../../components/pipeline";
+import { RevenueReport } from "../../components/revenue-report";
+import { Segmented } from "../../components/ui/selection";
 import { WeekStats } from "../../components/week-stats";
 import { GoalSheet } from "../../components/goal-editor";
 import { SaleSheet } from "../../components/sale-sheet";
@@ -83,6 +85,25 @@ function Revenue() {
     router.replace(`/ledger${next.size ? `?${next}` : ""}`, { scroll: false });
   };
   const setMonth = (value: string) => setFilter("month", value);
+  // Year and tax (flag revenueReports): a financial year, a quarter or any months, in the URL like the month.
+  const reports = features.revenueReports;
+  const yearView = reports && params?.get("view") === "year";
+  const startMonth = fiscalYearStartMonth(money.currency);
+  const currentMonth = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit" }).format(now || Date.now()).slice(0, 7);
+  const asked = { from: params?.get("from") ?? "", to: params?.get("to") ?? "" };
+  const range: ReportRange = isValidRange(asked) ? asked : presetRange("this_fy", currentMonth, startMonth);
+  const setView = (next: "months" | "year") => {
+    const query = new URLSearchParams(params?.toString() ?? "");
+    if (next === "year") query.set("view", "year"); else { query.delete("view"); query.delete("from"); query.delete("to"); }
+    router.replace(`/ledger${query.size ? `?${query}` : ""}`, { scroll: false });
+  };
+  const setRange = (next: ReportRange) => {
+    const query = new URLSearchParams(params?.toString() ?? "");
+    query.set("view", "year");
+    query.set("from", next.from);
+    query.set("to", next.to);
+    router.replace(`/ledger?${query}`, { scroll: false });
+  };
   const exportQuery = new URLSearchParams();
   if (selected) exportQuery.set("month", selected);
   if (account) exportQuery.set("igAccountId", account);
@@ -125,7 +146,12 @@ function Revenue() {
       <div className="mb-4 flex min-w-0 flex-col gap-3 px-4 md:flex-row md:items-end md:gap-5 md:px-8">
         {accounts.length > 1 && <div className="w-full max-w-sm md:w-64 md:shrink-0"><Select label="Revenue for" value={account ?? ""} onChange={(event) => setFilter("account", event.target.value || undefined)}><option value="">All creators</option>{accounts.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}</Select></div>}
 
-        {months.length > 1 && (
+        {reports && (
+          <Segmented label="Revenue view" className="shrink-0 self-start md:self-auto" value={yearView ? "year" : "months"} onChange={setView}
+            options={[{ value: "months", label: "By month" }, { value: "year", label: "Year and tax" }]} />
+        )}
+
+        {!yearView && months.length > 1 && (
         <div className="dd-scroll-x flex min-w-0 gap-1.5 md:pb-1" role="tablist" aria-label="Month">
           {months.map((item) => (
             <button
@@ -143,6 +169,9 @@ function Revenue() {
         )}
       </div>
 
+      {yearView ? (
+        <RevenueReport range={range} currentMonth={currentMonth} startMonth={startMonth} account={account} creatorHandle={creator?.handle ?? null} onRange={setRange} />
+      ) : (
       <div className="grid gap-4 px-4 md:gap-5 md:px-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <HeroCard aria-labelledby="month-total" className="flex flex-col p-6 md:p-7">
           <div className="flex items-start justify-between gap-4">
@@ -267,6 +296,7 @@ function Revenue() {
         <PipelineSummary threads={threads} />
         <WeekStats />
       </div>
+      )}
 
       <SaleSheet open={editing !== null} entry={editing} onClose={() => setEditing(null)} />
       <GoalSheet open={goalOpen} onClose={() => setGoalOpen(false)} current={goal?.monthlyGoalMinor ?? null} />

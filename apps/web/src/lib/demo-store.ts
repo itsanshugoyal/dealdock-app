@@ -25,9 +25,17 @@ import {
   PAYMENT_HINT_DAYS,
   SUGGESTION_CAPTION_CHARS,
   captionChecks,
+  buildRevenueReport,
+  daysBetween,
+  isValidRange,
   matchPayment,
+  monthsIn,
+  offersForCreator,
   matchPost,
   type PaymentHintDto,
+  type ReportEntryRow,
+  type ReportRange,
+  type RevenueReportDto,
   type PostSuggestionDto,
   canReplyPrivately,
   checkScam,
@@ -376,7 +384,7 @@ class DemoStore implements AppStoreApi {
       modelVersion: "heuristic-fallback-1",
       generatedAt: new Date(lastInbound?.sentAt ?? now).toISOString(),
       label: thread.topLabel,
-      offers: this.s.offers.filter((offer) => offer.active && (offer.igAccountId === null || offer.igAccountId === account)).sort((a, b) => a.sortOrder - b.sortOrder),
+      offers: offersForCreator(this.s.offers.filter((offer) => offer.active), account).sort((a, b) => a.sortOrder - b.sortOrder),
       exclusivities: thread.topLabel === "brand_deal" ? exclusivitiesAgainst(this.s.deals ?? [], { igAccountId: account, counterpartyHandle: thread.handle }, now) : [],
       // As the API: the creator's rules in use, and whether they have replied yet.
       rules: account === DEMO_ACCOUNT_ID ? this.s.rules : [],
@@ -697,6 +705,22 @@ class DemoStore implements AppStoreApi {
     const account = request.searchParams.get("igAccountId");
     const month = request.searchParams.get("month");
     if (request.pathname === "/ledger/export.csv" && account && !state.settings.accounts.some((item) => item.id === account)) throw demoError(404, "ig_account_not_in_org", "Creator not found.");
+    if (request.pathname === "/ledger/report.csv") {
+      const range = { from: request.searchParams.get("from") ?? "", to: request.searchParams.get("to") ?? "" };
+      if (!demoFeatures().revenueReports) throw demoError(404, "feature_disabled", "This isn't available.");
+      if (!isValidRange(range)) throw demoError(400, "invalid_query", "Pick a start before the end, two years at most.");
+      const months = new Set(monthsIn(range));
+      const lines = reportRowsOf(state, account).entries.filter((line) => months.has(line.month));
+      const csv = ["date,month,handle,deal_type,amount_minor,currency,tds_minor,invoice_number,invoice_tax_minor,days_to_pay,note",
+        ...lines.map((line) => [line.date, line.month, line.channel === "instagram" ? `@${line.handle}` : line.handle, line.dealType, String(line.amountMinor), state.money.currency, String(line.tdsMinor ?? ""), line.invoiceNumber ?? "", String(line.invoiceTaxMinor ?? ""), String(line.daysToPay ?? ""), line.note ?? ""].map(csvCell).join(","))].join("\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fallbackName;
+      link.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
     const selected = scopedLedger(state, account).filter((entry) => !month || monthKey(entry.closedAt) === month);
     // No PDF renderer in the browser: an invoice downloads as a clearly labelled placeholder, like an email attachment.
     const attachment = request.pathname.startsWith("/email/messages/") || /^\/invoices\/[^/]+\/pdf$/.test(request.pathname);
@@ -1103,7 +1127,7 @@ class DemoStore implements AppStoreApi {
     const account = this.s.settings.accounts.find((item) => item.rateCardToken && item.rateCardToken === token);
     if (!account || account.status === "disconnected") return null;
     // Public data only: the creator's handle, the currency and the active offers that apply to them.
-    const offers = this.s.offers.filter((offer) => offer.active && (offer.igAccountId === null || offer.igAccountId === account.id)).sort((a, b) => a.sortOrder - b.sortOrder);
+    const offers = offersForCreator(this.s.offers.filter((offer) => offer.active), account.id).sort((a, b) => a.sortOrder - b.sortOrder);
     return {
       handle: account.handle,
       currencyCode: this.s.money.currency,
@@ -1218,6 +1242,13 @@ class DemoStore implements AppStoreApi {
     this.emit();
   }
   loadPaymentHints(): Promise<PaymentHintDto[] | null> { return this.load("paymentHints"); }
+  async loadRevenueReport(range: ReportRange, igAccountId?: string): Promise<RevenueReportDto> {
+    await this.init();
+    if (!demoFeatures().revenueReports) throw demoError(404, "feature_disabled", "This isn't available.");
+    if (!isValidRange(range)) throw demoError(400, "invalid_query", "Pick a start before the end, two years at most.");
+    if (igAccountId && !this.s.settings.accounts.some((item) => item.id === igAccountId)) throw demoError(404, "ig_account_not_in_org", "Creator not found.");
+    return buildRevenueReport(reportRowsOf(this.s, igAccountId ?? null), range, this.s.money.currency);
+  }
   async dismissPaymentHint(id: string) {
     await this.init();
     if (!demoFeatures().paymentDetection) throw demoError(404, "feature_disabled", "This isn't available.");
@@ -1772,7 +1803,7 @@ class DemoStore implements AppStoreApi {
     if (thread.topLabel !== "brand_deal" || !thread.messages) return [];
     const account = thread.igAccountId ?? DEMO_ACCOUNT_ID;
     const latest = [...thread.messages].reverse().find((message) => message.direction === "inbound");
-    const offers = this.s.offers.filter((item) => item.active && (item.igAccountId === null || item.igAccountId === account)).sort((a, b) => a.sortOrder - b.sortOrder);
+    const offers = offersForCreator(this.s.offers.filter((item) => item.active), account).sort((a, b) => a.sortOrder - b.sortOrder);
     const until = new Intl.DateTimeFormat(this.s.money.locale ?? "en-IN", { day: "numeric", month: "short", timeZone: this.s.settings.timezone });
     const exclusive = exclusivitiesAgainst(this.s.deals ?? [], { igAccountId: account, counterpartyHandle: thread.handle ?? "" }, Date.now());
     const declined = demoFeatures().creatorKnowledge ? wontDoHits(this.knowledgeOf(account).knowledge, this.latestInbound(thread)) : [];
@@ -2266,6 +2297,7 @@ const MONTH_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_TIMEZONE,
 function monthKey(at: number): string {
   return MONTH_FORMAT.format(new Date(at)).slice(0, 7);
 }
+const DAY_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 function mondayOf(now: number): number {
   const date = new Date(now);
   const day = (date.getDay() + 6) % 7;
@@ -2290,6 +2322,35 @@ function dashboardOf(ledger: DemoLedgerEntry[]): DashboardView {
   return { mtdRecoveredMinor: total, biggestMinor: ledger.reduce((max, entry) => Math.max(max, entry.amountMinor), 0), avgMinor: ledger.length ? Math.round(total / ledger.length) : 0, mtdDealCount: ledger.length };
 }
 
+/** GET /ledger/report's rows, as the API builds them: each confirmed sale with its TDS and days to pay, and every invoice not voided. */
+function reportRowsOf(state: DemoState, account: string | null): { entries: Array<ReportEntryRow & { date: string; invoiceNumber: string | null; invoiceTaxMinor: number | null; note: string | null }>; invoices: Array<{ month: string; subtotalMinor: number; taxMinor: number }> } {
+  const deals = state.deals ?? [];
+  const entries = scopedLedger(state, account).map((entry) => {
+    const deal = entry.dealId ? deals.find((item) => item.id === entry.dealId) ?? null : null;
+    const invoice = entry.invoiceId && deal ? deal.invoices?.find((item) => item.id === entry.invoiceId) ?? null : null;
+    const start = invoice?.issuedAt ?? deal?.invoicedAt ?? deal?.agreedAt ?? null;
+    return {
+      // The workspace's day, the same calendar as the month (as the API's CSV).
+      date: DAY_FORMAT.format(new Date(entry.closedAt)),
+      month: monthKey(entry.closedAt),
+      handle: entry.handle,
+      channel: entry.threadId ? (entry.channel ?? "instagram") : null,
+      dealType: entry.dealType,
+      amountMinor: entry.amountMinor,
+      tdsMinor: invoice ? invoice.tdsMinor ?? null : deal ? deal.tdsMinor : null,
+      daysToPay: start ? daysBetween(start, new Date(entry.closedAt)) : null,
+      invoiceNumber: invoice?.number ?? null,
+      invoiceTaxMinor: invoice ? invoice.taxMinor : null,
+      note: entry.note ?? null,
+    };
+  });
+  const invoices = deals
+    .filter((deal) => !account || deal.igAccountId === account)
+    .flatMap((deal) => deal.invoices ?? [])
+    .filter((invoice) => invoice.status !== "void")
+    .map((invoice) => ({ month: monthKey(Date.parse(invoice.issuedAt)), subtotalMinor: invoice.subtotalMinor, taxMinor: invoice.taxMinor }));
+  return { entries, invoices };
+}
 function scopedLedger(state: DemoState, account: string | null): DemoLedgerEntry[] {
   return account ? state.ledger.filter((entry) => entryAccount(state, entry) === account) : state.ledger;
 }

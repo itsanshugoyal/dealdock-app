@@ -11,7 +11,7 @@ test.describe("redesign v2 in the demo", () => {
     await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(on));
   }
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
@@ -53,7 +53,8 @@ test.describe("redesign v2 in the demo", () => {
     await page.goto("/deals");
     await expect(page.getByRole("heading", { name: "Deals", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /With the brand/ })).toBeVisible();
+    // Deals due this week show there once; the stage groups list the rest.
+    await expect(page.getByRole("heading", { name: /^Waiting for payment/ })).toBeVisible();
     await noOverflow(page);
     await noAxeViolations(page);
 

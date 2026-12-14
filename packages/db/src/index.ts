@@ -14,6 +14,7 @@ export * from "./repos/classifications";
 export * from "./repos/threads";
 export * from "./repos/drafts";
 export * from "./repos/ledger";
+export * from "./repos/revenue-report";
 export * from "./repos/deals";
 export * from "./repos/lead-sources";
 export * from "./repos/invoices";

@@ -16,7 +16,7 @@ import { prisma } from "../client";
 import { minorUnitsToNumber } from "../money";
 import type { OrgId } from "../org-id";
 import { creatorAccountOf } from "../seat-scope";
-import { isFeatureEnabled, parseInstagramProfile, parseKnowledge, withInstagramProfile, type CreatorKnowledge } from "@dealdock/core";
+import { isFeatureEnabled, offersForCreator, parseInstagramProfile, parseKnowledge, withInstagramProfile, type CreatorKnowledge } from "@dealdock/core";
 import { pastBrandsOf } from "./knowledge";
 import { channelOf, listActiveExclusivities } from "./deals";
 import { hasVoiceConsent } from "../voice-consent";
@@ -207,7 +207,8 @@ export async function getCreatorContext(
     voiceEnabled: consented,
     voiceVersion: voice?.version ?? null,
     excludedMessageIds: consented ? voice.excludedMessageIds : [],
-    offers: offers.map((o) => ({
+    // A creator's own price for a shared offer replaces the shared one (core offersForCreator).
+    offers: offersForCreator(offers, igAccountId).map((o) => ({
       id: o.id,
       name: o.name,
       dealType: o.dealType,
@@ -255,12 +256,12 @@ export async function getClassifyContext(orgId: OrgId, accountId: string): Promi
     listRecentOverrides(orgId, igAccountId, 10),
     prisma.offer.findMany({
       where: { orgId, active: true, dealType: "brand", OR: [{ igAccountId }, { igAccountId: null }] },
-      select: { dealType: true, priceMinMinor: true, active: true, currencyCode: true },
+      select: { igAccountId: true, name: true, dealType: true, priceMinMinor: true, active: true, currencyCode: true },
     }),
   ]);
   if (!org) throw new DomainError("org not found", 404);
 
-  const offers = brandOffers
+  const offers = offersForCreator(brandOffers, igAccountId)
     .filter((offer) => offer.currencyCode === org.currencyCode)
     .map((offer) => ({
       dealType: offer.dealType,

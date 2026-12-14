@@ -16,7 +16,7 @@ test.describe("posts and payments Docky noticed, in the demo", () => {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   const dueThisWeek = (page: Page) => page.getByRole("heading", { name: /^Due this week/ });
 
