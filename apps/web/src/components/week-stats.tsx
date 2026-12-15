@@ -12,7 +12,7 @@ export function WeekStats({ className }: { className?: string }) {
   const speed = insights.data?.speed;
   const voice = insights.data?.voice;
   return (
-    <section aria-labelledby="week-title" className={cx("rounded-[22px] bg-surface p-5 shadow-card md:p-6", className)}>
+    <section aria-labelledby="week-title" className={cx("rounded-card bg-surface p-5 shadow-card md:p-6", className)}>
       <h2 id="week-title" className="text-heading text-ink">This week</h2>
       <div className="mt-4 grid grid-cols-2 gap-4">
         <div className="flex gap-3">

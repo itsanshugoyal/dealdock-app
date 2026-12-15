@@ -117,7 +117,7 @@ export function DeliverableCard({ deal, item, now }: { deal: DealDto; item: Deal
   // Content still to make: the approval link below is the way to the brand, so the one-tap step steps aside.
   const reviewing = useFeature("brandReview") && isContentDeliverable(item) && deliverableStage(item) === "make";
   return (
-    <li className="rounded-2xl bg-inset px-4 py-3">
+    <li className="rounded-xl border border-separator px-4 py-3">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold text-ink">{deliverableName(item.label)}</p>
@@ -241,7 +241,7 @@ export function BriefChecklist({ deal }: { deal: DealDto }) {
   const total = rows.length + disclosureItems.length;
   const done = rows.filter((row) => checked.includes(row.id)).length + disclosureItems.filter((item) => disclosure.includes(item.id)).length;
   return (
-    <section aria-labelledby="brief-heading" className="rounded-[20px] bg-surface px-4 py-4 shadow-card md:px-5">
+    <section aria-labelledby="brief-heading" className="rounded-card bg-surface px-4 py-4 shadow-card md:px-5">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 id="brief-heading" className="text-[17px] font-semibold text-ink">Before you post</h2>
@@ -315,7 +315,7 @@ export function DealChecklist({ deal, now }: { deal: DealDto; now: number }) {
   const { locale, timezone } = useMoneyContext();
   const { delivered, total } = dealProgress(deal);
   return (
-    <section aria-labelledby={`checklist-${deal.id}`} className="rounded-[18px] bg-surface p-4 shadow-card">
+    <section aria-labelledby={`checklist-${deal.id}`} className="rounded-card bg-surface p-4 shadow-card">
       <div className="flex items-baseline justify-between gap-2">
         <h2 id={`checklist-${deal.id}`} className="text-[15px] font-semibold text-ink">{total ? `${delivered} of ${total} delivered` : "Deal agreed"}</h2>
         <Link href={dealHref(deal.id)} className="dd-hit inline-flex items-center gap-0.5 text-caption font-semibold text-ink-2 hover:text-ink">Open deal<ChevronRight aria-hidden size={13} /></Link>

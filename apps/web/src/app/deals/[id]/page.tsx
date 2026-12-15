@@ -30,12 +30,12 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   const { locale, timezone } = useMoneyContext();
   const [proofing, setProofing] = useState(false);
 
-  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[880px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-[20px]" /></div>;
+  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
   if (!enabled) return <NotFound />;
   if (deals.status === "error" && !deals.data) {
     return <ErrorState as="h1" thing="this deal" reason={deals.error} onRetry={() => void appStore.loadDeals({ status: "all" })} className="min-h-[60dvh] justify-center" />;
   }
-  if (!deals.data) return <div className="mx-auto w-full max-w-[880px] px-4 pt-9 md:px-8"><Skeleton className="h-64 rounded-[20px]" /></div>;
+  if (!deals.data) return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-64 rounded-card" /></div>;
 
   const deal = deals.data.find((item) => item.id === dealId);
   if (!deal) {
@@ -58,7 +58,7 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   const anyDelivered = deal.terms.deliverables.some((item) => item.done || item.postUrl || item.status === "posted" || item.status === "results");
   const withLink = deal.terms.deliverables.filter((item) => item.postUrl).length;
   return (
-    <div className="mx-auto w-full max-w-[880px] pb-12">
+    <div className="mx-auto w-full max-w-[1200px] pb-12">
       <div className="px-4 pt-4 md:px-8 md:pt-6">
         <Link href="/deals" className="inline-flex items-center gap-1.5 text-label font-semibold text-ink-2 hover:text-ink"><ArrowLeft aria-hidden size={16} />Deals</Link>
       </div>
@@ -76,8 +76,10 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
         {money.owedMinor > 0 && <><span aria-hidden>·</span><span><MoneyValue minor={money.owedMinor} mode="exact" kind="neutral" className="font-semibold text-ink" /> {money.nextDueAt ? <>due {dueWords(money.nextDueAt, now, locale, timezone)}{money.withTax && <span className="text-ink-3"> (incl. GST)</span>}</> : "still to invoice"}</span></>}
         {money.owedMinor === 0 && deal.stage === "paid" && <><span aria-hidden>·</span><span className="font-semibold text-recovered">Paid in full</span></>}
       </p>
-      <div className="flex flex-col gap-6 px-4 md:px-8">
-        <section aria-labelledby="deliverables-heading" className="rounded-[20px] bg-surface px-4 py-4 shadow-card md:px-5">
+      {/* Large screens: the work on the left, the money beside it. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 px-4 md:px-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="flex min-w-0 flex-col gap-6">
+        <section aria-labelledby="deliverables-heading" className="rounded-card bg-surface px-4 py-4 shadow-card md:px-5">
           <h2 id="deliverables-heading" className="text-[17px] font-semibold text-ink">Deliverables</h2>
           <p className="text-caption text-ink-3">{total ? `${delivered} of ${total} delivered. Only your deal changes: nothing is sent to the brand.` : "This deal lists no deliverables. Add them with Edit deal below."}</p>
           {total > 0 && <ul className="mt-3 flex flex-col gap-2">{deal.terms.deliverables.map((item) => <DeliverableCard key={item.id} deal={deal} item={item} now={now} />)}</ul>}
@@ -91,11 +93,14 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
           )}
         </section>
         <BriefChecklist deal={deal} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-6">
         <PaymentHintLine deal={deal} now={now} />
         <section aria-labelledby="money-heading">
           <h2 id="money-heading" className="mb-2 px-1 text-heading text-ink">Money and terms</h2>
           <DealCards deals={[deal]} now={now} moneyOnly />
         </section>
+        </div>
       </div>
       <ProofSheet deal={proofing ? deal : null} onClose={() => setProofing(false)} />
     </div>

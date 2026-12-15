@@ -771,7 +771,7 @@ function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onPro
   const posted = deal.terms.deliverables.filter((item) => item.postUrl).length;
   const delivered = !moneyOnly && deal.terms.deliverables.some((item) => item.done || item.postUrl);
   return (
-    <article aria-labelledby={titleId} className="rounded-[20px] bg-surface p-4 shadow-card">
+    <article aria-labelledby={titleId} className="rounded-card bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h3 id={titleId} className="break-words text-[15px] font-semibold leading-5 text-ink">{deal.title}</h3>
@@ -849,7 +849,7 @@ function PastDeals({ deals }: { deals: DealDto[] }) {
       <summary className="dd-summary mx-auto flex min-h-11 w-fit items-center gap-1 rounded-full px-3 text-label font-semibold text-ink-3 hover:text-ink-2">
         {deals.length} past {pluralize(deals.length, "deal")}<ChevronDown aria-hidden size={15} className="transition-transform group-open:rotate-180" />
       </summary>
-      <ul className="mt-1 overflow-hidden rounded-[20px] bg-surface shadow-card">
+      <ul className="mt-1 overflow-hidden rounded-card bg-surface shadow-card">
         {deals.map((deal, index) => (
           <li key={deal.id} className={cx("flex items-center gap-3 py-3 pl-4 pr-2", index > 0 && "border-t border-hairline")}>
             <span className="min-w-0 flex-1">

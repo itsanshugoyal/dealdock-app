@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * DealDock design tokens (DESIGN.md v3 — "Native money messaging").
+ * DealDock design tokens (DESIGN.md v4 — "Crisp workspace", evolved from v3's native money messaging).
  * One token set for light and dark: components use the Tailwind classes that
  * @theme generates below (bg-canvas, text-ink-2, bg-brand …), never raw hex
  * and never `dark:` utilities. The look follows the platform: iOS-grade
@@ -12,13 +12,15 @@
 :root {
   color-scheme: light;
   /* Surfaces and lines */
-  --dd-canvas: #F3F3F6;
+  --dd-canvas: #F5F5F7;
   --dd-surface: #FFFFFF;
   --dd-surface-raised: #FFFFFF;
-  --dd-inset: #ECECF0;
-  --dd-fill: #E4E4EA;
+  --dd-inset: #F1F1F4;
+  --dd-fill: #E6E6EB;
   --dd-hairline: rgba(18, 18, 28, 0.08);
   --dd-separator: rgba(18, 18, 28, 0.10);
+  /* Outlines of controls: secondary buttons, inputs, segmented tracks. */
+  --dd-border: rgba(18, 18, 28, 0.13);
   --dd-control: rgba(18, 18, 28, 0.18);
   --dd-scrim: rgba(10, 10, 16, 0.40);
   --dd-chart-muted: #D6D6DE;
@@ -92,7 +94,9 @@
   --dd-hero-alert-tint: rgba(255, 107, 114, 0.15);
   --dd-hero-cool: #6EA8FF;
   /* Elevation */
-  --dd-shadow-1: 0 1px 2px rgba(16, 16, 28, 0.05), 0 0 0 1px rgba(16, 16, 28, 0.04);
+  /* Cards: a hairline edge plus a soft lift, so a card reads as a crisp surface on the canvas. */
+  --dd-shadow-1: 0 1px 2px rgba(16, 16, 28, 0.04), 0 0 0 1px rgba(16, 16, 28, 0.075);
+  --dd-shadow-control: 0 1px 2px rgba(16, 16, 28, 0.06);
   --dd-shadow-2: 0 2px 6px -2px rgba(16, 16, 28, 0.08), 0 12px 32px -8px rgba(16, 16, 28, 0.16);
   --dd-shadow-3: 0 4px 12px -4px rgba(16, 16, 28, 0.10), 0 28px 64px -16px rgba(16, 16, 28, 0.32);
   /* Motion */
@@ -142,6 +146,7 @@
     --dd-fill: #2A2A31;
     --dd-hairline: rgba(255, 255, 255, 0.07);
     --dd-separator: rgba(255, 255, 255, 0.09);
+    --dd-border: rgba(255, 255, 255, 0.13);
     --dd-control: rgba(255, 255, 255, 0.18);
     --dd-scrim: rgba(0, 0, 0, 0.64);
     --dd-chart-muted: #33333B;
@@ -193,7 +198,8 @@
     --dd-label-personal-tint: #1F1F25;
     --dd-label-uncertain: #A79BFF;
     --dd-label-uncertain-tint: #221F3D;
-    --dd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --dd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --dd-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.35);
     --dd-shadow-2: 0 2px 8px -2px rgba(0, 0, 0, 0.6), 0 16px 40px -8px rgba(0, 0, 0, 0.7);
     --dd-shadow-3: 0 4px 16px -4px rgba(0, 0, 0, 0.7), 0 32px 80px -16px rgba(0, 0, 0, 0.8);
   }
@@ -207,6 +213,7 @@
   --dd-fill: #2A2A31;
   --dd-hairline: rgba(255, 255, 255, 0.07);
   --dd-separator: rgba(255, 255, 255, 0.09);
+  --dd-border: rgba(255, 255, 255, 0.13);
   --dd-control: rgba(255, 255, 255, 0.18);
   --dd-scrim: rgba(0, 0, 0, 0.64);
   --dd-chart-muted: #33333B;
@@ -259,7 +266,8 @@
   --dd-label-personal-tint: #1F1F25;
   --dd-label-uncertain: #A79BFF;
   --dd-label-uncertain-tint: #221F3D;
-  --dd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --dd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --dd-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.35);
   --dd-shadow-2: 0 2px 8px -2px rgba(0, 0, 0, 0.6), 0 16px 40px -8px rgba(0, 0, 0, 0.7);
   --dd-shadow-3: 0 4px 16px -4px rgba(0, 0, 0, 0.7), 0 32px 80px -16px rgba(0, 0, 0, 0.8);
 }
@@ -272,6 +280,7 @@
   --color-fill: var(--dd-fill);
   --color-hairline: var(--dd-hairline);
   --color-separator: var(--dd-separator);
+  --color-edge: var(--dd-border);
   --color-control: var(--dd-control);
   --color-scrim: var(--dd-scrim);
   --color-chart-muted: var(--dd-chart-muted);
@@ -337,13 +346,18 @@
   --font-mono: var(--font-geist-mono), var(--font-noto-devanagari), ui-monospace, monospace;
   --font-display: var(--font-sans);
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
-  --radius-2xl: 28px;
+  /* v4: crisper corners. Cards (rounded-card) 14, wells and notes inside them 12, controls 8–10.
+     Chips, toggles, avatars and dots stay round (rounded-full). */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 12px;
+  --radius-card: 14px;
+  --radius-sheet: 20px;
 
   --shadow-card: var(--dd-shadow-1);
+  --shadow-control: var(--dd-shadow-control);
   --shadow-raised: var(--dd-shadow-2);
   --shadow-overlay: var(--dd-shadow-3);
 
@@ -502,9 +516,10 @@
   .dd-input {
     width: 100%;
     min-height: 44px;
-    border: 1px solid var(--dd-hairline);
-    border-radius: var(--radius-md);
-    background: var(--dd-inset);
+    border: 1px solid var(--dd-border);
+    border-radius: var(--radius-lg);
+    background: var(--dd-surface);
+    box-shadow: var(--dd-shadow-control);
     color: var(--dd-text-1);
     padding: 10px 14px;
     font: inherit;
@@ -534,7 +549,7 @@
     width: 100%;
     max-width: 100%;
     max-height: 92dvh;
-    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     opacity: 1;
     transform: translateY(0);
     transition:
@@ -560,7 +575,7 @@
       width: 460px;
       height: 100dvh;
       max-height: 100dvh;
-      border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+      border-radius: var(--radius-card) 0 0 var(--radius-card);
     }
     @starting-style {
       .dd-sheet[data-placement="side"][open] { transform: translateX(32px); opacity: 0; }
@@ -574,7 +589,7 @@
       max-width: 500px;
       height: fit-content;
       max-height: 84vh;
-      border-radius: var(--radius-xl);
+      border-radius: var(--radius-sheet);
     }
     .dd-sheet[data-placement="dialog"] { max-width: 420px; }
     .dd-sheet[data-placement="palette"] { max-width: 640px; margin-top: 14vh; }

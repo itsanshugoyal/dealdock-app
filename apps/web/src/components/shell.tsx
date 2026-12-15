@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { LucideProvider } from "lucide-react";
 import {
   AudioLines, BookUser, ChartNoAxesCombined, ChevronsUpDown, CircleUser, Handshake, House, Keyboard, LogOut, MessagesSquare, Monitor, Moon, Settings, Sun, Tag, TriangleAlert, UsersRound, type LucideIcon,
@@ -193,6 +193,19 @@ function CountBadge({ count, className }: { count: number; className?: string })
     </span>
   );
 }
+/**
+ * The nav item just clicked, lit at once rather than when its page arrives: a page's first visit can take a
+ * moment, and a nav that doesn't answer the click feels broken. It lapses as soon as the location changes.
+ */
+function usePendingNav(location: string) {
+  const [pending, setPending] = useState<{ href: string; from: string } | null>(null);
+  return {
+    href: pending && pending.from === location ? pending.href : null,
+    /** Pass to a Link's onNavigate: called for in-app navigations only, never for new-tab clicks. */
+    start: (href: string) => setPending({ href, from: location }),
+  };
+}
+
 /** The count is part of the link's accessible name, never hidden behind aria-label. */
 function needsYouText(count: number) {
   return count > 0 ? `, ${count > 99 ? "99+" : count} need you` : "";
@@ -207,13 +220,15 @@ function Sidebar({ pathname, badge }: { pathname: string; badge: number }) {
   const activeAccount = search?.get("account") ?? null;
   const deals = useFeature("dealsWorkspace");
   const aboutYou = useFeature("creatorKnowledge");
+  const pending = usePendingNav(`${pathname}?${search?.toString() ?? ""}`);
 
   const link = (item: NavItem, count = 0) => {
-    const active = item.match(pathname) && !(item.href === "/inbox" && activeAccount);
+    const active = pending.href ? pending.href === item.href : item.match(pathname) && !(item.href === "/inbox" && activeAccount);
     return (
       <Link
         key={item.href + item.label}
         href={item.href}
+        onNavigate={() => pending.start(item.href)}
         aria-current={active ? "page" : undefined}
         title={item.label}
         className={cx(
@@ -233,7 +248,7 @@ function Sidebar({ pathname, badge }: { pathname: string; badge: number }) {
     <aside className="sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col border-r border-hairline bg-canvas px-3 pb-3 pt-5 md:flex lg:w-[var(--dd-sidebar-w)] lg:px-4">
       {/* The product's mark alone at the top; the person signed in sits at the bottom. */}
       <div className="flex h-9 items-center gap-2 px-2 max-lg:justify-center max-lg:px-0">
-        <Link href="/" aria-label="DealDock, Today" className="dd-press flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-info">
+        <Link href="/" onNavigate={() => pending.start("/")} aria-label="DealDock, Today" className="dd-press flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-info">
           <Logo size={27} />
           <span className="text-[18px] font-bold tracking-[-0.03em] text-ink max-lg:hidden">DealDock</span>
         </Link>
@@ -254,11 +269,13 @@ function Sidebar({ pathname, badge }: { pathname: string; badge: number }) {
               {link(CREATORS)}
               {accounts.map((account) => {
                 const waiting = threads.filter((thread) => thread.igAccountId === account.id && needsYou(thread)).length;
-                const active = pathname.startsWith("/inbox") && activeAccount === account.id;
+                const href = `/inbox?account=${encodeURIComponent(account.id)}`;
+                const active = pending.href ? pending.href === href : pathname.startsWith("/inbox") && activeAccount === account.id;
                 return (
                   <Link
                     key={account.id}
-                    href={`/inbox?account=${encodeURIComponent(account.id)}`}
+                    href={href}
+                    onNavigate={() => pending.start(href)}
                     aria-current={active ? "page" : undefined}
                     title={`@${account.handle}`}
                     className={cx(
@@ -329,16 +346,18 @@ function AccountMenu() {
 
 function TabBar({ pathname, badge }: { pathname: string; badge: number }) {
   const deals = useFeature("dealsWorkspace");
+  const pending = usePendingNav(pathname);
   return (
     <nav aria-label="Main" className="dd-glass fixed inset-x-0 bottom-0 z-40 border-t border-hairline pb-[env(safe-area-inset-bottom)] md:hidden">
       <ul className="mx-auto flex h-[var(--dd-tabbar-h)] max-w-lg items-stretch px-2">
         {withDeals(TABS, deals).map((tab) => {
-          const active = tab.match(pathname);
+          const active = pending.href ? pending.href === tab.href : tab.match(pathname);
           const count = tab.href === "/inbox" ? badge : 0;
           return (
             <li key={tab.label} className="flex-1">
               <Link
                 href={tab.href}
+                onNavigate={() => pending.start(tab.href)}
                 aria-current={active ? "page" : undefined}
                 className={cx("dd-press relative flex h-full flex-col items-center justify-center gap-1 text-[11px] font-semibold tracking-[0.005em]", active ? "text-brand" : "text-ink-2")}
               >

@@ -154,7 +154,7 @@ function TakeStep({ index, statement, take, onTake, onClear }: {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-body text-ink-2">{read.hint}</p>
-      <blockquote className="rounded-[20px] bg-inset px-5 py-4 text-[19px] font-medium leading-8 tracking-[-0.01em] text-ink">
+      <blockquote className="rounded-card bg-inset px-5 py-4 text-[19px] font-medium leading-8 tracking-[-0.01em] text-ink">
         {text}
       </blockquote>
 
@@ -327,7 +327,7 @@ export function VoiceRecorderSheet({ open, onClose, handle, igAccountId, onCreat
 
       {step === "review" && (
         <div className="flex flex-col gap-3">
-          <ul className="divide-y divide-hairline overflow-hidden rounded-[20px] bg-inset">
+          <ul className="divide-y divide-hairline overflow-hidden rounded-card bg-inset">
             {READS.map((read, position) => (
               <li key={read.title} className="flex items-center gap-3 px-4 py-3">
                 <span className={cx("flex h-8 w-8 shrink-0 items-center justify-center rounded-full", takes[position] ? "bg-brand text-on-brand" : "bg-fill text-ink-3")}><Check aria-hidden size={16} /></span>

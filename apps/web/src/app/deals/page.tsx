@@ -39,7 +39,7 @@ export default function DealsPage() {
   const roster = accounts.length > 1;
   const creatorOf = (igAccountId: string) => (roster && !account ? accounts.find((item) => item.id === igAccountId)?.handle ?? null : null);
 
-  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[1040px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-[20px]" /></div>;
+  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
   if (!enabled) return <NotFound />;
   if (deals.status === "error" && !deals.data) {
     return <ErrorState as="h1" thing="your deals" reason={deals.error} onRetry={() => void appStore.loadDeals({ status: "all" })} className="min-h-[60dvh] justify-center" />;
@@ -60,11 +60,11 @@ export default function DealsPage() {
   const open = every.filter(isDealOpen).length;
 
   return (
-    <div className="mx-auto w-full max-w-[1040px] pb-12">
+    <div className="mx-auto w-full max-w-[1200px] pb-12">
       <LargeTitle title="Deals" subtitle={deals.data ? `${open} in progress · ${dueWithin(every, now, 7).length} due this week` : undefined} />
       <div className="flex flex-col gap-7 px-4 md:px-8">
         {!deals.data ? (
-          <Skeleton className="h-48 rounded-[20px]" />
+          <Skeleton className="h-48 rounded-card" />
         ) : every.length === 0 && talking.length === 0 ? (
           <EmptyState
             icon={Handshake}
@@ -78,7 +78,7 @@ export default function DealsPage() {
               <label className="relative block min-w-0 flex-1">
                 <span className="sr-only">Search deals</span>
                 <Search aria-hidden size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" />
-                <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search brands, deliverables, invoice numbers" className="dd-input h-10 rounded-full pl-10 pr-10" />
+                <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search brands, deliverables, invoice numbers" className="dd-input h-10 pl-10 pr-10" />
                 {query && (
                   <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ink-3 after:absolute after:-inset-2 hover:bg-fill">
                     <X aria-hidden size={15} />
@@ -96,7 +96,7 @@ export default function DealsPage() {
             </div>
 
             {searching && all.length === 0 ? (
-              <p role="status" className="rounded-[20px] bg-surface px-5 py-8 text-center text-body text-ink-2 shadow-card">No deals match &ldquo;{query.trim()}&rdquo;.</p>
+              <p role="status" className="rounded-card bg-surface px-5 py-8 text-center text-body text-ink-2 shadow-card">No deals match &ldquo;{query.trim()}&rdquo;.</p>
             ) : (
               <>
                 {!searching && (

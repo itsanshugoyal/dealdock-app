@@ -78,7 +78,7 @@ export function LargeTitle({ title, eyebrow, subtitle, accessory, as: Tag = "h1"
     <header className={cx("px-4 pb-5 pt-5 md:px-8 md:pb-7 md:pt-9", className)}>
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
-          {eyebrow && <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-3">{eyebrow}</p>}
+          {eyebrow && <p className="mb-1 text-label font-medium text-ink-3">{eyebrow}</p>}
           <Tag className="break-words text-display-xl text-ink">{title}</Tag>
         </div>
         {accessory && <div className="flex shrink-0 items-center gap-2">{accessory}</div>}
@@ -118,7 +118,7 @@ export function Group({ title, description, action, children, className, padded 
           {action}
         </div>
       )}
-      {bare ? children : <div className={cx("overflow-hidden rounded-[20px] bg-surface shadow-card", padded && "p-4 md:p-5")}>{children}</div>}
+      {bare ? children : <div className={cx("overflow-hidden rounded-card bg-surface shadow-card", padded && "p-4 md:p-5")}>{children}</div>}
     </section>
   );
 }
@@ -161,7 +161,7 @@ export function MetricTile({ label, value, sub, visual, footer, href, id, classN
       {footer && <div className="mt-auto pt-4">{footer}</div>}
     </>
   );
-  const shell = cx("flex min-w-0 flex-col rounded-[22px] bg-surface p-4 shadow-card md:p-5", className);
+  const shell = cx("flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-card md:p-5", className);
   return href
     ? <Link href={href} id={id} className={cx(shell, "dd-press hover:bg-[color-mix(in_oklab,var(--dd-surface)_94%,var(--dd-ink))] focus-visible:outline-2 focus-visible:outline-info")}>{body}</Link>
     : <section id={id} aria-labelledby={id ? `${id}-label` : undefined} className={shell}>{body}</section>;
@@ -189,7 +189,7 @@ export function HeroCard({ as: Tag = "section", glow = "money", cool = false, gl
   const large = glowSize === "lg";
   return (
     // `isolate` keeps the glows (z-index -10) above the card's own background and under every child.
-    <Tag className={cx("relative isolate overflow-hidden bg-hero text-on-hero", !flat && "rounded-[26px] shadow-raised ring-1 ring-on-hero/[0.08]", className)} {...rest}>
+    <Tag className={cx("relative isolate overflow-hidden bg-hero text-on-hero", !flat && "rounded-card shadow-raised ring-1 ring-on-hero/[0.08]", className)} {...rest}>
       {glow !== "none" && <span aria-hidden className={cx(glow === "brand" ? "dd-hero-glow-brand" : "dd-hero-glow", "pointer-events-none absolute -z-10 rounded-full", large ? "-right-32 -top-32 h-[420px] w-[420px]" : "-right-24 -top-28 h-72 w-72")} />}
       {cool && <span aria-hidden className={cx("dd-hero-glow-cool pointer-events-none absolute -z-10 rounded-full", large ? "-bottom-40 -left-24 h-[360px] w-[360px]" : "-bottom-32 -left-20 h-64 w-64")} />}
       {children}
@@ -524,6 +524,8 @@ export function SlideToSend({ onConfirm, disabled = false, label = "Slide to sen
   const drag = useRef<{ start: number; from: number } | null>(null);
   const [done, setDone] = useState(false);
   const hintId = useId();
+  const nudge = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (nudge.current) clearTimeout(nudge.current); }, []);
 
   useEffect(() => {
     const node = track.current;
@@ -557,6 +559,11 @@ export function SlideToSend({ onConfirm, disabled = false, label = "Slide to sen
       setDone(true);
       if (navigator.vibrate) navigator.vibrate(12);
       onConfirm();
+    } else if (x < 4 && !disabled && !reduced) {
+      // A tap, not a slide: nudge the arrow so it's clear it moves.
+      setX(Math.min(40, max * 0.2));
+      if (nudge.current) clearTimeout(nudge.current);
+      nudge.current = setTimeout(() => setX(0), 240);
     } else {
       setX(0);
     }

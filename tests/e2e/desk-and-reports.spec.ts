@@ -233,6 +233,10 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
     await table.getByRole("button", { name: "Creator" }).click();
     await expect(table.getByRole("columnheader", { name: "Creator" })).toHaveAttribute("aria-sort", "ascending");
     await expect(rows.nth(1)).toContainText("@ira.wanders");
+    // The same header again reverses it.
+    await table.getByRole("button", { name: "Creator" }).click();
+    await expect(table.getByRole("columnheader", { name: "Creator" })).toHaveAttribute("aria-sort", "descending");
+    await expect(rows.first()).toContainText("@rohan.cooks");
     await table.getByRole("button", { name: "Owed" }).click();
     await expect(rows.first()).toContainText("@diya.moves");
     await expect(table.getByRole("columnheader", { name: "Due this week" })).toBeVisible();

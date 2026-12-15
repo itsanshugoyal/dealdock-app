@@ -195,7 +195,7 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
               trigger={(props) => {
                 const current = accounts.find((item) => item.id === account);
                 return (
-                  <button type="button" {...props} aria-label={`Creator: ${current ? `@${current.handle}` : "All creators"}`} className="dd-press inline-flex h-11 min-w-0 max-w-[60%] items-center gap-2 rounded-full bg-surface pl-1.5 pr-3 text-label font-semibold text-ink shadow-card hover:bg-inset md:h-9">
+                  <button type="button" {...props} aria-label={`Creator: ${current ? `@${current.handle}` : "All creators"}`} className="dd-press inline-flex h-11 min-w-0 max-w-[60%] items-center gap-2 rounded-lg bg-surface pl-1.5 pr-3 text-label font-semibold text-ink shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset md:h-9">
                     {current
                       ? <Avatar handle={current.handle} size={24} />
                       : <span aria-hidden className="flex shrink-0 -space-x-2">{accounts.slice(0, 3).map((item) => <Avatar key={item.id} handle={item.handle} size={20} className="rounded-full ring-2 ring-surface" />)}</span>}
@@ -221,7 +221,7 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
             value={query}
             onChange={(event) => setParam("q", event.target.value || null)}
             placeholder="Search names, handles, messages"
-            className="dd-input h-10 rounded-full pl-10 pr-10"
+            className="dd-input h-10 pl-10 pr-10"
           />
           {query && (
             <button type="button" onClick={() => setParam("q", null)} aria-label="Clear search" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center after:absolute after:-inset-2 justify-center rounded-full text-ink-3 hover:bg-fill">
@@ -291,7 +291,7 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
         ) : (
           <>
           {view === "check" && !stage && (
-            <Link href={reviewHref} className="dd-press mx-2 mt-3 flex items-center gap-3 rounded-[20px] bg-review-tint px-4 py-3">
+            <Link href={reviewHref} className="dd-press mx-2 mt-3 flex items-center gap-3 rounded-card bg-review-tint px-4 py-3">
               <ScanSearch aria-hidden size={20} className="shrink-0 text-review" />
               <span className="min-w-0 flex-1">
                 <span className="block text-label font-semibold text-ink">Sort them one at a time</span>
@@ -308,7 +308,7 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
                   <span className="normal-case tracking-normal">{group.items.length}</span>
                 </h3>
               )}
-              <ul ref={listRef} className={cx("mx-2 overflow-hidden rounded-[20px] bg-surface shadow-card", !group.title && "mt-3")}>
+              <ul ref={listRef} className={cx("mx-2 overflow-hidden rounded-card bg-surface shadow-card", !group.title && "mt-3")}>
                 {group.items.map((thread, index) => (
                   <li key={thread.id} className={cx(index > 0 && "border-t border-hairline", "dd-cv")}>
                     <ConversationRow thread={thread} href={href(thread)} now={now} selected={thread.id === selectedId} creator={roster && !account ? accounts.find((item) => item.id === thread.igAccountId)?.handle : null} deal={chips.get(thread.id)?.text ?? null} dealLate={chips.get(thread.id)?.late ?? false} />

@@ -25,6 +25,12 @@ export default function RosterPage() {
   const deals = useDeals("all");
   const dealsWorkspace = useFeature("dealsWorkspace");
   const [sort, setSort] = useState<RosterSort>("possible");
+  // Clicking the column already sorted on turns it around (smallest first, or Z to A).
+  const [reversed, setReversed] = useState(false);
+  const sortBy = (next: RosterSort) => {
+    if (next === sort) setReversed((value) => !value);
+    else { setSort(next); setReversed(false); }
+  };
 
   if (settings.data && settings.data.tier !== "roster") {
     return (
@@ -50,14 +56,15 @@ export default function RosterPage() {
     check: rows.reduce((sum, row) => sum + row.reviewQueueSize, 0),
   };
   const loading = !roster.data;
-  const lines = sortRoster(rosterLines(rows, threads, deals.data ?? [], now || Date.now(), dealsWorkspace), sort);
+  const sorted = sortRoster(rosterLines(rows, threads, deals.data ?? [], now || Date.now(), dealsWorkspace), sort);
+  const lines = reversed ? [...sorted].reverse() : sorted;
 
   if (roster.status === "error" && !roster.data) {
     return <ErrorState as="h1" thing="your creators" reason={roster.error} onRetry={() => void appStore.loadRoster()} className="min-h-[60dvh] justify-center" />;
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1240px] pb-12">
+    <div className="mx-auto w-full max-w-[1200px] pb-12">
       <LargeTitle
         eyebrow="Roster"
         title="All creators"
@@ -74,15 +81,15 @@ export default function RosterPage() {
 
         <div className="mb-3 mt-8 flex items-end justify-between gap-3">
           <h2 id="creators-title" className="text-heading text-ink">Creators</h2>
-          <p className="text-caption text-ink-3 max-md:hidden">Tap a column to sort</p>
-          <Select label="Sort creators by" hideLabel className="w-44 md:hidden" value={sort} onChange={(event) => setSort(event.target.value as RosterSort)}>
+          <p className="text-caption text-ink-3 max-md:hidden">Sort by any column; again to reverse</p>
+          <Select label="Sort creators by" hideLabel className="w-44 md:hidden" value={sort} onChange={(event) => { setSort(event.target.value as RosterSort); setReversed(false); }}>
             {ROSTER_SORTS.filter((key) => dealsWorkspace || key !== "due").map((key) => <option key={key} value={key}>{SORT_TEXT[key]}</option>)}
           </Select>
         </div>
-        {loading ? <Skeleton className="h-[236px] rounded-[22px]" /> : (
+        {loading ? <Skeleton className="h-[236px] rounded-card" /> : (
           <>
           {/* Phones get one card per creator; the table needs more width than a phone has. */}
-          <ul aria-labelledby="creators-title" className="divide-y divide-hairline rounded-[22px] bg-surface shadow-card md:hidden">
+          <ul aria-labelledby="creators-title" className="divide-y divide-hairline rounded-card bg-surface shadow-card md:hidden">
             {lines.map((line) => (
               <li key={line.igAccountId} className="flex flex-col gap-3 p-4">
                 <CreatorName line={line} />
@@ -96,15 +103,15 @@ export default function RosterPage() {
               </li>
             ))}
           </ul>
-          <div className="dd-scroll-x rounded-[22px] bg-surface shadow-card max-md:hidden" tabIndex={0} role="region" aria-labelledby="creators-title">
+          <div className="dd-scroll-x rounded-card bg-surface shadow-card max-md:hidden" tabIndex={0} role="region" aria-labelledby="creators-title">
             <table className="w-full min-w-[760px] text-left text-[14px]">
               <thead>
                 <tr className="border-b border-hairline text-caption text-ink-3">
-                  <SortHeader label="Creator" sort="handle" current={sort} onSort={setSort} first />
-                  <SortHeader label="Possible in DMs" sort="possible" current={sort} onSort={setSort} />
-                  <SortHeader label="Owed" sort="owed" current={sort} onSort={setSort} />
-                  {dealsWorkspace && <SortHeader label="Due this week" sort="due" current={sort} onSort={setSort} />}
-                  <SortHeader label="Earned this month" sort="earned" current={sort} onSort={setSort} />
+                  <SortHeader label="Creator" sort="handle" current={sort} reversed={reversed} onSort={sortBy} first />
+                  <SortHeader label="Possible in DMs" sort="possible" current={sort} reversed={reversed} onSort={sortBy} />
+                  <SortHeader label="Owed" sort="owed" current={sort} reversed={reversed} onSort={sortBy} />
+                  {dealsWorkspace && <SortHeader label="Due this week" sort="due" current={sort} reversed={reversed} onSort={sortBy} />}
+                  <SortHeader label="Earned this month" sort="earned" current={sort} reversed={reversed} onSort={sortBy} />
                   <th scope="col" className="px-4 py-2.5 text-right font-semibold"><span className="sr-only">Open</span></th>
                 </tr>
               </thead>
@@ -142,13 +149,13 @@ export default function RosterPage() {
           </Group>
           <div className="flex flex-col gap-4">
             {totals.check > 0 && (
-              <Link href="/review" className="dd-press flex items-center gap-4 rounded-[22px] bg-surface shadow-card p-4">
+              <Link href="/review" className="dd-press flex items-center gap-4 rounded-card bg-surface shadow-card p-4">
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-review-tint text-review"><ScanSearch aria-hidden size={22} /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold text-ink">{totals.check} {pluralize(totals.check, "message")} to check</span><span className="block text-[14px] text-ink-2">Across all creators</span></span>
                 <ArrowRight aria-hidden size={18} className="text-ink-3" />
               </Link>
             )}
-            <details className="group rounded-[22px] bg-surface px-5 py-1 shadow-card">
+            <details className="group rounded-card bg-surface px-5 py-1 shadow-card">
               <summary className="dd-summary flex min-h-12 items-center justify-between gap-3 text-label font-semibold text-ink-2 hover:text-ink">How the desk works<ChevronDown aria-hidden size={16} className="shrink-0 transition-transform group-open:rotate-180" /></summary>
               <ul className="mt-3 flex flex-col gap-3 text-[14px] text-ink-2">
                 <li className="flex gap-3"><Check aria-hidden size={16} className="mt-0.5 shrink-0 text-ink-3" />Writing voices stay separate. Account offers apply to that creator; shared offers apply across the workspace.</li>
@@ -198,13 +205,14 @@ function CreatorActions({ line, aboutYou, className }: { line: RosterLine; about
   );
 }
 
-/** A column you can sort by: biggest first, or A to Z for creators. */
-function SortHeader({ label, sort, current, onSort, first = false }: { label: string; sort: RosterSort; current: RosterSort; onSort: (sort: RosterSort) => void; first?: boolean }) {
+/** A column you can sort by: biggest first, or A to Z for creators; again to turn it around. */
+function SortHeader({ label, sort, current, reversed, onSort, first = false }: { label: string; sort: RosterSort; current: RosterSort; reversed: boolean; onSort: (sort: RosterSort) => void; first?: boolean }) {
   const active = sort === current;
+  const ascending = (sort === "handle") !== reversed;
   return (
-    <th scope="col" aria-sort={active ? (sort === "handle" ? "ascending" : "descending") : "none"} className={cx("py-1.5 font-semibold", first ? "sticky left-0 z-[1] bg-surface px-2" : "px-1 text-right")}>
-      <button type="button" onClick={() => onSort(sort)} className={cx("dd-press inline-flex min-h-9 items-center gap-1 rounded-full px-2 hover:bg-inset hover:text-ink", active && "text-ink")}>
-        {label}{active && <ArrowDown aria-hidden size={13} className={sort === "handle" ? "rotate-180" : undefined} />}
+    <th scope="col" aria-sort={active ? (ascending ? "ascending" : "descending") : "none"} className={cx("py-1.5 font-semibold", first ? "sticky left-0 z-[1] bg-surface px-2" : "px-1 text-right")}>
+      <button type="button" onClick={() => onSort(sort)} className={cx("dd-press inline-flex min-h-9 items-center gap-1 rounded-md px-2 hover:bg-inset hover:text-ink", active && "text-ink")}>
+        {label}{active && <ArrowDown aria-hidden size={13} className={ascending ? "rotate-180" : undefined} />}
       </button>
     </th>
   );

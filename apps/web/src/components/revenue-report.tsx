@@ -87,7 +87,7 @@ export function RevenueReport({ range, currentMonth, startMonth, account, creato
         <ErrorState thing="your report" reason={report.error} onRetry={() => onRange({ ...range })} />
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-          <section aria-labelledby="report-total" className="flex flex-col rounded-[26px] bg-surface p-5 shadow-card md:p-6">
+          <section aria-labelledby="report-total" className="flex flex-col rounded-card bg-surface p-5 shadow-card md:p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h2 id="report-total" className="text-label font-semibold text-ink-2">Earned · {title}{creatorHandle ? ` · @${creatorHandle}` : ""}</h2>
@@ -124,7 +124,7 @@ export function RevenueReport({ range, currentMonth, startMonth, account, creato
             )}
           </section>
 
-          <section aria-labelledby="tax-title" className="flex flex-col rounded-[26px] bg-surface p-5 shadow-card md:p-6">
+          <section aria-labelledby="tax-title" className="flex flex-col rounded-card bg-surface p-5 shadow-card md:p-6">
             <h2 id="tax-title" className="inline-flex items-center gap-2 text-heading text-ink"><FileText aria-hidden size={18} className="text-ink-3" />For your accountant</h2>
             <p className="mt-0.5 text-caption text-ink-3">From your invoices and the payments you marked. Check them with your chartered accountant before you file.</p>
             {data ? (

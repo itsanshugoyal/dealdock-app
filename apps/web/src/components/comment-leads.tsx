@@ -42,7 +42,7 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
     return <ErrorState thing="your comments" reason={slice.error} onRetry={() => void appStore.loadCommentLeads()} className="mt-4" />;
   }
   if (!slice.data) {
-    return <div className="space-y-2 px-4 pt-4">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-16 rounded-[20px]" />)}</div>;
+    return <div className="space-y-2 px-4 pt-4">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-16 rounded-card" />)}</div>;
   }
 
   const view = slice.data;
@@ -110,7 +110,7 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
         <>
           {open.length > 0 ? (
             <section aria-label="To answer">
-              <ul className="mx-2 mt-2 overflow-hidden rounded-[20px] bg-surface shadow-card">
+              <ul className="mx-2 mt-2 overflow-hidden rounded-card bg-surface shadow-card">
                 {open.map((lead, index) => (
                   <li key={lead.id} className={cx(index > 0 && "border-t border-hairline")}>
                     <LeadRow lead={lead} now={now} creator={creatorOf(lead)} expanded={lead.id === current} onToggle={() => setOpened(lead.id === current ? "" : lead.id)} />
@@ -131,7 +131,7 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
                 <span>Sent <span className="normal-case tracking-normal">{sent.length}</span></span>
                 <ChevronDown aria-hidden size={15} className="transition-transform group-open:rotate-180" />
               </summary>
-              <ul className="mx-2 overflow-hidden rounded-[20px] bg-surface shadow-card">
+              <ul className="mx-2 overflow-hidden rounded-card bg-surface shadow-card">
                 {sent.map((lead, index) => (
                   <li key={lead.id} className={cx("px-4 py-3", index > 0 && "border-t border-hairline")}>
                     <LeadSummary lead={lead} creator={creatorOf(lead)} trailing={<span className="inline-flex shrink-0 items-center gap-1 text-caption font-semibold text-ink-2"><Check aria-hidden size={14} />Sent</span>} />
@@ -150,7 +150,7 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
                 {canSend && <Button variant="ghost" size="sm" loading={clearing} loadingLabel="Clearing…" onClick={() => void clear()}>Clear</Button>}
               </div>
               {/* Greyed as a flat well with grey faces; the text keeps its AA contrast. */}
-              <ul className="mx-2 overflow-hidden rounded-[20px] bg-inset">
+              <ul className="mx-2 overflow-hidden rounded-card bg-inset">
                 {expired.map((lead, index) => (
                   <li key={lead.id} className={cx("px-4 py-3 [&_[aria-hidden]]:grayscale", index > 0 && "border-t border-hairline")}>
                     <LeadSummary lead={lead} creator={creatorOf(lead)} trailing={null} />
@@ -313,6 +313,15 @@ function LeadRow({ lead, now, creator, expanded, onToggle }: { lead: CommentLead
 /** The open lead: its draft to edit, then send privately (with undo) or skip. */
 function LeadReply({ lead, canSend, onSkip }: { lead: CommentLeadDto; canSend: boolean; onSkip: () => void }) {
   const [text, setText] = useState(lead.draftBody ?? "");
+  // A new draft (Draft again, or one that arrives later) replaces the text unless the person has
+  // started editing it; Draft again always replaces it, since that is what it asks for.
+  const [shownDraft, setShownDraft] = useState(lead.draftBody ?? "");
+  const [redrafted, setRedrafted] = useState(false);
+  if ((lead.draftBody ?? "") !== shownDraft) {
+    setShownDraft(lead.draftBody ?? "");
+    if (redrafted || text === shownDraft) setText(lead.draftBody ?? "");
+    setRedrafted(false);
+  }
   const [phase, setPhase] = useState<"editing" | "sending">(lead.status === "sending" ? "sending" : "editing");
   const [error, setError] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
@@ -347,9 +356,11 @@ function LeadReply({ lead, canSend, onSkip }: { lead: CommentLeadDto; canSend: b
   const redraft = async () => {
     setDrafting(true);
     setError(null);
+    setRedrafted(true);
     try {
       await appStore.redraftCommentLead(lead.id);
     } catch (failure) {
+      setRedrafted(false);
       setError(errorMessage(failure, "Couldn't draft it again. Try again."));
     } finally {
       setDrafting(false);

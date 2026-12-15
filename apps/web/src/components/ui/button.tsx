@@ -55,9 +55,13 @@ export interface IconButtonProps extends Omit<ComponentPropsWithRef<"button">, "
 /** Icon-only button: 32/40 px square, 44 px hit area on touch, tooltip after 500 ms on hover or keyboard focus. */
 export function IconButton({ label, icon: Icon, variant = "ghost", size = "md", pressed, shortcut, tooltip = true, className, type = "button", onPointerEnter, onPointerLeave, onFocus, onBlur, ...rest }: IconButtonProps) {
   const [tip, setTip] = useState(false);
+  // Centred over the button, unless that would run past the edge of the screen.
+  const [align, setAlign] = useState<"center" | "start" | "end">("center");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const show = () => {
+  const show = (button: HTMLElement) => {
     if (!tooltip) return;
+    const box = button.getBoundingClientRect();
+    setAlign(box.right > window.innerWidth - 72 ? "end" : box.left < 72 ? "start" : "center");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setTip(true), 500);
   };
@@ -73,22 +77,22 @@ export function IconButton({ label, icon: Icon, variant = "ghost", size = "md", 
         aria-pressed={pressed}
         aria-keyshortcuts={shortcut ? ariaShortcut(shortcut) : undefined}
         className={cx(
-          "dd-press dd-hit inline-flex shrink-0 items-center justify-center rounded-full disabled:opacity-40",
-          size === "sm" ? "h-8 w-8" : "h-10 w-10",
-          variant === "secondary" ? "bg-inset text-ink hover:bg-fill" : "text-ink-2 hover:bg-inset hover:text-ink",
+          "dd-press dd-hit inline-flex shrink-0 items-center justify-center disabled:opacity-40",
+          size === "sm" ? "h-8 w-8 rounded-md" : "h-10 w-10 rounded-lg",
+          variant === "secondary" ? "bg-surface text-ink shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset" : "text-ink-2 hover:bg-inset hover:text-ink",
           pressed && "bg-inset text-ink",
           className,
         )}
-        onPointerEnter={(event) => { if (event.pointerType === "mouse") show(); onPointerEnter?.(event); }}
+        onPointerEnter={(event) => { if (event.pointerType === "mouse") show(event.currentTarget); onPointerEnter?.(event); }}
         onPointerLeave={(event) => { hide(); onPointerLeave?.(event); }}
-        onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) show(); onFocus?.(event); }}
+        onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) show(event.currentTarget); onFocus?.(event); }}
         onBlur={(event) => { hide(); onBlur?.(event); }}
         {...rest}
       >
         <Icon size={size === "sm" ? 16 : 20} />
       </button>
       {tip && (
-        <span aria-hidden className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-sm bg-primary px-2 py-1 text-caption text-on-primary shadow-raised">
+        <span aria-hidden className={cx("pointer-events-none absolute bottom-full z-50 mb-1.5 flex items-center", align === "end" ? "right-0" : align === "start" ? "left-0" : "left-1/2 -translate-x-1/2", " gap-1.5 whitespace-nowrap rounded-sm bg-primary px-2 py-1 text-caption text-on-primary shadow-raised")}>
           {label}
           {shortcut && <Kbd keys={shortcut} />}
         </span>

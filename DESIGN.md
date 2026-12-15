@@ -1,6 +1,8 @@
-# DealDock — Design System v3: "Native money messaging"
+# DealDock — Design System v4: "Crisp workspace" (on v3, "Native money messaging")
 
-Status: shipped in `apps/web` on 31 Oct 2026. Replaces v2 (plum hero, highlighter, serif money), which was rejected along with three mockup rounds. The tokens live in `apps/web/src/app/globals.css`; the shared pieces live in `apps/web/src/components/kit.tsx` and `apps/web/src/components/ui/*`.
+14 December v4: the user found the v3 screens too soft for a SaaS desk ("I don't like the designs"), so the same palette, type, Docky and layout grammar now wear crisper shapes: cards at 14px with a visible hairline edge and a softer lift, wells and notes at 12px, controls at 8–10px; buttons and icon buttons are rounded rectangles (chips, toggles, avatars and dots stay round); secondary buttons and inputs are white with an outline instead of grey fills; money and primary buttons lose their glow; monograms are a soft tint of their hue instead of a saturated gradient; uppercase eyebrows became quiet context lines; every app page shares one 1200px container and left edge, with narrow pages (About you, Activity, the draft queue) left-aligned inside it; a deal page puts its money beside the work on large screens; Activity is one log with day bands. This reverses part of the 4 November restoration below on purpose. Evidence and the full list: [UI test and visual audit](docs/redesign/2026-12-14-ui-test-and-visual-audit.md).
+
+Status: v3 shipped in `apps/web` on 31 Oct 2026. Replaces v2 (plum hero, highlighter, serif money), which was rejected along with three mockup rounds. The tokens live in `apps/web/src/app/globals.css`; the shared pieces live in `apps/web/src/components/kit.tsx` and `apps/web/src/components/ui/*`.
 
 4 November restoration: a later polish pass had drifted from this system (a warm canvas, a green-tinted dark theme, heroes made plain or dark green, outlined cards, rounded-rectangle buttons, emerald navigation and a plain draft box). Those are back to the tokens and components below; that pass's fixes stay (wrapping titles, consent-off composer guidance, focus in Check these, creator-scoped links, estimate wording). Also new: underline view tabs that fit the desk pane (arrow keys move between them) and a peeking creator chip rail in place of scroll buttons; the Check view starts the one-at-a-time sort; the desk's empty pane opens the biggest conversation in scope; rows show the creator inline so their facts fit one line; desk panes fill the window under any banner; disclosures draw their own chevron; Activity is a compact log with right-aligned times.
 
@@ -13,8 +15,8 @@ DealDock is a messaging app whose messages are worth money. It should feel like 
 Principles:
 
 1. **Colour has one job each.** Orange is the brand: the D mark, Docky, selection, links, toggles, progress and the ready-draft cue (`brand` tokens). Emerald is money only: confirmed money and money actions, such as recording a deal once a conversation looks closed (`money` and `recovered` tokens). Nothing that isn't money is green, and focus rings stay blue (13 Dec 2026, docs/redesign/2026-12-13-redesign-v2-plan.md D1).
-2. **The platform's grammar, not a dashboard's.** Large titles, grouped inset lists, bottom sheets, a glass tab bar, capsule buttons, swipe-and-slide gestures. Users already know how these work.
-3. **The person first.** Every conversation row leads with a face (gradient monogram or photo), the name, then the money. Labels are small dots with words, not badges.
+2. **The platform's grammar, worn crisply.** Large titles, grouped inset lists, bottom sheets, a glass tab bar, swipe-and-slide gestures, with the crisp corners and outlined controls of a work tool (v4). Users already know how these work.
+3. **The person first.** Every conversation row leads with a face (tinted monogram or photo), the name, then the money. Labels are small dots with words, not badges.
 4. **Calm by default, loud only when money is at risk.** The red ring and red copy appear only when a reply window closes within the hour or six hours. No unread dots, no confetti.
 5. **Human approval is the brand.** Nothing sends on its own. The send gesture is deliberate (slide on touch, a primary "Approve & send" button with ⌘↵ on desktop), and every send gets an undo window.
 6. **Docky is the one voice of the product.** He speaks only to the creator, in fixed places, and never inside their messages (§3.1). No sparkles or decorative AI chips. Drafts say "In your voice", with a waveform glyph. Historical edit rates are labelled as drafts sent with light edits, rather than a quality score for the current draft. Synthetic audio still needs its explicit disclosure.
@@ -27,10 +29,11 @@ Components use the Tailwind classes generated from the tokens (`bg-canvas`, `tex
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `canvas` | `#F3F3F6` | `#09090B` | App background |
+| `canvas` | `#F5F5F7` | `#09090B` | App background |
 | `surface` | `#FFFFFF` | `#141417` | Cards, grouped lists, bubbles in |
-| `inset` | `#ECECF0` | `#1F1F25` | Filled inputs, secondary buttons, wells |
-| `fill` | `#E4E4EA` | `#2A2A31` | Switch off, meters, progress tracks |
+| `inset` | `#F1F1F4` | `#1F1F25` | Wells, segmented tracks, hover fills |
+| `fill` | `#E6E6EB` | `#2A2A31` | Switch off, meters, progress tracks |
+| `border` (`edge`) | `rgba(18,18,28,.13)` | `rgba(255,255,255,.13)` | Outlines of secondary buttons, inputs and the selects (v4) |
 | `ink` / `text-1` | `#0B0B10` | `#F4F4F6` | Primary text, primary buttons, outgoing bubbles |
 | `ink-2` | `#4A4A55` | `#ABABB6` | Secondary text |
 | `ink-3` | `#64646D` | `#8C8C98` | Captions, metadata (AA on canvas) |
@@ -67,9 +70,10 @@ Body text is 16px on phones (no iOS zoom on focus) and 14px on desks, where dens
 
 ### 2.3 Shape, elevation, spacing
 
-- Radii: 8 (chips inside cards), 12 (inputs), 16 (wells), 20–22 (grouped lists, cards), 26–28 (heroes, sheets). Buttons, chips, tags and the tab bar are capsules.
-- Elevation: `shadow-card` for grouped lists and cards, `shadow-raised` for heroes, sheets and the send knob. Hairlines (`hairline`) divide rows inside a card; cards never have visible borders.
-- Gutters: 16px phone, 32px desktop. Page widths: 640 (focus screens), 720 (settings content), 860 (activity), 1180–1240 (dashboards).
+- Radii (v4): `rounded-card` 14 for cards, grouped lists and heroes; `rounded-2xl`/`rounded-xl` 12 for wells, notes and icon tiles; `rounded-lg` 10 for inputs and medium buttons; `rounded-md` 8 for small buttons and segmented thumbs; sheets 20 at the top on phones. Chips, tags, toggles, avatars and dots stay round.
+- Elevation: `shadow-card` (a 1px hairline edge plus a soft lift) for grouped lists and cards, `shadow-raised` for heroes, sheets and the send knob, `shadow-control` under outlined controls. Hairlines divide rows inside a card; deliverables and other items inside a card are outlined, not grey wells.
+- Buttons (v4): rounded rectangles; `sm` 32px, `md` 40px on desks and 44px on phones, `lg` 48px. Primary is ink, money is emerald, secondary is white with an outline; no glows.
+- Gutters: 16px phone, 32px desktop. One page container, 1200px, so every page starts at the same left edge. Narrow pages (About you 920, Activity 900, the draft queue 820) stay left-aligned inside it; focus screens (onboarding, review, public links) stay centred at 560–640.
 
 ### 2.4 Motion
 
@@ -108,7 +112,7 @@ Docky is DealDock's deal assistant, the orange mascot from dealdock.io (`compone
 - **Fixed places only:** Today's briefing card (Docky, the greeting, one summary line and at most three numbered rows: a broken connection, the reply to send first, the most overdue payment, then Check these), "Docky's read" in a conversation (the right panel on wide desks, a compact note with Details folded in on phones and narrower desks), the empty inbox pane (happy), onboarding (waving and watching the pointer on the welcome, thinking during the Leak Scan, excited on the reveal), empty states (wink on an empty list, curious when nothing is set up), scam warnings (focused, head only), Check these (thinking, head only, in a tinted line under the title), errors (sad) and the missing-page screen (thinking). Never a pop-up, never a chat he opens himself, at most one Docky moment per screen.
 - **The rig:** the cut-out rig from the dealdock.io Docky kit (marketing repo, `docky/rig-kit`): a `docky-body.webp` body, raster face parts (eyes, arcs, mouths, blush) placed on a 440×540 SVG, and vector strokes. `/public/docky` holds the files; never redraw the body in code, and keep each file under 40 KB. `Docky` takes `mood`, `size` (width in px), `variant` (`full` or `head`), `wave`, `still` (blink only; the default under 72 px and for heads) and `follow` (eyes follow the pointer). Extras (question mark, dots, rays, confetti, zz) show only on full-body Dockys of 56 px and up. `DockyMark` is his head in a round docky-tint disc, for notes and panels. He is always decorative (`aria-hidden`); the words next to him carry the meaning. Motion stops under reduced motion.
 - **Moods:** the kit's twelve, `happy`, `laughing`, `excited`, `curious`, `thinking`, `focused`, `love`, `surprised`, `wink`, `sad`, `sleepy`, `celebrating`, plus `concerned` (a vector face added in this app on 13 Dec 2026: brows raised at the middle, a small soft mouth). All stay friendly; sad is for errors only, focused for scams only.
-- **Today's mood** comes from `todayMood()` (`lib/docky-brief.ts`, unit-tested), first match wins: thinking while loading, celebrating for ten minutes after a deal is recorded or paid, concerned when a connection is broken (he looks down toward that row rather than frowning), wink when nothing waits by day and sleepy from 22:00 to 06:00, excited when a big one is the reply to send, otherwise happy.
+- **Today's mood** comes from `todayMood()` (`lib/docky-brief.ts`, unit-tested), first match wins: thinking while loading, celebrating for ten minutes after a deal is recorded or paid, concerned only when a broken connection is all there is (14 Dec: the user found him sad on a good day; the broken account has its own red row, so his face follows the day, not its worst row), wink when nothing waits by day and sleepy from 22:00 to 06:00, excited when a big one is the reply to send, otherwise happy.
 - **Motion moments**, one at a time and none under reduced motion: he waves once on the first visit of the day, hops once (`hopKey`) when a brief item is done, follows the pointer on Today on desks (not while concerned), and fades between faces. In the composer his head shows "Rewriting…" while a draft is written.
 - **Tone:** short and plain, first person ("I'm not sure about these"), no guilt, no streaks, no celebration beyond a happy pose. Safety notes (scams, closing windows) stay; tips can be dismissed.
 - **Colour:** `docky` tokens on his surfaces; he shares the brand's orange family. Money stays emerald; an estimate inside a Docky note uses estimate wording ("Could be worth"), not the money colour.
@@ -117,7 +121,7 @@ UI (`components/ui/*`): `Button`/`IconButton` (primary, money, secondary, tinted
 
 Shared sheets: the deal sheets in `components/deals.tsx` record a deal from a conversation (paid now, or tracked until paid: due date, deliverables, collapsed terms, "Fill from conversation"), ask for payment and mark it paid (with TDS for INR); the invoice sheets in `components/invoices.tsx` create an invoice from a deal (full, advance, then balance) with a live tax preview, show an on-screen preview, send it with a cover note and mark it paid; `SaleSheet` (`components/sale-sheet.tsx`) edits a sale in Revenue; the goal editor (`components/goal-editor.tsx`: `GoalSheet` in Revenue, `GoalField` in Settings) sets the monthly goal.
 
-Avatars: no photo means a monogram on one of ten gradients picked by a hash of the handle, so the same person always looks the same. A verified badge shows when Instagram says so.
+Avatars: no photo means a monogram, a soft tint of one of ten hues with the initials in a deep shade of it (55% hue, at least 5.8:1 on the tint in both themes), picked by a hash of the handle so the same person always looks the same (v4; v3 used saturated gradients). A verified badge shows when Instagram says so.
 
 ## 4. Screens
 

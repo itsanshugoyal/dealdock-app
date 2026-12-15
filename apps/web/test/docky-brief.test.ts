@@ -67,8 +67,13 @@ describe("Docky's mood on Today", () => {
   const reconnect = { ...reply, id: "reconnect", tone: "alert" } as const;
   const calm = { ...reply, id: "calm", tone: "neutral" } as const;
 
-  it("is concerned, not cross, when a connection is broken, whatever else waits", () => {
-    expect(todayMood([reconnect, reply], { hour: 11, bigOne: true })).toBe("concerned");
+  it("is concerned, not cross, only when a broken connection is all there is", () => {
+    expect(todayMood([reconnect], { hour: 11 })).toBe("concerned");
+  });
+
+  it("follows the day, not its worst row: a broken connection beside work to do keeps him cheerful", () => {
+    expect(todayMood([reconnect, reply], { hour: 11, bigOne: true })).toBe("excited");
+    expect(todayMood([reconnect, reply], { hour: 11, bigOne: false })).toBe("happy");
   });
 
   it("winks when nothing waits by day and is sleepy late at night", () => {

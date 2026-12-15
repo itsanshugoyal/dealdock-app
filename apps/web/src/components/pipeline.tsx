@@ -62,21 +62,21 @@ export function PipelineSummary({ threads, className }: { threads: readonly Demo
   if (inPipeline.length === 0) return null;
   const counts = stageCounts(inPipeline);
   return (
-    <section aria-labelledby="pipeline-title" className={cx("rounded-[22px] bg-surface p-5 shadow-card md:p-6", className)}>
+    <section aria-labelledby="pipeline-title" className={cx("rounded-card bg-surface p-5 shadow-card md:p-6", className)}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="pipeline-title" className="text-heading text-ink">Coaching and courses</h2>
         <span className="text-caption text-ink-3">{inPipeline.length} in progress</span>
       </div>
-      <ol className="mt-4 grid grid-cols-4 gap-2">
+      <ol className="mt-4 grid grid-cols-4 divide-x divide-hairline overflow-hidden rounded-xl border border-hairline">
         {LEAD_STAGES.map((stage) => (
           <li key={stage} className="min-w-0">
             <Link
               href={`/inbox?stage=${stage}`}
               aria-label={`${STAGE_TEXT[stage]}: ${counts[stage]} ${pluralize(counts[stage], "conversation")}`}
-              className="dd-press flex min-h-[68px] flex-col items-center justify-center rounded-2xl bg-inset px-1 py-2.5 hover:bg-fill"
+              className="dd-row-press flex min-h-[68px] flex-col justify-center px-3 py-2.5 hover:bg-inset md:px-4"
             >
-              <span className={cx("text-[20px] font-semibold leading-7 tabular-nums", counts[stage] ? "text-ink" : "text-ink-3")}>{counts[stage]}</span>
               <span className="truncate text-caption text-ink-2">{STAGE_TEXT[stage]}</span>
+              <span className={cx("text-[22px] font-semibold leading-7 tabular-nums", counts[stage] ? "text-ink" : "text-ink-3")}>{counts[stage]}</span>
             </Link>
           </li>
         ))}

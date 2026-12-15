@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BillingProfileInputSchema, owedTotals, type DealDto, type InvoiceDto } from "@dealdock/core";
 import { counterpartyOf, dealNextStep, dealPrimaryAction, dealStage, dealWith, invoiceDueDefault, invoiceKinds, invoiceStatus, openInvoice, owedAction, whoFrom } from "../src/lib/deals";
 import { apiFieldErrors, billingForm, billingInput, countryOptions, issueErrors, withGstin } from "../src/lib/billing";
-import { DEMO_BILLING } from "../src/lib/demo-data";
+import { DEMO_BILLING, DEMO_TIMEZONE } from "../src/lib/demo-data";
 import { demoStore } from "../src/lib/demo-store";
 import { ApiStore } from "../src/lib/api-store";
 
@@ -143,7 +143,9 @@ describe("demo invoices", () => {
     expect(expo).toMatchObject({ threadId: null, channel: null, stage: "invoiced", paidMinor: 24_000_00 });
     expect(expo.invoices!.map((item) => [item.kind, item.status, item.totalMinor])).toEqual([["advance", "paid", 28_320_00], ["balance", "issued", 66_080_00]]);
     // Its payment is in Revenue net of GST, with TDS counted, and belongs to its creator.
-    const all = await demoStore.loadLedger(new Date(Date.parse(expo.invoices![0]!.paidAt!)).toISOString().slice(0, 7), "ig-demo-diya");
+    // The ledger keys months in the workspace's timezone; a UTC month would miss a payment made just after midnight IST on the 1st.
+    const paidMonth = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_TIMEZONE, year: "numeric", month: "2-digit" }).format(new Date(expo.invoices![0]!.paidAt!)).slice(0, 7);
+    const all = await demoStore.loadLedger(paidMonth, "ig-demo-diya");
     expect(all?.entries.find((entry) => entry.dealId === "deal-expo")).toMatchObject({ threadId: null, amountMinor: 24_000_00, note: expect.stringMatching(/· DM-/) });
     // Owed is what the brand pays: the open balance invoice in full, GST included (₹56,000 + 18%).
     expect(owedTotals([expo], Date.now()).owedMinor).toBe(66_080_00);

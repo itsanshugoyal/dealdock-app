@@ -182,7 +182,7 @@ export default function Today() {
         <aside aria-label="Also for you" className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-6 lg:order-2 lg:self-start">
           {setup && setup.some((step) => !step.done) && <SetupCard steps={setup} onHide={() => setUiPref("setupHidden", true)} />}
           {(showCheck || commentsLine) && (
-            <ul className="overflow-hidden rounded-[22px] bg-surface shadow-card">
+            <ul className="overflow-hidden rounded-card bg-surface shadow-card">
               {showCheck && <ShortcutRow first href="/review" tone="review" icon={<ScanSearch aria-hidden size={19} />} title={<>{review.length} {pluralize(review.length, "message")} to check</>} detail="Docky isn't sure what these are. A tap each." />}
               {commentsLine && <CommentLeadsToday line={commentsLine} first={!showCheck} />}
             </ul>

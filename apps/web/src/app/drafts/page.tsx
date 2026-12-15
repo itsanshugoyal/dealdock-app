@@ -46,7 +46,7 @@ export default function DraftQueuePage() {
   const finished = ids !== null && ids.length > 0 && currentId === null;
   useEffect(() => { if (finished) doneHeading.current?.focus(); }, [finished]);
 
-  if (state === "idle" || (state === "loading" && loadedAt === null)) return <div className="mx-auto w-full max-w-[760px] px-4 pt-9 md:px-8"><Skeleton className="h-64 rounded-[20px]" /></div>;
+  if (state === "idle" || (state === "loading" && loadedAt === null)) return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-64 rounded-card" /></div>;
   if (!enabled) return <NotFound />;
 
   const total = ids?.length ?? 0;
@@ -55,13 +55,13 @@ export default function DraftQueuePage() {
   const restore = (id: string) => setDone((current) => { const next = new Set(current); next.delete(id); return next; });
 
   return (
-    <div className="mx-auto w-full max-w-[760px] pb-12">
+    <div className="mx-auto w-full max-w-[1200px] pb-12 *:max-w-[820px]">
       <div className="px-4 pt-4 md:px-8 md:pt-8">
         <Link href="/" className="dd-press inline-flex min-h-9 items-center gap-1.5 rounded-full text-label font-semibold text-ink-2 hover:text-ink"><ArrowLeft aria-hidden size={16} />Today</Link>
       </div>
       <LargeTitle title="Ready drafts" subtitle={currentId ? `${step} of ${total} · nothing sends until you approve it` : undefined} />
       <div className="px-4 md:px-8">
-        {ids === null ? <Skeleton className="h-64 rounded-[20px]" /> : currentId ? (
+        {ids === null ? <Skeleton className="h-64 rounded-card" /> : currentId ? (
           <DraftStep
             key={currentId}
             threadId={currentId}
@@ -74,7 +74,7 @@ export default function DraftQueuePage() {
             onSkip={() => finish(currentId)}
           />
         ) : (
-          <section aria-labelledby="queue-done" className="flex flex-col items-center gap-3 rounded-[20px] bg-surface px-6 py-10 text-center shadow-card">
+          <section aria-labelledby="queue-done" className="flex flex-col items-center gap-3 rounded-card bg-surface px-6 py-10 text-center shadow-card">
             <Docky mood="happy" size={72} />
             <h2 id="queue-done" ref={doneHeading} tabIndex={-1} className="text-heading text-ink outline-none">{total === 0 ? "No drafts waiting." : sent > 0 ? `${sent} ${pluralize(sent, "reply", "replies")} sent.` : "That's every draft."}</h2>
             <p className="max-w-sm text-[14px] text-ink-2">{total === 0 ? "When Docky drafts a reply to a money message, it waits here and in the conversation." : "Skipped ones are still in your inbox, with their drafts."}</p>
@@ -145,12 +145,12 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
   };
   useShortcut("mod+enter", (event) => { event.preventDefault(); send(); }, { allowInInputs: true, enabled: Boolean(text?.trim()) && !blocker });
 
-  if (!view || !shown) return <Skeleton className="h-64 rounded-[20px]" />;
+  if (!view || !shown) return <Skeleton className="h-64 rounded-card" />;
   const name = displayName(view.participant, view.handle);
   const inbound = [...(thread?.messages ?? [])].reverse().find((message) => message.direction === "inbound" && message.text);
 
   return (
-    <section aria-labelledby="draft-step" className="overflow-hidden rounded-[20px] bg-surface shadow-card">
+    <section aria-labelledby="draft-step" className="overflow-hidden rounded-card bg-surface shadow-card">
       <header className="flex items-center gap-3 border-b border-hairline px-4 py-3 md:px-5">
         <Avatar handle={view.handle} name={view.participant?.name ?? null} size={44} />
         <div className="min-w-0 flex-1">

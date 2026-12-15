@@ -179,7 +179,7 @@ export function DockyNote({ title, mood = "happy", tone = "neutral", action, onD
   plain?: boolean;
 }) {
   return (
-    <Tag className={cx("relative flex gap-3", !plain && "rounded-[20px] p-4", !plain && (tone === "alert" ? "bg-danger-tint" : "bg-surface shadow-card"), className)}>
+    <Tag className={cx("relative flex gap-3", !plain && "rounded-card p-4", !plain && (tone === "alert" ? "bg-danger-tint" : "bg-surface shadow-card"), className)}>
       <DockyMark mood={mood} tone={tone} />
       <div className="min-w-0 flex-1">
         <p className="text-caption">

@@ -10,20 +10,20 @@ import { cx } from "./cx";
 export type ButtonVariant = "primary" | "money" | "secondary" | "tinted" | "ghost" | "danger" | "danger-ghost" | "hero" | "on-hero";
 export type ButtonSize = "sm" | "md" | "lg";
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-on-primary shadow-[0_1px_0_rgba(255,255,255,0.12)_inset,0_6px_16px_-8px_rgba(0,0,0,0.45)] hover:bg-[color-mix(in_oklab,var(--dd-ink)_86%,var(--dd-canvas))]",
-  money: "bg-money text-on-money shadow-[0_1px_0_rgba(255,255,255,0.18)_inset,0_8px_20px_-10px_var(--dd-money)] hover:bg-money-strong",
-  secondary: "bg-inset text-ink hover:bg-fill",
+  primary: "bg-primary text-on-primary shadow-[0_1px_0_rgba(255,255,255,0.12)_inset,0_1px_2px_rgba(0,0,0,0.18)] hover:bg-[color-mix(in_oklab,var(--dd-ink)_86%,var(--dd-canvas))]",
+  money: "bg-money text-on-money shadow-[0_1px_0_rgba(255,255,255,0.18)_inset,0_1px_2px_rgba(0,0,0,0.12)] hover:bg-money-strong",
+  secondary: "bg-surface text-ink shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset",
   tinted: "bg-money-tint text-recovered hover:bg-[color-mix(in_oklab,var(--dd-money-tint)_80%,var(--dd-money))]",
   ghost: "bg-transparent text-ink-2 hover:bg-inset hover:text-ink",
   danger: "bg-danger text-on-danger hover:bg-[color-mix(in_oklab,var(--dd-danger)_88%,var(--dd-canvas))]",
   "danger-ghost": "bg-transparent text-danger hover:bg-danger-tint",
-  hero: "bg-hero-accent text-on-hero-accent shadow-[0_10px_30px_-10px_color-mix(in_oklab,var(--dd-hero-accent)_80%,transparent)] hover:bg-hero-accent-strong",
+  hero: "bg-hero-accent text-on-hero-accent hover:bg-hero-accent-strong",
   "on-hero": "bg-on-hero/10 text-on-hero hover:bg-on-hero/15",
 };
 const SIZES: Record<ButtonSize, string> = {
-  sm: "h-8 gap-1.5 px-3.5 text-label font-semibold dd-hit",
-  md: "h-11 gap-2 px-5 text-button",
-  lg: "h-[52px] gap-2 px-6 text-button",
+  sm: "h-8 gap-1.5 rounded-md px-3 text-label font-semibold dd-hit",
+  md: "h-10 gap-2 rounded-lg px-4 text-button max-md:h-11",
+  lg: "h-12 gap-2 rounded-xl px-5 text-button",
 };
 
 /** "mod+k" → "Meta+K Control+K" for aria-keyshortcuts. */
@@ -36,7 +36,7 @@ export function ariaShortcut(shortcut: string): string {
 /** Button styles for non-button elements (a Next <Link> styled as a button). */
 export function buttonClasses({ variant = "secondary", size = "md", fullWidth = false, className }: { variant?: ButtonVariant; size?: ButtonSize; fullWidth?: boolean; className?: string } = {}) {
   return cx(
-    "dd-press inline-flex select-none items-center justify-center whitespace-nowrap rounded-full font-semibold tracking-[-0.006em]",
+    "dd-press inline-flex select-none items-center justify-center whitespace-nowrap font-semibold tracking-[-0.006em]",
     "disabled:opacity-40 aria-disabled:opacity-40",
     VARIANTS[variant],
     SIZES[size],

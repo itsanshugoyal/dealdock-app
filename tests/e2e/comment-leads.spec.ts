@@ -71,6 +71,13 @@ test.describe("comment leads in the demo", () => {
     await noOverflow(page);
     await noAxeViolations(page);
 
+    // Draft again puts a new draft in the box, even over the person's own edit.
+    const firstDraft = await reply.inputValue();
+    await reply.fill("my own words");
+    await page.getByRole("button", { name: "Draft again" }).click();
+    await expect(reply).not.toHaveValue("my own words");
+    await expect(reply).not.toHaveValue(firstDraft);
+
     // Edit, then send privately: the undo window first, then Sent.
     await reply.fill("Heyy Sana! The cohort is ₹7,999 and starts 1 Dec: https://example.com/diya/strength-basics Want a spot? – D");
     await page.getByRole("button", { name: "Send privately" }).press("Enter");

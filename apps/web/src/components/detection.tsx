@@ -133,7 +133,7 @@ function PaymentHintRow({ hint, deal, now, creator, onPay, compact = false }: { 
     setBusy(false);
   };
   return (
-    <div className={compact ? "flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-4" : "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3"}>
+    <div className={compact ? "flex flex-col gap-3 px-5 py-4" : "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3"}>
       {!compact && <Avatar handle={deal.counterpartyHandle} name={deal.counterpartyName} size={40} />}
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-semibold leading-5 text-ink">
@@ -146,7 +146,7 @@ function PaymentHintRow({ hint, deal, now, creator, onPay, compact = false }: { 
           {hint.threadId && !hint.sameThread ? <> · <Link href={`/thread/${encodeURIComponent(hint.threadId)}`} className="underline underline-offset-2">Open it</Link></> : null}
         </p>
       </div>
-      <div className={compact ? "flex flex-wrap items-center gap-2 max-sm:basis-full" : "flex flex-wrap items-center gap-2 max-sm:basis-full max-sm:pl-[52px]"}>
+      <div className={compact ? "flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2 max-sm:basis-full max-sm:pl-[52px]"}>
         <Button size="sm" variant="money" icon={CheckCheck} onClick={onPay} aria-label={`Mark paid: ${brand}`}>Mark paid</Button>
         <Button size="sm" variant="ghost" loading={busy} onClick={() => void dismiss()} aria-label={`Not a payment: ${brand}`}>Not a payment</Button>
       </div>
@@ -187,7 +187,7 @@ export function PaymentHintLine({ deal, now }: { deal: DealDto; now: number }) {
   return (
     <>
       {hint && (
-        <section aria-label="Looks paid" className="rounded-[20px] bg-surface shadow-card">
+        <section aria-label="Looks paid" className="rounded-card bg-surface shadow-card">
           <PaymentHintRow hint={hint} deal={deal} now={now} onPay={() => setPaying(payingFor(hint, deal))} compact />
         </section>
       )}

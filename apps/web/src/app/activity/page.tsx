@@ -147,7 +147,7 @@ export default function ActivityPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[860px] pb-16">
+    <div className="mx-auto w-full max-w-[1200px] pb-16 *:max-w-[900px]">
       <LargeTitle eyebrow="Settings" title="Activity" subtitle="Every reply that went out and who approved it, plus every change to sales, voice and settings." />
       <div className="px-4 md:px-8">
         <div>
@@ -169,7 +169,7 @@ export default function ActivityPage() {
           {audit.status === "error" && !audit.data ? (
             <ErrorState thing="activity" reason={audit.error} onRetry={() => void appStore.loadAudit(200)} />
           ) : !audit.data ? (
-            <div className="flex flex-col gap-3">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[72px] rounded-[20px]" />)}</div>
+            <div className="flex flex-col gap-3">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[72px] rounded-card" />)}</div>
           ) : visible.length === 0 ? (
             <EmptyState
               icon={ScrollText}
@@ -178,11 +178,15 @@ export default function ActivityPage() {
               action={rows.length > 0 ? <button type="button" onClick={() => { setFilter("all"); setActor(""); }} className="dd-press min-h-11 rounded-full bg-inset px-4 text-label font-semibold text-ink hover:bg-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info">Clear filters</button> : undefined}
             />
           ) : (
-            <div className="flex flex-col gap-6">
-              {days.map((day) => (
+            // One log: each day a quiet band inside the same card, not a card of its own.
+            <div className="overflow-hidden rounded-card bg-surface shadow-card">
+              {days.map((day, dayIndex) => (
                 <section key={day.key} aria-label={day.label}>
-                  <div className="mb-2 flex items-baseline justify-between gap-3 px-1"><h2 className="text-heading text-ink">{day.label}</h2><span className="text-caption text-ink-3">{day.rows.length} {day.rows.length === 1 ? "event" : "events"}</span></div>
-                  <ol className="overflow-hidden rounded-[20px] bg-surface shadow-card">
+                  <div className={cx("flex items-baseline justify-between gap-3 bg-[color-mix(in_oklab,var(--dd-inset)_55%,var(--dd-surface))] px-4 py-2 md:px-5", dayIndex > 0 && "border-t border-hairline")}>
+                    <h2 className="text-label font-semibold text-ink">{day.label}</h2>
+                    <span className="text-caption text-ink-3">{day.rows.length} {day.rows.length === 1 ? "event" : "events"}</span>
+                  </div>
+                  <ol className="border-t border-hairline">
                     {day.rows.map((row, index) => <ActivityRow key={row.id} row={row} first={index === 0} locale={locale} timezone={timezone} />)}
                   </ol>
                 </section>

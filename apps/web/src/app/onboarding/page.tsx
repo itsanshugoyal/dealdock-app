@@ -157,7 +157,7 @@ function Welcome({ onNext }: { onNext: () => void }) {
 
       <div className="relative mt-8 flex flex-col gap-2.5" aria-hidden>
         {PREVIEW.map((item, index) => (
-          <div key={item.handle} className="dd-rise flex items-center gap-3 rounded-[20px] bg-surface p-3.5 shadow-raised" style={{ animationDelay: `${120 + index * 110}ms`, transform: `scale(${1 - index * 0.025})` }}>
+          <div key={item.handle} className="dd-rise flex items-center gap-3 rounded-card bg-surface p-3.5 shadow-raised" style={{ animationDelay: `${120 + index * 110}ms`, transform: `scale(${1 - index * 0.025})` }}>
             {item.channel === "email"
               ? <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-info-tint text-info"><Mail size={20} /></span>
               : <Avatar handle={item.handle} name={item.name} size={44} ring={item.hot ? "urgent" : "none"} />}
@@ -340,7 +340,7 @@ function GmailCard({ address, error, ownerAccountId }: { address: string | null;
 
 function ChannelCard({ icon, title, subtitle, connected, children }: { icon: React.ReactNode; title: string; subtitle: string; connected: boolean; children: React.ReactNode }) {
   return (
-    <section className={cx("flex flex-col gap-3 rounded-[20px] bg-surface p-4 shadow-card", connected && "ring-1 ring-brand")}>
+    <section className={cx("flex flex-col gap-3 rounded-card bg-surface p-4 shadow-card", connected && "ring-1 ring-brand")}>
       <div className="flex items-center gap-3">
         {icon}
         <div className="min-w-0 flex-1">
@@ -357,7 +357,7 @@ function ChannelCard({ icon, title, subtitle, connected, children }: { icon: Rea
 /** A one-line question that opens to a short answer: help stays out of the way until someone needs it. */
 function Help({ summary, children }: { summary: string; children: React.ReactNode }) {
   return (
-    <details className="group mt-3 rounded-[20px] bg-surface px-4 shadow-card first-of-type:mt-4">
+    <details className="group mt-3 rounded-card bg-surface px-4 shadow-card first-of-type:mt-4">
       <summary className="dd-summary flex min-h-12 items-center justify-between gap-3 rounded text-[14px] font-semibold text-ink focus-visible:outline-2 focus-visible:outline-info">{summary}<ChevronDown aria-hidden size={16} className="shrink-0 text-ink-3 transition-transform group-open:rotate-180" /></summary>
       <p className="pb-4 text-[14px] text-ink-2">{children}</p>
     </details>
@@ -521,7 +521,7 @@ function Voice({ onNext }: { onNext: () => void }) {
         <p className="text-caption text-ink-3">You can use sorting and revenue tracking without style learning. Drafts stay off until you give permission.</p>
       </>}
     >
-      <div className="flex flex-col gap-3 rounded-[22px] bg-surface p-4 shadow-card">
+      <div className="flex flex-col gap-3 rounded-card bg-surface p-4 shadow-card">
         <p className="text-micro uppercase text-ink-3">A brand asks your rate</p>
         <div className="dd-bubble-in self-start bg-inset px-4 py-2.5 text-[15px] text-ink shadow-none">Hi! Loved your reels. What&apos;s your rate for 2 reels?</div>
         <div className="flex flex-col items-end gap-1">
@@ -590,7 +590,7 @@ function Scan({ onDone }: { onDone: () => void }) {
       <h1 className="mt-1 text-[32px] font-bold leading-9 tracking-[-0.03em]">Listening to your last 30 days…</h1>
       <p className="mt-2 text-[15px] text-white/60">Reading {sources.label}{sources.instagram ? ", including message requests. Instagram may limit how far back it goes" : ""}. Nothing is sent.</p>
 
-      <div aria-hidden className="mt-8 grid grid-cols-[repeat(16,minmax(0,1fr))] gap-[5px] rounded-[22px] bg-white/[0.04] p-4 ring-1 ring-white/10">
+      <div aria-hidden className="mt-8 grid grid-cols-[repeat(16,minmax(0,1fr))] gap-[5px] rounded-card bg-white/[0.04] p-4 ring-1 ring-white/10">
         {Array.from({ length: dots }, (_, i) => {
           const read = i < (scanned / total) * dots;
           const business = read && i % Math.max(2, Math.round(dots / Math.max(1, commerce))) === 0;
@@ -661,7 +661,7 @@ function Reveal() {
       {lines.length > 0 && (
         <div className="relative mt-7">
           <h2 className="mb-2 text-micro uppercase text-white/45">Where it is</h2>
-          <ul className="overflow-hidden rounded-[22px] bg-white/[0.05] ring-1 ring-white/10">
+          <ul className="overflow-hidden rounded-card bg-white/[0.05] ring-1 ring-white/10">
             {lines.map((line, index) => (
               <li key={line.label} className={cx("flex items-center gap-3 px-4 py-3", index > 0 && "border-t border-white/10")}>
                 <LabelDot label={line.label} className="text-[15px] text-white" />
@@ -676,7 +676,7 @@ function Reveal() {
       {top.length > 0 && (
         <div className="relative mt-7">
           <h2 className="mb-2 text-micro uppercase text-white/45">Conversations worth a look</h2>
-          <ul className="overflow-hidden rounded-[22px] bg-white/[0.05] ring-1 ring-white/10">
+          <ul className="overflow-hidden rounded-card bg-white/[0.05] ring-1 ring-white/10">
             {top.slice(0, 3).map((thread, index) => (
               <li key={thread.threadId} className={cx("flex items-center gap-3 px-4 py-3.5", index > 0 && "border-t border-white/10")}>
                 <Avatar handle={thread.handle} size={44} />
@@ -719,7 +719,7 @@ function ProfilePayoff() {
     profile.engagementPercent !== null ? `${profile.engagementPercent}% engagement` : null,
   ].filter(Boolean).join(" · ");
   return (
-    <Link href="/about-you" className="dd-press relative mt-7 flex items-center gap-3 rounded-[22px] bg-white/[0.05] px-4 py-3.5 ring-1 ring-white/10 hover:bg-white/10">
+    <Link href="/about-you" className="dd-press relative mt-7 flex items-center gap-3 rounded-card bg-white/[0.05] px-4 py-3.5 ring-1 ring-white/10 hover:bg-white/10">
       <Avatar handle={profile.username} src={profile.pictureUrl} size={44} channel="instagram" />
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-semibold text-white">Docky read your Instagram profile</span>

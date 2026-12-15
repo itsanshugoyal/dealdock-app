@@ -42,9 +42,9 @@ export function RateCardView({ token }: { token: string }) {
         {IS_DEMO_MODE && <p role="note" className="mb-4 text-center text-caption text-ink-3">Demo · fictional data</p>}
         {load.status === "loading" ? (
           <div aria-busy="true" aria-label="Loading the rate card" className="flex flex-col gap-3">
-            <Skeleton className="h-[148px] rounded-[26px]" />
-            <Skeleton className="h-[180px] rounded-[22px]" />
-            <Skeleton className="h-[180px] rounded-[22px]" />
+            <Skeleton className="h-[148px] rounded-card" />
+            <Skeleton className="h-[180px] rounded-card" />
+            <Skeleton className="h-[180px] rounded-card" />
           </div>
         ) : load.status === "gone" ? (
           <section className="flex min-h-[60dvh] flex-col items-center justify-center text-center">
@@ -100,7 +100,7 @@ function OfferItem({ offer, ctx }: { offer: PublicRateCardOffer; ctx: MoneyConte
     return price === null || price === undefined ? [] : [{ ...addOn, price }];
   });
   return (
-    <li className="rounded-[22px] bg-surface p-4 shadow-card sm:p-5">
+    <li className="rounded-card bg-surface p-4 shadow-card sm:p-5">
       <p className="inline-flex items-center gap-2 text-caption font-semibold text-ink-2"><span aria-hidden className={cx("h-2 w-2 rounded-full", style.dot)} />{dealTypeText(offer.dealType)}</p>
       <h2 className="mt-2 break-words text-[17px] font-semibold leading-6 tracking-[-0.015em] text-ink">{offer.name}</h2>
       <p className="mt-1 text-[24px] font-semibold leading-8 tracking-[-0.03em] text-ink">

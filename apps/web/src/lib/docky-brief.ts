@@ -70,14 +70,15 @@ export type TodayMood = "happy" | "excited" | "concerned" | "wink" | "sleepy" | 
 
 /**
  * Docky's mood on Today (docs/redesign/2026-12-13-redesign-v2-plan.md §8), first match wins:
- * celebrating right after a deal is recorded or paid; concerned (never cross) when a connection is
- * broken; sleepy late at night and wink by day when nothing waits; excited when a big one is the
- * reply to send; otherwise happy. "focused" stays for scams.
+ * celebrating right after a deal is recorded or paid; concerned (never cross) only when a broken
+ * connection is all there is, since it has its own red row and his face follows the day, not its worst
+ * row; sleepy late at night and wink by day when nothing waits; excited when a big one is the reply to
+ * send; otherwise happy. "focused" stays for scams.
  */
 export function todayMood(items: readonly BriefItem[], context: { hour: number; bigOne?: boolean; justWon?: boolean; loading?: boolean }): TodayMood {
   if (context.loading) return "thinking";
   if (context.justWon) return "celebrating";
-  if (items.some((item) => item.id === "reconnect")) return "concerned";
+  if (items.every((item) => item.id === "reconnect")) return "concerned";
   if (items.every((item) => item.id === "calm")) return context.hour >= 22 || context.hour < 6 ? "sleepy" : "wink";
   if (context.bigOne && items.some((item) => item.id === "reply")) return "excited";
   return "happy";

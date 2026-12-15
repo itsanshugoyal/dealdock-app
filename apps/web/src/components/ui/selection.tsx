@@ -29,7 +29,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
   const group = useRef<HTMLDivElement>(null);
   const current = Math.max(0, options.findIndex((option) => option.value === value));
   return (
-    <div ref={group} role="radiogroup" aria-label={label} className={cx("inline-flex rounded-full bg-inset p-1", className)}>
+    <div ref={group} role="radiogroup" aria-label={label} className={cx("inline-flex rounded-lg bg-inset p-[3px]", className)}>
       {options.map((option, index) => {
         const checked = option.value === value;
         return (
@@ -48,7 +48,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
               group.current?.querySelectorAll<HTMLButtonElement>("[role=radio]")[next]?.focus();
             }}
             className={cx(
-              "dd-press dd-hit h-8 rounded-full px-3 text-label disabled:opacity-45",
+              "dd-press dd-hit h-8 rounded-md px-3 text-label disabled:opacity-45",
               checked ? "bg-surface text-ink shadow-card" : "text-ink-2 hover:text-ink",
             )}
           >

@@ -20,7 +20,8 @@ export default function DeskLayout({ children }: { children: ReactNode }) {
       <Suspense fallback={<div className="hidden lg:block" />}>
         <InboxPane className={cx("lg:flex lg:h-full lg:border-r lg:border-hairline", threadId && "hidden")} selectedId={threadId} headingLevel={threadId ? "h2" : "h1"} />
       </Suspense>
-      <div className={cx("min-w-0 lg:h-full lg:overflow-y-auto", !threadId && "hidden lg:block")} id="desk-detail">{children}</div>
+      {/* A size container on large screens, so the deal panel can be exactly as tall as this pane (100cqh) under any banner. */}
+      <div className={cx("min-w-0 lg:h-full lg:overflow-y-auto lg:[container-type:size]", !threadId && "hidden lg:block")} id="desk-detail">{children}</div>
     </div>
   );
 }

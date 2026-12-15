@@ -33,7 +33,7 @@ export function InstagramProfileCard({ data, canEdit, now }: { data: KnowledgeRe
   };
   if (!profile) {
     return (
-      <section id="instagram" aria-labelledby="instagram-title" className="flex flex-col gap-3 rounded-[20px] bg-surface p-4 shadow-card sm:flex-row sm:items-center md:p-5">
+      <section id="instagram" aria-labelledby="instagram-title" className="flex flex-col gap-3 rounded-card bg-surface p-4 shadow-card sm:flex-row sm:items-center md:p-5">
         <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[linear-gradient(135deg,#F58529,#DD2A7B_50%,#8134AF)] text-white"><Camera size={20} /></span>
         <div className="min-w-0 flex-1">
           <h2 id="instagram-title" className="text-heading text-ink">Fill this in from Instagram</h2>
@@ -156,7 +156,7 @@ export function MediaKitStats({ stats, locale }: { stats: PublicRateCardStats; l
   if (stats.postsPerWeek !== null) items.push(["Posts a week", stats.postsPerWeek.toLocaleString("en-IN", { maximumFractionDigits: 1 })]);
   if (!items.length) return null;
   return (
-    <section aria-label="Instagram numbers" className="mt-5 rounded-[20px] bg-surface p-4 shadow-card md:p-5">
+    <section aria-label="Instagram numbers" className="mt-5 rounded-card bg-surface p-4 shadow-card md:p-5">
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {items.map(([label, value]) => (
           <div key={label}>

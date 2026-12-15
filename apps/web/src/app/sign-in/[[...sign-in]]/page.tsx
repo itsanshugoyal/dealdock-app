@@ -51,7 +51,7 @@ export default function SignInPage() {
             />
           </>
         ) : (
-          <div className="w-full max-w-[400px] rounded-[20px] bg-surface shadow-card p-8 text-center">
+          <div className="w-full max-w-[400px] rounded-card bg-surface shadow-card p-8 text-center">
             <h1 className="text-title text-ink">Sign-in is unavailable</h1>
             <p className="mt-2 text-body text-ink-2">
               Please try again later or contact your workspace owner for help. Your conversations stay protected.

@@ -76,12 +76,12 @@ export function TodayBriefing({ eyebrow, title, summary, items, mood, accessory,
   const concerned = mood === "concerned";
   const look: [number, number] | undefined = concerned ? [0.5, -0.75] : undefined;
   return (
-    <section aria-labelledby="today-title" className="dd-briefing relative overflow-hidden rounded-[28px] bg-surface shadow-card">
+    <section aria-labelledby="today-title" className="dd-briefing relative overflow-hidden rounded-card bg-surface shadow-card">
       <div className="flex items-center gap-4 px-5 pb-4 pt-5 md:gap-6 md:px-7 md:pb-5 md:pt-6">
         <span className="hidden shrink-0 sm:block"><Docky mood={mood} size={92} wave={waving} look={look} follow={desk && !concerned && !waving} hopKey={hops} /></span>
         <span className="-ml-1 shrink-0 self-start sm:hidden"><Docky mood={mood} size={56} still look={look} /></span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-3">{eyebrow}</p>
+          <p className="text-label font-medium text-ink-3">{eyebrow}</p>
           <h1 id="today-title" className="mt-1 break-words text-display text-ink md:text-display-xl">{title}</h1>
           <p className="mt-1.5 max-w-[60ch] text-body text-ink-2">{summary}</p>
         </div>
@@ -102,7 +102,7 @@ function BriefRow({ item, first }: { item: BriefItem; first: boolean }) {
   return (
     <li className={cx(!first && "border-t border-hairline")}>
       <Link href={item.href} className="dd-row-press group flex min-h-[68px] items-center gap-3 px-5 py-3 hover:bg-[color-mix(in_oklab,var(--dd-inset)_55%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-info md:gap-4 md:px-7">
-        <span className={cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px]", TILE[item.tone])}><Icon aria-hidden size={19} strokeWidth={2.1} /></span>
+        <span className={cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", TILE[item.tone])}><Icon aria-hidden size={19} strokeWidth={2.1} /></span>
         <span className="min-w-0 flex-1">
           <span className={cx("block text-[15px] font-semibold leading-5", item.tone === "alert" && item.id === "reconnect" ? "text-danger" : "text-ink")}>{item.title}</span>
           <span className="mt-0.5 block text-[13px] leading-[18px] text-ink-3">
@@ -129,7 +129,7 @@ export function SetupCard({ steps, onHide, className }: { steps: SetupStep[]; on
   const left = steps.filter((step) => !step.done);
   const allNeeded = done === needed.length;
   return (
-    <section aria-labelledby="setup-title" className={cx("overflow-hidden rounded-[22px] bg-surface shadow-card", className)}>
+    <section aria-labelledby="setup-title" className={cx("overflow-hidden rounded-card bg-surface shadow-card", className)}>
       <div className="flex items-center gap-3 px-4 pb-3 pt-4">
         <SetupMeter done={done} total={needed.length} />
         <div className="min-w-0 flex-1">
@@ -180,7 +180,7 @@ export function ShortcutRow({ href, icon, tone, title, detail, first = false }: 
   return (
     <li className={cx(!first && "border-t border-hairline")}>
       <Link href={href} className="dd-row-press flex items-center gap-3 px-4 py-3 hover:bg-[color-mix(in_oklab,var(--dd-inset)_55%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-info">
-        <span className={cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px]", tile)}>{icon}</span>
+        <span className={cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", tile)}>{icon}</span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold leading-5 text-ink">{title}</span>
           <span className="block text-[13px] leading-[18px] text-ink-3">{detail}</span>

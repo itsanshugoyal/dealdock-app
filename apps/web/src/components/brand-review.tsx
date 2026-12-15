@@ -284,8 +284,8 @@ export function ApproveView({ token }: { token: string }) {
         {IS_DEMO_MODE && <p role="note" className="mb-4 text-center text-caption text-ink-3">Demo · fictional data</p>}
         {load.status === "loading" ? (
           <div aria-busy="true" aria-label="Loading the draft" className="flex flex-col gap-3">
-            <Skeleton className="h-[148px] rounded-[26px]" />
-            <Skeleton className="h-[220px] rounded-[22px]" />
+            <Skeleton className="h-[148px] rounded-card" />
+            <Skeleton className="h-[220px] rounded-card" />
           </div>
         ) : load.status === "gone" ? (
           <section className="flex min-h-[60dvh] flex-col items-center justify-center text-center">
@@ -358,7 +358,7 @@ function Review({ token, review, onAnswered }: { token: string; review: PublicRe
       </HeroCard>
 
       {briefLines.length > 0 && (
-        <section aria-labelledby="brief-title" className="mt-4 rounded-[22px] bg-surface p-4 shadow-card md:p-5">
+        <section aria-labelledby="brief-title" className="mt-4 rounded-card bg-surface p-4 shadow-card md:p-5">
           <h2 id="brief-title" className="text-heading text-ink">Your brief</h2>
           <ul className="mt-2 flex flex-col gap-1.5">
             {briefLines.map((line) => <li key={line} className="flex gap-2 text-[15px] text-ink-2"><Check aria-hidden size={16} className="mt-0.5 shrink-0 text-ink-3" />{line}</li>)}
@@ -366,7 +366,7 @@ function Review({ token, review, onAnswered }: { token: string; review: PublicRe
         </section>
       )}
 
-      <section aria-labelledby="answer-title" className="mt-4 rounded-[22px] bg-surface p-4 shadow-card md:p-5">
+      <section aria-labelledby="answer-title" className="mt-4 rounded-card bg-surface p-4 shadow-card md:p-5">
         {state === "open" ? (
           <>
             <h2 id="answer-title" className="text-heading text-ink">Your answer</h2>

@@ -114,7 +114,7 @@ function Review() {
           <h1 className="min-w-0 flex-1 text-title text-ink">Check these</h1>
           {total > 0 && !firstLoad && <span role="status" aria-live="polite" className="shrink-0 rounded-full bg-inset px-3 py-2 text-caption font-semibold text-ink-2 tabular-nums">{decided.size} sorted · {remaining} to check</span>}
         </div>
-        <div className="mt-3 flex items-center gap-3 rounded-[18px] bg-docky-tint p-3 pr-4">
+        <div className="mt-3 flex items-center gap-3 rounded-card bg-docky-tint p-3 pr-4">
           <Docky mood="thinking" size={44} variant="head" className="shrink-0" />
           <p className="text-[14px] leading-5 text-ink-2">I&apos;m not sure about these. Your answer teaches me. Nothing is drafted or sent from here.</p>
         </div>
@@ -140,7 +140,7 @@ function Review() {
         <div className="flex flex-1 flex-col">
           <article
             key={current.id}
-            className="dd-rise mt-6 rounded-[26px] bg-surface p-5 shadow-card sm:p-6"
+            className="dd-rise mt-6 rounded-card bg-surface p-5 shadow-card sm:p-6"
           >
             <div className="flex items-center gap-3">
               <Avatar handle={current.handle} name={current.participant.name} src={current.participant.avatarUrl} size={48} verified={Boolean(current.participant.verified)} />
@@ -187,7 +187,7 @@ function Review() {
           </div>
         </div>
       ) : (
-        <div className="mt-8 space-y-3"><div className="dd-skeleton h-64 rounded-[26px]" /><div className="dd-skeleton h-24 rounded-[22px]" /></div>
+        <div className="mt-8 space-y-3"><div className="dd-skeleton h-64 rounded-card" /><div className="dd-skeleton h-24 rounded-card" /></div>
       )}
     </div>
   );

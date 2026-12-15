@@ -8,6 +8,7 @@ import {
   Handshake, RefreshCw, Search, Settings, Sun, Tag, Target, Users, type LucideIcon,
 } from "lucide-react";
 import { dispatchCommand } from "../lib/commands";
+import { paletteFilter } from "../lib/palette-filter";
 import { accountBigOneThreshold, atHandle, byValueDesc, isBigOne, needsYou, toCheck } from "../lib/format";
 import { visibleSettingsSections, type SettingsSectionId } from "../lib/settings-sections";
 import { setUiPref, useUiPrefs } from "../lib/ui-prefs";
@@ -76,7 +77,7 @@ export default function PaletteContent({ onClose }: { onClose: () => void }) {
   const reviewCount = threads.filter(toCheck).length;
 
   return (
-    <Command label="Search or jump to" loop className="flex max-h-[inherit] min-h-0 flex-1 flex-col">
+    <Command label="Search or jump to" loop filter={paletteFilter} className="flex max-h-[inherit] min-h-0 flex-1 flex-col">
       <div className="flex h-[52px] shrink-0 items-center gap-3 border-b border-hairline px-4">
         <Search aria-hidden size={20} className="shrink-0 text-ink-2" />
         <Command.Input
@@ -92,59 +93,97 @@ export default function PaletteContent({ onClose }: { onClose: () => void }) {
       <Command.List className={`min-h-0 flex-1 overflow-y-auto p-2 md:max-h-[60vh] ${GROUP}`}>
         <Command.Empty className="px-3 py-8 text-center text-body text-ink-2">No matches for “{search}”.</Command.Empty>
 
-        {search.trim() && (
-          <Command.Group heading="Conversations">
-            {threads.map((thread) => (
-              <Command.Item
-                key={`${thread.routedTo}-${thread.id}`}
-                value={`conversation ${thread.id} ${atHandle(thread.handle)}`}
-                keywords={[thread.participant.name ?? "", thread.preview, thread.subject ?? ""]}
-                onSelect={() => go(thread.routedTo === "review_queue" ? "/review" : `/thread/${encodeURIComponent(thread.id)}`)}
-                className={ITEM}
-              >
-                <span className="min-w-0 flex-1 truncate"><bdi>{atHandle(thread.handle)}</bdi>{thread.participant.name && <span className="ml-2 text-ink-3">{thread.participant.name}</span>}</span>
-                {thread.topLabel && <LabelChip label={thread.topLabel} />}
-                {thread.estValueMaxMinor !== null && <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor} maxMinor={thread.estValueMaxMinor} mode="range" kind="estimate" size="row" />}
-              </Command.Item>
-            ))}
-          </Command.Group>
+        {/* Searching: places first (cmdk doesn't reorder groups reliably), then people, then actions. */}
+        {search.trim() ? (
+          <>
+            <Command.Group heading="Go to">
+              <Item icon={Sun} value="Today" kbd="g t" onSelect={() => go("/")}>Today</Item>
+              <Item icon={Inbox} value="Inbox" kbd="g i" onSelect={() => go("/inbox")}>Inbox</Item>
+              {features.dealsWorkspace && <Item icon={Handshake} value="Deals deliverables brief" onSelect={() => go("/deals")}>Deals</Item>}
+              <Item icon={Banknote} value="Revenue ledger" kbd="g r" onSelect={() => go("/ledger")}>Revenue</Item>
+              <Item icon={AudioLines} value="Your voice" kbd="g v" onSelect={() => go("/voice")}>Your voice</Item>
+              <Item icon={Tag} value="Offers" kbd="g o" onSelect={() => go("/offers")}>Offers</Item>
+              {features.creatorKnowledge && <Item icon={BookUser} value="About you audience terms FAQs" onSelect={() => go("/about-you")}>About you</Item>}
+              <Item icon={Settings} value="Settings" kbd="g s" onSelect={() => go("/settings")}>Settings</Item>
+              <Item icon={CommandIcon} value="Activity audit" onSelect={() => go("/activity")}>Activity</Item>
+              {roster && <Item icon={Users} value="All creators roster" onSelect={() => go("/roster")}>All creators</Item>}
+              {visibleSettingsSections(features, sectionAvailability, IS_DEMO_MODE).map((section) => (
+                <Item key={section.id} icon={Settings} value={`Settings ${section.label}`} keywords={SECTION_KEYWORDS[section.id]} onSelect={() => go(`/settings#${section.id}`)}>Settings › {section.label}</Item>
+              ))}
+            </Command.Group>
+            <Command.Group heading="Conversations">
+              {threads.map((thread) => (
+                <Command.Item
+                  key={`${thread.routedTo}-${thread.id}`}
+                  value={`conversation ${thread.id} ${atHandle(thread.handle)}`}
+                  keywords={[thread.participant.name ?? "", thread.preview, thread.subject ?? ""]}
+                  onSelect={() => go(thread.routedTo === "review_queue" ? "/review" : `/thread/${encodeURIComponent(thread.id)}`)}
+                  className={ITEM}
+                >
+                  <span className="min-w-0 flex-1 truncate"><bdi>{atHandle(thread.handle)}</bdi>{thread.participant.name && <span className="ml-2 text-ink-3">{thread.participant.name}</span>}</span>
+                  {thread.topLabel && <LabelChip label={thread.topLabel} />}
+                  {thread.estValueMaxMinor !== null && <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor} maxMinor={thread.estValueMaxMinor} mode="range" kind="estimate" size="row" />}
+                </Command.Item>
+              ))}
+            </Command.Group>
+            <Command.Group heading="Actions">
+              {nextBigOne && <Item icon={HandCoins} value="Go to the next big one" onSelect={() => go(`/thread/${encodeURIComponent(nextBigOne.id)}`)}>Go to the next big one · <bdi>@{nextBigOne.handle}</bdi></Item>}
+              {reviewCount > 0 && <Item icon={CircleHelp} value="Check these review" onSelect={() => go("/review")}>Check these ({reviewCount})</Item>}
+              {threadId && (
+                <>
+                  <Item icon={Handshake} value="Record a deal" kbd="c" onSelect={() => run(() => dispatchCommand("record-sale", threadId))}>Record a deal…</Item>
+                  {current?.state === "waiting"
+                    ? <Item icon={Hourglass} value="Back to open" kbd="w" onSelect={() => run(() => dispatchCommand("toggle-waiting", threadId))}>Back to open</Item>
+                    : current?.state !== "closed" && <Item icon={Hourglass} value="Move to waiting" kbd="w" onSelect={() => run(() => dispatchCommand("toggle-waiting", threadId))}>Move to waiting</Item>}
+                  <Item icon={RefreshCw} value="Regenerate draft" kbd="r" onSelect={() => run(() => dispatchCommand("regenerate-draft", threadId))}>Regenerate draft</Item>
+                </>
+              )}
+              <Item icon={Download} value="Export all revenue CSV" onSelect={() => run(() => void toastAction(() => appStore.download("/ledger/export.csv", "dealdock-revenue.csv"), { fallback: "Couldn't export your revenue." }))}>Export all revenue (CSV)</Item>
+              <Item icon={Target} value="Set monthly goal" onSelect={() => go("/settings#goal")}>Set monthly goal…</Item>
+              <Item icon={Tag} value="Add an offer" onSelect={() => go("/offers#new")}>Add an offer…</Item>
+              {/* Learning is per creator, so it is paused or resumed where the creator is explicit. */}
+              <Item icon={Pause} value="Pause or resume learning" keywords={["voice", "learning", "pause", "resume"]} onSelect={() => go("/voice#learning")}>Pause or resume learning…</Item>
+              <Item icon={Keyboard} value="Keyboard shortcuts" kbd="?" onSelect={() => run(() => dispatchCommand("open-shortcuts"))}>Keyboard shortcuts</Item>
+            </Command.Group>
+          </>
+        ) : (
+          <>
+            <Command.Group heading="Actions">
+              {nextBigOne && <Item icon={HandCoins} value="Go to the next big one" onSelect={() => go(`/thread/${encodeURIComponent(nextBigOne.id)}`)}>Go to the next big one · <bdi>@{nextBigOne.handle}</bdi></Item>}
+              {reviewCount > 0 && <Item icon={CircleHelp} value="Check these review" onSelect={() => go("/review")}>Check these ({reviewCount})</Item>}
+              {threadId && (
+                <>
+                  <Item icon={Handshake} value="Record a deal" kbd="c" onSelect={() => run(() => dispatchCommand("record-sale", threadId))}>Record a deal…</Item>
+                  {current?.state === "waiting"
+                    ? <Item icon={Hourglass} value="Back to open" kbd="w" onSelect={() => run(() => dispatchCommand("toggle-waiting", threadId))}>Back to open</Item>
+                    : current?.state !== "closed" && <Item icon={Hourglass} value="Move to waiting" kbd="w" onSelect={() => run(() => dispatchCommand("toggle-waiting", threadId))}>Move to waiting</Item>}
+                  <Item icon={RefreshCw} value="Regenerate draft" kbd="r" onSelect={() => run(() => dispatchCommand("regenerate-draft", threadId))}>Regenerate draft</Item>
+                </>
+              )}
+              <Item icon={Download} value="Export all revenue CSV" onSelect={() => run(() => void toastAction(() => appStore.download("/ledger/export.csv", "dealdock-revenue.csv"), { fallback: "Couldn't export your revenue." }))}>Export all revenue (CSV)</Item>
+              <Item icon={Target} value="Set monthly goal" onSelect={() => go("/settings#goal")}>Set monthly goal…</Item>
+              <Item icon={Tag} value="Add an offer" onSelect={() => go("/offers#new")}>Add an offer…</Item>
+              {/* Learning is per creator, so it is paused or resumed where the creator is explicit. */}
+              <Item icon={Pause} value="Pause or resume learning" keywords={["voice", "learning", "pause", "resume"]} onSelect={() => go("/voice#learning")}>Pause or resume learning…</Item>
+              <Item icon={Keyboard} value="Keyboard shortcuts" kbd="?" onSelect={() => run(() => dispatchCommand("open-shortcuts"))}>Keyboard shortcuts</Item>
+            </Command.Group>
+            <Command.Group heading="Go to">
+              <Item icon={Sun} value="Today" kbd="g t" onSelect={() => go("/")}>Today</Item>
+              <Item icon={Inbox} value="Inbox" kbd="g i" onSelect={() => go("/inbox")}>Inbox</Item>
+              {features.dealsWorkspace && <Item icon={Handshake} value="Deals deliverables brief" onSelect={() => go("/deals")}>Deals</Item>}
+              <Item icon={Banknote} value="Revenue ledger" kbd="g r" onSelect={() => go("/ledger")}>Revenue</Item>
+              <Item icon={AudioLines} value="Your voice" kbd="g v" onSelect={() => go("/voice")}>Your voice</Item>
+              <Item icon={Tag} value="Offers" kbd="g o" onSelect={() => go("/offers")}>Offers</Item>
+              {features.creatorKnowledge && <Item icon={BookUser} value="About you audience terms FAQs" onSelect={() => go("/about-you")}>About you</Item>}
+              <Item icon={Settings} value="Settings" kbd="g s" onSelect={() => go("/settings")}>Settings</Item>
+              <Item icon={CommandIcon} value="Activity audit" onSelect={() => go("/activity")}>Activity</Item>
+              {roster && <Item icon={Users} value="All creators roster" onSelect={() => go("/roster")}>All creators</Item>}
+              {visibleSettingsSections(features, sectionAvailability, IS_DEMO_MODE).map((section) => (
+                <Item key={section.id} icon={Settings} value={`Settings ${section.label}`} keywords={SECTION_KEYWORDS[section.id]} onSelect={() => go(`/settings#${section.id}`)}>Settings › {section.label}</Item>
+              ))}
+            </Command.Group>
+          </>
         )}
-
-        <Command.Group heading="Actions">
-          {nextBigOne && <Item icon={HandCoins} value="Go to the next big one" onSelect={() => go(`/thread/${encodeURIComponent(nextBigOne.id)}`)}>Go to the next big one · <bdi>@{nextBigOne.handle}</bdi></Item>}
-          {reviewCount > 0 && <Item icon={CircleHelp} value="Check these review" onSelect={() => go("/review")}>Check these ({reviewCount})</Item>}
-          {threadId && (
-            <>
-              <Item icon={Handshake} value="Record a deal" kbd="c" onSelect={() => run(() => dispatchCommand("record-sale", threadId))}>Record a deal…</Item>
-              {current?.state === "waiting"
-                ? <Item icon={Hourglass} value="Back to open" kbd="w" onSelect={() => run(() => dispatchCommand("toggle-waiting", threadId))}>Back to open</Item>
-                : current?.state !== "closed" && <Item icon={Hourglass} value="Move to waiting" kbd="w" onSelect={() => run(() => dispatchCommand("toggle-waiting", threadId))}>Move to waiting</Item>}
-              <Item icon={RefreshCw} value="Regenerate draft" kbd="r" onSelect={() => run(() => dispatchCommand("regenerate-draft", threadId))}>Regenerate draft</Item>
-            </>
-          )}
-          <Item icon={Download} value="Export all revenue CSV" onSelect={() => run(() => void toastAction(() => appStore.download("/ledger/export.csv", "dealdock-revenue.csv"), { fallback: "Couldn't export your revenue." }))}>Export all revenue (CSV)</Item>
-          <Item icon={Target} value="Set monthly goal" onSelect={() => go("/settings#goal")}>Set monthly goal…</Item>
-          <Item icon={Tag} value="Add an offer" onSelect={() => go("/offers#new")}>Add an offer…</Item>
-          {/* Learning is per creator, so it is paused or resumed where the creator is explicit. */}
-          <Item icon={Pause} value="Pause or resume learning" keywords={["voice", "learning", "pause", "resume"]} onSelect={() => go("/voice#learning")}>Pause or resume learning…</Item>
-          <Item icon={Keyboard} value="Keyboard shortcuts" kbd="?" onSelect={() => run(() => dispatchCommand("open-shortcuts"))}>Keyboard shortcuts</Item>
-        </Command.Group>
-
-        <Command.Group heading="Go to">
-          <Item icon={Sun} value="Today" kbd="g t" onSelect={() => go("/")}>Today</Item>
-          <Item icon={Inbox} value="Inbox" kbd="g i" onSelect={() => go("/inbox")}>Inbox</Item>
-          {features.dealsWorkspace && <Item icon={Handshake} value="Deals deliverables brief" onSelect={() => go("/deals")}>Deals</Item>}
-          <Item icon={Banknote} value="Revenue ledger" kbd="g r" onSelect={() => go("/ledger")}>Revenue</Item>
-          <Item icon={AudioLines} value="Your voice" kbd="g v" onSelect={() => go("/voice")}>Your voice</Item>
-          <Item icon={Tag} value="Offers" kbd="g o" onSelect={() => go("/offers")}>Offers</Item>
-          {features.creatorKnowledge && <Item icon={BookUser} value="About you audience terms FAQs" onSelect={() => go("/about-you")}>About you</Item>}
-          <Item icon={Settings} value="Settings" kbd="g s" onSelect={() => go("/settings")}>Settings</Item>
-          <Item icon={CommandIcon} value="Activity audit" onSelect={() => go("/activity")}>Activity</Item>
-          {roster && <Item icon={Users} value="All creators roster" onSelect={() => go("/roster")}>All creators</Item>}
-          {visibleSettingsSections(features, sectionAvailability, IS_DEMO_MODE).map((section) => (
-            <Item key={section.id} icon={Settings} value={`Settings ${section.label}`} keywords={SECTION_KEYWORDS[section.id]} onSelect={() => go(`/settings#${section.id}`)}>Settings › {section.label}</Item>
-          ))}
-        </Command.Group>
 
         <Command.Group heading="Theme">
           <Item icon={Sun} value="Light theme" onSelect={() => run(() => setUiPref("theme", "light"))}>Light theme{prefs.theme === "light" ? " · on" : ""}</Item>

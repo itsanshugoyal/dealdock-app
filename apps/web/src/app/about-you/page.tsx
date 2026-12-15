@@ -50,7 +50,7 @@ function AboutYou() {
     if (ready && id) document.getElementById(id)?.scrollIntoView({ block: "start" });
   }, [ready]);
 
-  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[920px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-[20px]" /></div>;
+  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
   if (!enabled) return <NotFound />;
   if (knowledge.status === "error" && !data) {
     return <ErrorState as="h1" thing="About you" reason={knowledge.error} onRetry={() => void appStore.loadKnowledge(account)} className="min-h-[60dvh] justify-center" />;
@@ -64,7 +64,7 @@ function AboutYou() {
       align="end"
       items={accounts.map((item) => ({ label: `@${item.handle}`, checked: item.id === data.igAccountId, onSelect: () => router.replace(`/about-you?account=${encodeURIComponent(item.id)}`) }))}
       trigger={(props) => (
-        <button {...props} type="button" className="dd-press inline-flex h-11 items-center gap-2 rounded-full bg-surface pl-1 pr-3 text-label font-semibold text-ink shadow-card">
+        <button {...props} type="button" className="dd-press inline-flex h-10 items-center gap-2 rounded-lg bg-surface pl-1.5 pr-3 text-label font-semibold text-ink shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset">
           <Avatar handle={handle ?? "creator"} size={32} />
           <span className="max-w-[140px] truncate">@{handle ?? "creator"}</span>
           <ChevronDown aria-hidden size={16} className="text-ink-3" />
@@ -77,7 +77,7 @@ function AboutYou() {
   const shown = data ? withInstagramProfile(data.knowledge, data.instagram ?? null) : null;
   const progress = shown ? knowledgeSections(shown) : null;
   return (
-    <div className="mx-auto w-full max-w-[920px] pb-12">
+    <div className="mx-auto w-full max-w-[1200px] pb-12 *:max-w-[920px]">
       <LargeTitle
         eyebrow={handle ? `@${handle}` : " "}
         title="About you"
@@ -87,7 +87,7 @@ function AboutYou() {
       <div className="flex flex-col gap-6 px-4 md:px-8">
         {!data || !progress ? <AboutSkeleton /> : (
           <>
-            <div className="flex items-start gap-3 rounded-[20px] bg-docky-tint px-4 py-3.5">
+            <div className="flex items-start gap-3 rounded-card bg-docky-tint px-4 py-3.5">
               <DockyMark mood={progress.filled === 0 ? "curious" : "happy"} size={32} className="shrink-0" />
               <p className="text-[14px] leading-5 text-ink">
                 {progress.filled === 0
@@ -201,9 +201,10 @@ function Facts({ rows }: { rows: Array<[string, ReactNode]> }) {
   return (
     <dl>
       {rows.map(([label, value], index) => (
-        <div key={label} className={`flex min-h-12 items-baseline justify-between gap-4 px-4 py-2.5 text-[15px]${index > 0 ? " border-t border-hairline" : ""}`}>
-          <dt className="shrink-0 text-ink-2">{label}</dt>
-          <dd className={`min-w-0 text-right ${value === null ? "text-ink-3" : "text-ink"}`}>{value ?? "Not added"}</dd>
+        // A label column and the value beside it, left-aligned, so long answers and their source read as one line.
+        <div key={label} className={`grid min-h-12 grid-cols-[minmax(0,1fr)] content-center gap-x-4 gap-y-0.5 px-4 py-2.5 sm:grid-cols-[200px_minmax(0,1fr)] text-[15px]${index > 0 ? " border-t border-hairline" : ""}`}>
+          <dt className="text-ink-2">{label}</dt>
+          <dd className={`min-w-0 break-words ${value === null ? "text-ink-3" : "text-ink"}`}>{value ?? "Not added"}</dd>
         </div>
       ))}
     </dl>
@@ -232,8 +233,8 @@ function Empty({ children }: { children: ReactNode }) {
 function AboutSkeleton() {
   return (
     <div className="flex flex-col gap-6">
-      <Skeleton className="h-16 rounded-[20px]" />
-      {[0, 1, 2].map((key) => <Skeleton key={key} className="h-44 rounded-[20px]" />)}
+      <Skeleton className="h-16 rounded-card" />
+      {[0, 1, 2].map((key) => <Skeleton key={key} className="h-44 rounded-card" />)}
     </div>
   );
 }

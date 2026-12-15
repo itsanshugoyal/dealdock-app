@@ -97,7 +97,7 @@ export default function SettingsPage() {
   const current = SETTINGS_GROUPS.find((item) => item.id === group)!;
 
   return (
-    <div className="mx-auto w-full max-w-[1100px] pb-16">
+    <div className="mx-auto w-full max-w-[1200px] pb-16">
       <LargeTitle title="Settings" subtitle="Manage your workspace, preferences and data." />
       <div className="px-4 md:px-8 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
         <div className="mb-5 flex flex-col gap-4 lg:hidden">
@@ -141,7 +141,7 @@ export default function SettingsPage() {
           {settings.status === "error" && !settings.data ? (
             <ErrorState thing="your settings" reason={settings.error} onRetry={() => void appStore.loadSettings()} />
           ) : !settings.data ? (
-            <div className="flex flex-col gap-5">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-40 rounded-[20px]" />)}</div>
+            <div className="flex flex-col gap-5">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-40 rounded-card" />)}</div>
           ) : group === "connections" ? (
             <>
               <InstagramSection />
@@ -208,7 +208,7 @@ function Profile() {
   const name = me.data?.name ?? me.data?.email ?? null;
   const tier = settings.data?.tier ?? me.data?.tier ?? null;
   return (
-    <section aria-label="Your profile" className="flex flex-wrap items-center gap-3 rounded-[24px] bg-surface p-4 shadow-card md:gap-4 md:p-5">
+    <section aria-label="Your profile" className="flex flex-wrap items-center gap-3 rounded-card bg-surface p-4 shadow-card md:gap-4 md:p-5">
       {me.data ? <Avatar handle={name ?? "you"} name={name} size={56} /> : <Skeleton className="h-14 w-14 rounded-full" />}
       <div className="min-w-[150px] flex-1">
         <p className="truncate text-[18px] font-semibold leading-6 text-ink">{name ?? (me.data ? "Your account" : <Skeleton className="h-5 w-32" />)}</p>
@@ -236,7 +236,7 @@ function StudioLinks() {
     { href: "/activity", icon: Activity, tile: "bg-review", title: "Activity", detail: "Who sent what, and when" },
   ];
   return (
-    <nav aria-label="Studio" className="overflow-hidden rounded-[20px] bg-surface shadow-card lg:hidden">
+    <nav aria-label="Studio" className="overflow-hidden rounded-card bg-surface shadow-card lg:hidden">
       <ul>
         {links.map((link, index) => (
           <li key={link.href}>
@@ -296,7 +296,7 @@ function InstagramSection() {
                 <Avatar handle={account.handle} size={40} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-semibold text-ink">@{account.handle}</p>
-                  <p className={cx("text-caption font-semibold", healthy ? "text-success" : disconnected ? "text-ink-3" : "text-waiting")}>
+                  <p className={cx("text-caption", healthy ? "text-ink-3" : disconnected ? "text-ink-3" : "font-semibold text-waiting")}>
                     {healthy ? "Connected" : disconnected ? "Disconnected" : <span className="inline-flex items-center gap-1"><AlertTriangle aria-hidden size={13} />Needs reconnecting</span>}
                   </p>
                 </div>
@@ -405,7 +405,7 @@ function EmailSection() {
                       <p className="text-caption">
                         {creator && <span className="text-ink-2">For @{creator} · </span>}
                         {healthy
-                          ? <><span className="font-semibold text-success">Connected</span>{inbox.lastSyncedAt && now > 0 && <span className="text-ink-3"> · synced {agoText(Date.parse(inbox.lastSyncedAt), now, locale, timezone)}</span>}</>
+                          ? <><span className="text-ink-2">Connected</span>{inbox.lastSyncedAt && now > 0 && <span className="text-ink-3"> · synced {agoText(Date.parse(inbox.lastSyncedAt), now, locale, timezone)}</span>}</>
                           : <span className="inline-flex items-center gap-1 font-semibold text-waiting"><AlertTriangle aria-hidden size={13} />Reconnect needed</span>}
                       </p>
                     </div>
@@ -962,7 +962,7 @@ function PreviewsSection() {
 
 function ActivityLink() {
   return (
-    <Link href="/activity" className="dd-press hidden items-center gap-3 rounded-[20px] bg-surface px-4 py-3.5 shadow-card hover:bg-inset md:px-5 lg:flex">
+    <Link href="/activity" className="dd-press hidden items-center gap-3 rounded-card bg-surface px-4 py-3.5 shadow-card hover:bg-inset md:px-5 lg:flex">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-review text-white"><Activity aria-hidden size={17} /></span>
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-semibold text-ink">Activity</span>

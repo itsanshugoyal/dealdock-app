@@ -127,7 +127,7 @@ function Revenue() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1120px] pb-12">
+    <div className="mx-auto w-full max-w-[1200px] pb-12">
       <LargeTitle
         title="Revenue"
         eyebrow={creator ? `Confirmed sales · @${creator.handle}` : "Confirmed by you"}
@@ -218,7 +218,7 @@ function Revenue() {
           </div>
         </HeroCard>
 
-        <section aria-labelledby="trend-title" className="flex flex-col rounded-[26px] bg-surface p-5 shadow-card md:p-6">
+        <section aria-labelledby="trend-title" className="flex flex-col rounded-card bg-surface p-5 shadow-card md:p-6">
           <div className="flex items-baseline justify-between">
             <h2 id="trend-title" className="text-heading text-ink">{months.length === 1 ? "This month" : `Last ${months.length || 6} months`}</h2>
             <TrendingUp aria-hidden size={18} className="text-recovered" />

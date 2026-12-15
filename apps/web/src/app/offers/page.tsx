@@ -50,7 +50,7 @@ export default function OffersPage() {
   const loading = !offers.data && offers.status !== "error";
 
   return (
-    <div className="mx-auto w-full max-w-[1180px] pb-12">
+    <div className="mx-auto w-full max-w-[1200px] pb-12">
       <LargeTitle
         eyebrow="Your rate card"
         title="Offers"
@@ -73,7 +73,7 @@ export default function OffersPage() {
           {offers.status === "error" && !offers.data ? (
             <ErrorState thing="your offers" reason={offers.error} onRetry={() => void appStore.loadOffers()} />
           ) : loading ? (
-            <div className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[188px] rounded-[22px]" />)}</div>
+            <div className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[188px] rounded-card" />)}</div>
           ) : list.length === 0 ? (
             <EmptyOffers onStart={(preset) => setEditing({ offer: null, preset })} />
           ) : (
@@ -136,31 +136,37 @@ function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; hand
   };
 
   return (
-    <section aria-labelledby="rate-card-title" className="mb-5 rounded-[22px] bg-surface p-4 shadow-card sm:p-5">
-      <div className="flex items-start gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-inset text-ink-2"><Link2 aria-hidden size={20} /></span>
-        <div className="min-w-0 flex-1">
-          <h2 id="rate-card-title" className="text-heading text-ink">Rate card link</h2>
-          <p className="mt-0.5 text-caption text-ink-3">A page with {roster && accounts.length > 1 ? "this creator's" : "your"} active offers and add-on prices, for brands that ask for your rates. Only people with the link can open it.</p>
+    <section aria-labelledby="rate-card-title" className="mb-5 rounded-card bg-surface p-4 shadow-card sm:p-5">
+      {/* Wide screens: what it is on the left, the creator and the one action on the right. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex min-w-0 flex-1 basis-[300px] items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-inset text-ink-2"><Link2 aria-hidden size={20} /></span>
+          <div className="min-w-0 flex-1">
+            <h2 id="rate-card-title" className="text-heading text-ink">Rate card link</h2>
+            <p className="mt-0.5 text-caption text-ink-3">A page with {roster && accounts.length > 1 ? "this creator's" : "your"} active offers and add-on prices, for brands that ask for your rates. Only people with the link can open it.</p>
+          </div>
         </div>
+        {((roster && accounts.length > 1) || (!url && canManage !== false)) && (
+          <div className="flex items-center gap-2 max-sm:w-full">
+            {roster && accounts.length > 1 && (
+              <Select label="Creator" hideLabel className="min-w-0 flex-1 sm:w-52" value={account.id} onChange={(event) => setChosen(event.target.value)}>
+                {accounts.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}
+              </Select>
+            )}
+            {!url && canManage !== false && <Button className="shrink-0" variant="secondary" icon={Link2} loading={busy} loadingLabel="Making it…" onClick={() => void change(true)}>Create link</Button>}
+          </div>
+        )}
       </div>
-      {roster && accounts.length > 1 && (
-        <Select label="Creator" className="mt-3 max-w-[320px]" value={account.id} onChange={(event) => setChosen(event.target.value)}>
-          {accounts.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}
-        </Select>
-      )}
       {url ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <p className="min-w-0 basis-full truncate rounded-xl bg-inset px-3 py-2 text-[14px] text-ink sm:flex-1 sm:basis-0" title={url}>{url}</p>
+          <p className="min-w-0 basis-full truncate rounded-lg border border-hairline bg-inset px-3 py-1.5 font-mono text-[13px] text-ink sm:flex-1 sm:basis-0" title={url}>{url}</p>
           <Button size="sm" variant="primary" icon={Copy} onClick={copy}>Copy</Button>
           <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary", size: "sm" })}><ExternalLink aria-hidden size={16} className="shrink-0" />Open</a>
           {canManage !== false && <Button size="sm" variant="danger-ghost" onClick={() => setConfirmOff(true)}>Turn off</Button>}
         </div>
       ) : canManage === false ? (
         <p className="mt-3 text-[14px] text-ink-2">No link yet. The workspace owner can make one here.</p>
-      ) : (
-        <Button className="mt-3" size="sm" variant="secondary" icon={Link2} loading={busy} loadingLabel="Making it…" onClick={() => void change(true)}>Create link</Button>
-      )}
+      ) : null}
       {mediaKit && url && canManage !== false && (
         <Switch
           className="mt-3"
@@ -205,7 +211,7 @@ function OfferCard({ offer, accountHandle, ownPrices = [], replaces = false, onO
     } finally { setUpdating(false); }
   };
   return (
-    <article className={cx("flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] transition-shadow", offer.active ? "bg-surface shadow-card hover:shadow-raised focus-within:shadow-raised" : "border border-dashed border-control bg-surface/60")}>
+    <article className={cx("flex h-full min-w-0 flex-col overflow-hidden rounded-card transition-shadow", offer.active ? "bg-surface shadow-card hover:shadow-raised focus-within:shadow-raised" : "border border-dashed border-control bg-surface/60")}>
       <button type="button" onClick={onOpen} className="dd-press group flex min-w-0 flex-1 flex-col p-4 text-left outline-offset-[-4px] sm:p-5" aria-label={`Edit ${offer.name}`}>
         <div className="flex w-full items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-caption font-semibold text-ink-2"><span className={cx("flex h-8 w-8 items-center justify-center rounded-[10px]", style.tint)}><Icon aria-hidden size={16} className={style.accent} /></span>{dealTypeText(offer.dealType)}</span>
@@ -235,7 +241,7 @@ function OfferCard({ offer, accountHandle, ownPrices = [], replaces = false, onO
 
 function EmptyOffers({ onStart }: { onStart: (preset: { name: string; dealType: DealType }) => void }) {
   return (
-    <section aria-labelledby="empty-offers" className="rounded-[26px] bg-surface p-6 shadow-card md:p-8">
+    <section aria-labelledby="empty-offers" className="rounded-card bg-surface p-6 shadow-card md:p-8">
       <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-tint text-brand"><Tags aria-hidden size={22} /></span>
       <h2 id="empty-offers" className="mt-4 text-title text-ink">Add what you sell</h2>
       <p className="mt-1 max-w-md text-body text-ink-2">When someone asks for your rate, the draft quotes your real price and link instead of guessing. Start with one:</p>

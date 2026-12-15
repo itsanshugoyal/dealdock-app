@@ -166,6 +166,20 @@ test.describe("demo product UI regressions", () => {
     }
   });
 
+  test("on a phone, a tap on Slide to send sends nothing", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "mobile", "The slide is the phone's send control.");
+    await page.goto("/thread/t-kesar");
+    const draft = page.getByLabel("Review and edit before sending");
+    await expect(draft).toHaveValue(/Heyy/, { timeout: 30_000 });
+    const knob = page.getByRole("button", { name: "Approve & send" });
+    await knob.tap();
+    // The arrow nudges to show it slides, and settles back without sending.
+    await page.waitForTimeout(800);
+    await expect(page.getByRole("status").filter({ hasText: /Sending to/ })).toHaveCount(0);
+    await expect(knob).toBeVisible();
+    await expect(draft).toHaveValue(/Heyy/);
+  });
+
   test("account, view and search survive opening a thread and returning", async ({ page }, testInfo) => {
     await page.goto("/inbox?account=ig-demo-diya&view=followups&q=urban");
     await page.locator('a[href^="/thread/t-urbanloom"]').click();

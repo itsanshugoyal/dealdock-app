@@ -13,7 +13,7 @@ import { MoneyValue } from "./money-value";
 export type AvatarSize = 20 | 24 | 28 | 32 | 36 | 40 | 44 | 48 | 52 | 56 | 64 | 72 | 88;
 export type AvatarRing = "urgent" | "soon" | "money" | "none";
 
-/** Warm, saturated pairs that read as people, not as status colours. */
+/** Hue pairs keyed to a handle; v4 draws monograms as a soft tint of the second with its ink, not a saturated gradient. */
 const GRADIENTS: Array<[string, string]> = [
   ["#FF9A62", "#FF4E7A"],
   ["#7F8CFF", "#5B4FD6"],
@@ -48,7 +48,7 @@ const RING: Record<Exclude<AvatarRing, "none">, string> = {
 };
 
 /**
- * Avatar: the sender's Instagram photo when we have it, otherwise a gradient
+ * Avatar: the sender's Instagram photo when we have it, otherwise a tinted
  * monogram keyed to the handle (stable across sessions). `ring` draws the
  * story-style ring that marks a conversation waiting on the creator.
  * `channel` puts the channel's mark on the bottom-right corner (then a
@@ -66,19 +66,22 @@ export function Avatar({ handle, name, src, size = 40, ring = "none", verified =
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const [from, to] = GRADIENTS[hash(handle.toLowerCase()) % GRADIENTS.length]!;
+  const [, hue] = GRADIENTS[hash(handle.toLowerCase()) % GRADIENTS.length]!;
   const text = initials(handle, name);
   const ringColor = ring === "none" ? null : RING[ring];
   const badge = Math.max(14, Math.round(size * 0.34));
   return (
     <span aria-hidden className={cx("relative inline-flex shrink-0", className)} style={{ width: size, height: size }}>
       <span
-        className="inline-flex h-full w-full select-none items-center justify-center overflow-hidden rounded-full font-semibold text-white"
+        className="inline-flex h-full w-full select-none items-center justify-center overflow-hidden rounded-full font-semibold"
         style={{
-          background: `linear-gradient(140deg, ${from}, ${to})`,
+          // A soft tint of the hue with its ink: quiet in lists, still telling people apart, in both themes.
+          // 55% hue keeps every hue's initials at 5.8:1 or better on the tint (WCAG AA, even at 9px).
+          background: `color-mix(in oklab, ${hue} 15%, var(--dd-surface))`,
+          color: `color-mix(in oklab, ${hue} 55%, var(--dd-text-1))`,
           fontSize: Math.max(9, Math.round(size * (text.length > 1 ? 0.36 : 0.42))),
           letterSpacing: "-0.02em",
-          boxShadow: ringColor ? `0 0 0 2px var(--dd-surface), 0 0 0 4px ${ringColor}` : "inset 0 0 0 0.5px rgba(0,0,0,0.08)",
+          boxShadow: ringColor ? `0 0 0 2px var(--dd-surface), 0 0 0 4px ${ringColor}` : `inset 0 0 0 1px color-mix(in oklab, ${hue} 14%, transparent)`,
         }}
       >
         {src && !failed

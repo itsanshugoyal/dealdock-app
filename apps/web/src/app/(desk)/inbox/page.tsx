@@ -26,7 +26,7 @@ function Placeholder() {
   if (inboxView(params?.get("view")) !== "comments") return <PickConversation><StartWithBiggest /></PickConversation>;
   return (
     <>
-      <span aria-hidden className="mb-5 flex h-16 w-16 items-center justify-center rounded-[20px] bg-surface text-ink-3 shadow-card"><MessageCircle size={28} /></span>
+      <span aria-hidden className="mb-5 flex h-16 w-16 items-center justify-center rounded-card bg-surface text-ink-3 shadow-card"><MessageCircle size={28} /></span>
       <p className="text-title text-ink">Reply to comments in the list</p>
       <p className="mt-2 max-w-sm text-body text-ink-2">Open a comment to check its private reply, then send it or skip it. Nothing sends until you do.</p>
     </>

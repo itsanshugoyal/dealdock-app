@@ -58,7 +58,7 @@ function Voice() {
       align="end"
       items={studio.accounts.map((item) => ({ label: `@${item.handle}`, checked: item.id === studio.igAccountId, onSelect: () => router.replace(`/voice?account=${encodeURIComponent(item.id)}`) }))}
       trigger={(props) => (
-        <button {...props} type="button" className="dd-press inline-flex h-11 items-center gap-2 rounded-full bg-surface pl-1 pr-3 text-label font-semibold text-ink shadow-card">
+        <button {...props} type="button" className="dd-press inline-flex h-10 items-center gap-2 rounded-lg bg-surface pl-1.5 pr-3 text-label font-semibold text-ink shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset">
           <Avatar handle={studio.handle} size={32} />
           <span className="max-w-[140px] truncate">@{studio.handle}</span>
           <ChevronDown aria-hidden size={16} className="text-ink-3" />
@@ -68,7 +68,7 @@ function Voice() {
   ) : null;
 
   return (
-    <div className="mx-auto w-full max-w-[1180px] pb-12">
+    <div className="mx-auto w-full max-w-[1200px] pb-12">
       <LargeTitle
         eyebrow={studio ? (studio.accounts.length > 1 ? "Writing and speaking" : `@${studio.handle}`) : " "}
         title="Your voice"
@@ -91,7 +91,7 @@ function Voice() {
               <Samples studio={studio} />
               <Learning studio={studio} />
               {/* Advanced: the measured style and manual adjustments, behind one disclosure. */}
-              <details className="group overflow-hidden rounded-[22px] bg-surface shadow-card">
+              <details className="group overflow-hidden rounded-card bg-surface shadow-card">
                 <summary className="dd-summary flex items-center gap-3 px-4 py-4 hover:bg-inset md:px-5">
                   <span className="min-w-0 flex-1">
                     <span className="block text-heading text-ink">Fine-tune writing style</span>
@@ -112,8 +112,8 @@ function Voice() {
 function VoiceSkeleton() {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(320px,1fr)]">
-      <div className="flex flex-col gap-5"><Skeleton className="h-[260px] rounded-[26px]" /><Skeleton className="h-48 rounded-[20px]" /></div>
-      <div className="flex flex-col gap-5"><Skeleton className="h-64 rounded-[20px]" /><Skeleton className="h-40 rounded-[20px]" /></div>
+      <div className="flex flex-col gap-5"><Skeleton className="h-[260px] rounded-card" /><Skeleton className="h-48 rounded-card" /></div>
+      <div className="flex flex-col gap-5"><Skeleton className="h-64 rounded-card" /><Skeleton className="h-40 rounded-card" /></div>
     </div>
   );
 }
@@ -135,7 +135,7 @@ function ConsentGate({ studio }: { studio: VoiceStudio }) {
     }
   };
   return (
-    <section aria-labelledby="consent-title" className="dd-rise mx-auto max-w-[640px] overflow-hidden rounded-[26px] bg-surface shadow-card">
+    <section aria-labelledby="consent-title" className="dd-rise mx-auto max-w-[640px] overflow-hidden rounded-card bg-surface shadow-card">
       <HeroCard as="div" flat className="px-6 pb-6 pt-7">
         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-on-hero/10 text-hero-brand"><AudioLines aria-hidden size={24} /></span>
         <h2 id="consent-title" className="mt-4 text-title">Teach DealDock how @{studio.handle} writes</h2>
@@ -259,7 +259,7 @@ function CandidateCard({ rule }: { rule: VoiceRuleDto }) {
     }
   };
   return (
-    <li className="dd-rise rounded-[22px] bg-surface shadow-card p-4 md:p-5">
+    <li className="dd-rise rounded-card bg-surface shadow-card p-4 md:p-5">
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand"><MessageSquareQuote aria-hidden size={18} /></span>
         <div className="min-w-0 flex-1">
@@ -453,7 +453,7 @@ function TryIt({ studio }: { studio: VoiceStudio }) {
       {error && <p role="alert" className="mt-3 text-caption text-danger">{error}</p>}
 
       {result && (
-        <div className="dd-rise mt-5 flex flex-col gap-2 rounded-[20px] bg-inset p-3 sm:p-4" aria-live="polite">
+        <div className="dd-rise mt-5 flex flex-col gap-2 rounded-card bg-inset p-3 sm:p-4" aria-live="polite">
           <p className="dd-bubble-in max-w-[85%] self-start px-4 py-2.5 text-message text-ink">{inbound}</p>
           <p className="dd-bubble-out max-w-[85%] self-end whitespace-pre-wrap px-4 py-2.5 text-message">{result.body}</p>
           <div className="flex flex-wrap items-center justify-end gap-3 pt-1">

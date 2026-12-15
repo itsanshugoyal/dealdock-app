@@ -634,7 +634,7 @@ export function Conversation({ id }: { id: string }) {
                 <section
                   ref={editorRef}
                   aria-label={draftTitle}
-                  className="overflow-hidden rounded-[20px] bg-surface shadow-card ring-1 ring-hairline transition-shadow has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-focus"
+                  className="overflow-hidden rounded-card bg-surface shadow-card ring-1 ring-hairline transition-shadow has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-focus"
                 >
                   <div className="flex items-center gap-2 pl-4 pr-1.5 pt-2">
                     <p className="min-w-0 flex-1 truncate text-label text-ink">
@@ -733,7 +733,7 @@ export function Conversation({ id }: { id: string }) {
                           maxLength={200}
                           disabled={busyChip !== null}
                           placeholder="Tell Docky what to change…"
-                          className="dd-input h-9 min-w-0 flex-1 rounded-full px-3.5 text-[14px]"
+                          className="dd-input h-9 min-w-0 flex-1 px-3.5 text-[14px]"
                         />
                         <IconButton type="submit" label="Rewrite with this" icon={SendHorizontal} size="sm" variant="secondary" disabled={!instruction.trim() || busyChip !== null} />
                       </form>
@@ -777,7 +777,7 @@ export function Conversation({ id }: { id: string }) {
       </div>
 
       <div className="hidden border-l border-hairline bg-[color-mix(in_oklab,var(--dd-canvas)_60%,var(--dd-surface))] min-[1380px]:block">
-        <div className="sticky top-0 max-h-dvh overflow-y-auto">
+        <div className="sticky top-0 max-h-[100cqh] overflow-y-auto">
           <DealPanel
             thread={view}
             brief={brief}
@@ -1119,8 +1119,8 @@ function ConversationSkeleton() {
     <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4 px-4 pt-6">
       <div className="flex items-center gap-3"><Skeleton className="h-10 w-10 rounded-full" /><Skeleton className="h-5 w-40" /></div>
       <div className="flex flex-col items-center gap-3 py-6"><Skeleton className="h-[72px] w-[72px] rounded-full" /><Skeleton className="h-5 w-48" /><Skeleton className="h-4 w-32" /></div>
-      <Skeleton className="h-16 w-3/4 rounded-[20px]" />
-      <Skeleton className="ml-auto h-24 w-2/3 rounded-[20px]" />
+      <Skeleton className="h-16 w-3/4 rounded-card" />
+      <Skeleton className="ml-auto h-24 w-2/3 rounded-card" />
     </div>
   );
 }

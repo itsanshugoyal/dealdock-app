@@ -199,7 +199,7 @@ export function DealPanel({ thread, brief, confidence, stage, locale, onSender, 
       {checklistDeal && <DealChecklist deal={checklistDeal} now={Date.now()} />}
 
       {brief && (
-        <section aria-label="Docky's read, only you see this" className="rounded-[18px] bg-surface p-4 shadow-card">
+        <section aria-label="Docky's read, only you see this" className="rounded-card bg-surface p-4 shadow-card">
           <div className="flex items-center gap-2.5">
             <DockyMark mood={brief.read ? READ_MOOD[brief.read.mood] : brief.windowUrgent ? "focused" : "thinking"} size={36} />
             <p className="text-caption leading-4"><b className="font-semibold text-docky-ink">Docky&apos;s read</b><span className="block text-ink-3">Only you see this</span></p>
