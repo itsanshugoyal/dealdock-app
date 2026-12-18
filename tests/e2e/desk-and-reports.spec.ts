@@ -22,7 +22,7 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
 
   test("with the flags off there is no draft queue and no Year and tax", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /^Needs your reply/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Reply next" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("link", { name: /^Review \d+ drafts?$/ })).toHaveCount(0);
     await page.goto("/drafts");
     await expect(page.getByRole("heading", { name: "This page isn't here." })).toBeVisible();
@@ -42,7 +42,7 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
     await page.goto("/");
     await expect(page.getByText(/Since your last visit: \d+ new money messages?/)).toBeVisible({ timeout: 30_000 });
     await page.reload();
-    await expect(page.getByText(/could be waiting in \d+ conversations?/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/I've lined up|Nothing needs you/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/Since your last visit/)).toHaveCount(0);
   });
 
@@ -160,29 +160,25 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
     await expect(page.getByRole("tablist", { name: "Month" })).toBeVisible();
   });
 
-  test("Deals: search, the Talking group and what each group adds up to", async ({ page }) => {
+  test("Deals: search, the conversations that could become deals and what the figures add up to", async ({ page }) => {
     await previews(page, { dealsWorkspace: true });
     await page.goto("/deals");
     await expect(page.getByRole("heading", { name: "Deals", level: 1 })).toBeVisible({ timeout: 30_000 });
-    const talking = page.locator("#talking");
-    await expect(talking.getByRole("heading", { name: /^Talking/ })).toBeVisible();
-    await expect(talking).toContainText("Money conversations with no deal recorded yet.");
-    await expect(talking).toContainText("Brightleaf Ayurveda");
-    // A paid lead is done, not talking.
-    await expect(talking).not.toContainText("Sana Qureshi");
-    await expect(page.getByText("₹70,800 owed", { exact: true })).toBeVisible();
+    // Money conversations with no deal recorded yet are a line under the list, pointing at the Inbox.
+    await expect(page.getByText(/conversations? could become deals?\./)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open the Inbox" })).toBeVisible();
+    await expect(page.getByTestId("figure-owed")).toContainText("₹");
     await noOverflow(page);
     await noAxeViolations(page);
 
-    const search = page.getByRole("searchbox", { name: "Search deals" });
+    const search = page.getByLabel("Find a deal");
     await search.fill("tealeaf");
-    await expect(page.getByRole("heading", { name: "This week" })).toHaveCount(0);
-    await expect(page.getByRole("main")).toContainText("@tealeaf.co");
-    await expect(page.getByRole("main")).not.toContainText("@glowtonic.in");
+    await expect(page.getByTestId("deal-row")).toHaveCount(1);
+    await expect(page.getByTestId("deal-row")).toContainText(/tealeaf/i);
     await search.fill("no such brand");
     await expect(page.getByText("No deals match", { exact: false })).toBeVisible();
     await search.fill("");
-    await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
+    await expect(page.getByTestId("deal-row").first()).toBeVisible();
   });
 
   test("a creator's own price replaces the shared one for that creator only", async ({ page }) => {

@@ -23,6 +23,7 @@ export * from "./instagram-profile";
 export * from "./brand-review";
 export * from "./post-match";
 export * from "./payment-signal";
+export * from "./approval-signal";
 export * from "./revenue-report";
 export * from "./sender-check";
 export * from "./offer-scope";
@@ -34,6 +35,9 @@ export * from "./renewals";
 export * from "./lead-pipeline";
 export * from "./feature-flags";
 export * from "./deal-read";
+export * from "./next-step";
+export * from "./deal-view";
+export * from "./deal-money";
 
 /**
  * @dealdock/core — domain types, zod schemas, shared constants.

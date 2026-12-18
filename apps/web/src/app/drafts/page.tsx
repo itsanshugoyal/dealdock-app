@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, MessageSquareText, SkipForward } from "lucide-react";
-import { atHandle, byValueDesc, displayName, needsYou, pluralize, relativeAge, replyWindowInfo } from "../../lib/format";
+import { atHandle, byValueDesc, displayName, needsYou, pluralize, relativeAge } from "../../lib/format";
+import { sendBlocker } from "../../lib/send-check";
 import { useMinuteClock, useShortcut } from "../../lib/keyboard";
 import { runUndoable } from "../../lib/undo";
 import { errorMessage } from "../../lib/snapshot";
@@ -114,14 +115,10 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
 
   const blocker = useMemo(() => {
     if (!view || !thread) return null;
-    if (!draft) return "Docky hasn't finished this draft. Open the conversation to write one.";
-    if (draft.purpose || draft.invoiceId) return "This draft has a job beyond a reply. Check it in the conversation.";
-    if (!replyWindowInfo(view.replyWindow, now, "header").canSend) return "Instagram's reply window has closed. Follow up in Instagram.";
     const inbox = email ? inboxes.data?.accounts.find((item) => (item.ownerAccountId ?? item.id) === view.igAccountId) : undefined;
     const reconnect = email ? inbox?.status === "token_expired" : accounts.some((item) => item.id === view.igAccountId && item.status !== "active");
-    if (reconnect) return "This account needs reconnecting before it can send.";
-    if (consent.find((item) => item.igAccountId === view.igAccountId)?.consented === false) return "Writing in this creator's voice is off. Open the conversation to reply.";
-    return null;
+    const consented = consent.find((item) => item.igAccountId === view.igAccountId)?.consented;
+    return sendBlocker({ replyWindow: view.replyWindow, draft, now, reconnect, consented })?.text ?? null;
   }, [view, thread, draft, now, email, inboxes.data, accounts, consent]);
 
   const send = () => {

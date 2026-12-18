@@ -44,29 +44,61 @@ test.describe("demo visual polish regressions", () => {
     await page.setViewportSize(testInfo.project.name === "mobile" ? { width: 390, height: 844 } : { width: 1440, height: 900 });
     await page.goto("/inbox");
     const rail = page.getByRole("tablist", { name: "Inbox views" });
-    // The creator picker lists "All creators" and each of the three creators; the channel switch has three choices.
+    // The creator picker lists "All creators" and each of the three creators.
     await page.getByRole("button", { name: "Creator: All creators" }).click();
     await expect(page.getByRole("menu", { name: "Creator" }).getByRole("menuitemradio")).toHaveCount(4);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("radiogroup", { name: "Channel" }).getByRole("radio")).toHaveCount(3);
-    // Six views: the demo has comment leads, so Comments shows.
-    await expect(rail.getByRole("tab")).toHaveCount(6);
+    // The filter holds the channel (three choices, both channels being in scope) and the Waiting and Closed views.
+    const filter = page.getByRole("button", { name: "Filter conversations" });
+    await filter.click();
+    const panel = page.getByRole("dialog", { name: "Filter conversations" });
+    await expect(panel.getByRole("radiogroup", { name: "Channel" }).getByRole("radio")).toHaveCount(3);
+    await expect(panel.getByRole("button", { name: /^Waiting/ })).toHaveAttribute("aria-pressed", "false");
+    expect((await new AxeBuilder({ page }).include("[role=dialog][aria-label='Filter conversations']").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    await page.keyboard.press("Escape");
+    // Four views as tabs: the demo has comment leads, so Comments shows.
+    await expect(rail.getByRole("tab")).toHaveCount(4);
     // The old arrow buttons are gone: chips and tabs scroll natively, with the edge item peeking.
     await expect(page.getByRole("button", { name: /^Scroll / })).toHaveCount(0);
     const needs = rail.getByRole("tab", { name: /Needs you/ });
     await needs.focus();
-    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
-    const closed = rail.getByRole("tab", { name: "Closed" });
-    await expect(closed).toHaveAttribute("aria-selected", "true");
-    await expect(closed).toBeFocused();
-    expect(await closed.evaluate((element) => {
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+    const comments = rail.getByRole("tab", { name: /^Comments/ });
+    await expect(comments).toHaveAttribute("aria-selected", "true");
+    await expect(comments).toBeFocused();
+    expect(await comments.evaluate((element) => {
       const item = element.getBoundingClientRect();
       const parent = element.parentElement!.getBoundingClientRect();
       return item.left >= parent.left - 1 && item.right <= parent.right + 1;
     })).toBe(true);
     await page.keyboard.press("Home");
     await expect(needs).toHaveAttribute("aria-selected", "true");
-    // With Comments shown the six views scroll sideways on the desk too, and the selected one is kept in view (checked above).
+    await noOverflow(page);
+  });
+
+  test("the filter opens Waiting and Closed, each a chip that takes it off again", async ({ page }) => {
+    await page.goto("/inbox");
+    const rail = page.getByRole("tablist", { name: "Inbox views" });
+    const filter = page.getByRole("button", { name: "Filter conversations" });
+    await filter.click();
+    await page.getByRole("dialog", { name: "Filter conversations" }).getByRole("button", { name: /^Waiting/ }).click();
+    await expect(page).toHaveURL(/view=waiting/);
+    // No tab is selected while a status view is open; the chip names it and the button says a filter is on.
+    await expect(rail.getByRole("tab", { selected: true })).toHaveCount(0);
+    await expect(rail.getByRole("tab", { name: /Needs you/ })).toHaveAttribute("tabindex", "0");
+    const chip = page.getByRole("button", { name: "Showing Waiting. Show Needs you instead" });
+    await expect(chip).toBeVisible();
+    await expect(page.getByRole("button", { name: "Filter conversations (filters on)" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Waiting" }).locator("[data-thread-row]").first()).toBeVisible();
+    await chip.click();
+    await expect(page).not.toHaveURL(/view=/);
+    await expect(rail.getByRole("tab", { name: /Needs you/ })).toHaveAttribute("aria-selected", "true");
+
+    await page.getByRole("button", { name: "Filter conversations" }).click();
+    await page.getByRole("dialog", { name: "Filter conversations" }).getByRole("button", { name: /^Closed/ }).click();
+    await expect(page).toHaveURL(/view=closed/);
+    await expect(page.getByRole("button", { name: "Showing Closed. Show Needs you instead" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Closed" })).toBeVisible();
     await noOverflow(page);
   });
 
@@ -184,7 +216,7 @@ test.describe("demo visual polish regressions", () => {
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         if (screen.path !== "/settings") await page.goto(screen.path);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        if (screen.name === "today") await expect(page.getByRole("link", { name: /Reply to @tiffintheory\.co before the window closes/ })).toBeVisible();
+        if (screen.name === "today") await expect(page.getByRole("button", { name: /^Approve & send your reply to Tiffin Theory/ })).toBeVisible();
         if (screen.name === "offers") await expect(page.getByRole("button", { name: "Edit Reel + 2 stories" })).toBeVisible();
         if (screen.name === "roster") await expect(page.getByRole("link", { name: "Revenue for @diya.moves" })).toBeVisible();
         if (screen.name === "ledger") await expect(page.getByText(/sales? you confirmed/)).toBeVisible();

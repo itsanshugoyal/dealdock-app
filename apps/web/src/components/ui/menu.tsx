@@ -5,7 +5,7 @@ import { Check, Ellipsis, type LucideIcon } from "lucide-react";
 import { ariaShortcut } from "./button";
 import { cx } from "./cx";
 import { Kbd } from "./kbd";
-import { usePopover } from "./popover";
+import { usePopover, type Side } from "./popover";
 
 export interface MenuItem {
   label: string;
@@ -23,19 +23,21 @@ export interface MenuItem {
  * arrow keys, Home/End, type-ahead, Escape returns focus to the trigger.
  * Destructive items sit last, separated by a hairline.
  */
-export function Menu({ label, items, icon: Icon = Ellipsis, align = "end", trigger, header, className }: {
+export function Menu({ label, items, icon: Icon = Ellipsis, align = "end", side = "bottom", trigger, header, className }: {
   /** Accessible name of the trigger and the menu ("More actions for @nykaa"). */
   label: string;
   items: MenuItem[];
   icon?: LucideIcon;
   align?: "start" | "end";
+  /** "right" opens beside the trigger, as from the desk's rail. */
+  side?: Side;
   /** Custom trigger content; receives the props that wire it to the popover. */
   trigger?: (props: ReturnType<typeof usePopover>["triggerProps"] & { "aria-haspopup": "menu"; "aria-label"?: string }) => ReactNode;
   /** Non-interactive caption at the top (e.g. workspace + role). */
   header?: ReactNode;
   className?: string;
 }) {
-  const popover = usePopover(align);
+  const popover = usePopover(align, side);
   const list = useRef<HTMLDivElement>(null);
   const safe = items.filter((item) => !item.destructive);
   const destructive = items.filter((item) => item.destructive);

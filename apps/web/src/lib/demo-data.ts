@@ -44,6 +44,19 @@ export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 const inr = (rupees: number) => rupees * 100;
 
+/**
+ * Dates written in demo message text are relative to the demo clock, so they never go stale: "{day+3}" is the
+ * weekday and date three days on ("Sun 21 Dec"), "{date+3}" the date alone ("21 Dec"). Anything else is left as written.
+ */
+export function expandDemoDates(text: string, now: number, timeZone = "Asia/Kolkata"): string {
+  return text.replace(/\{(day|date)\+(\d+)\}/g, (_, kind: string, days: string) => {
+    const at = new Date(now + Number(days) * 86_400_000);
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).formatToParts(at);
+    const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+    return kind === "day" ? `${get("weekday")} ${get("day")} ${get("month")}` : `${get("day")} ${get("month")}`;
+  });
+}
+
 export const DEMO_TIMEZONE = "Asia/Kolkata";
 export const DEMO_MONEY: MoneyContext = { currency: "INR", locale: "en-IN" };
 export const DEMO_CREATOR = { name: "Diya Mehra", firstName: "Diya", email: "diya@example.com", workspace: "Diya Mehra Studio" };
@@ -87,7 +100,7 @@ export function demoRecentPosts(now: number): RecentPost[] {
  * the Pune Run Expo balance invoice to the rupee. Fictional bank and numbers.
  */
 export function demoPaymentMessages(now: number): Array<{ id: string; threadId: string | null; text: string; at: string }> {
-  return [{ id: "demo-bank-alert-1", threadId: null, text: "Dear customer, INR 66,080.00 has been credited to your a/c XX4821 by NEFT from PUNE RUN EXPO PVT LTD. Ref UTR N349260001234. Available balance is not shown for your security.", at: new Date(now - 5 * 3_600_000).toISOString() }];
+  return [{ id: "demo-bank-alert-1", threadId: null, text: "Dear customer, INR 60,480.00 has been credited to your a/c XX4821 by NEFT from PUNE RUN EXPO PVT LTD. Ref UTR N349260001234. Available balance is not shown for your security.", at: new Date(now - 5 * 3_600_000).toISOString() }];
 }
 
 /** Conversations the demo Leak Scan "reads" (the fixture corpus size). */
@@ -152,7 +165,8 @@ export const SEED_THREADS: SeedThread[] = [
   {
     id: "t-tiffin", handle: "tiffintheory.co", name: "Tiffin Theory", followers: 12_800, verified: false, followsYou: false,
     label: "other_commerce", confidence: 0.84, rationale: "Paid corporate workshop request with a team size and date.", min: inr(40_000), max: inr(70_000),
-    state: "open", source: "link", missingFacts: ["your fee for a 90-minute team workshop"],
+    state: "open", source: "link", missingFacts: ["your fee for a 90-minute team workshop"], draft: "reply",
+    draftBody: "Heyy! Thank you for thinking of me 🙏 A desk-fitness workshop for your team sounds fun. Could you share the date and whether it's in person or online? Then I'll send my fee for 60 people. – D",
     messages: [{ inbound: true, ago: 23 * 60 + 25, text: "Hi! We're a 60-person team in Bengaluru. Could you run a 90-minute desk-fitness workshop for us before our team offsite next month? Paid, of course — what would it cost?" }],
   },
   {
@@ -165,7 +179,7 @@ export const SEED_THREADS: SeedThread[] = [
       { inbound: false, ago: 6 * 24 * 60 - 50, origin: "dealdock", text: "Heyy! Thank you for thinking of me 🙏 That works — sending my deliverables and usage terms now. – D" },
       { inbound: true, ago: 5 * 24 * 60, text: "Perfect. Sharing the brief and the contract today." },
       { inbound: false, ago: 5 * 24 * 60 - 30, origin: "native", text: "Got it, will review tonight. – D" },
-      { inbound: true, ago: 40, text: "Payment's done from our side — ₹75,000 sent to your account. Let's lock the reel for the 12th?" },
+      { inbound: true, ago: 40, text: "Payment's done from our side — ₹75,000 sent to your account. Let's lock the reel for {day+3}?" },
     ],
   },
   {
@@ -203,6 +217,17 @@ export const SEED_THREADS: SeedThread[] = [
       { inbound: true, ago: 3 * 24 * 60, text: "Would you do a 45-minute session on founder fitness for our members? It's paid." },
       { inbound: false, ago: 3 * 24 * 60 - 90, origin: "dealdock", text: "Heyy! I'd love that. Sending a couple of dates — what does your schedule look like? – D" },
       { inbound: true, ago: 2 * 60, text: "Sounds good! Our budget is ₹50,000. Let's lock it for later this week: sending the 50% advance today, and the rest within 15 days of the session." },
+    ],
+  },
+  {
+    // Pune Run Expo: agreed on a call, then linked from the deal page. Riya has seen Reel 2 and approves it in the chat.
+    id: "t-expo", handle: "punerunexpo", name: "Pune Run Expo", followers: 48_200, verified: true, followsYou: true,
+    label: "brand_deal", confidence: 0.94, rationale: "A brand answers about a reel draft on an agreed deal.", min: null, max: null,
+    state: "open", source: "dm",
+    messages: [
+      { inbound: true, ago: 3 * 24 * 60 + 40, text: "Hi Diya! Round 2 of Reel 2 is in the review link. The venue shot is at the start now, as we asked." },
+      { inbound: false, ago: 3 * 24 * 60, origin: "native", text: "Perfect, thank you Riya! Let me know if anything else needs a tweak. – D" },
+      { inbound: true, ago: 35, text: "Reel 2 looks great! Go ahead and post it on Saturday 🙌" },
     ],
   },
   {
@@ -312,11 +337,11 @@ export const SEED_THREADS: SeedThread[] = [
     id: "e-lumen", channel: "email", handle: "partnerships@lumenskin.example", name: "Lumen Skincare", followers: null, verified: null, followsYou: null,
     label: "brand_deal", confidence: 0.92, rationale: "A brand brief with deliverables, dates and a stated budget.", min: inr(120_000), max: inr(150_000),
     state: "open", source: null, draft: "reply",
-    subject: "Winter glow campaign: brief and ₹1,50,000 budget",
-    draftBody: "Hi Anika,\n\nThank you for the brief! The winter barrier serum is a lovely fit. I'm free 1–15 December for 2 reels + 3 stories, with 3 months of organic usage, and my rate for that package is ₹1,50,000.\n\nHappy to lock the dates once you confirm.\n\nBest,\nDiya",
+    subject: "Winter glow campaign: brief and budget",
+    draftBody: "Hi Anika,\n\nThank you for the brief! The winter barrier serum is a lovely fit. I'm free {date+19}–{date+30} for 2 reels + 3 stories, with 3 months of organic usage, and my rate for that package is ₹1,50,000.\n\nHappy to lock the dates once you confirm.\n\nBest,\nDiya",
     messages: [{
       inbound: true, ago: 95,
-      text: "Hi Diya,\n\nWe're launching our winter barrier serum in December and would love you on board. The brief is attached: 2 reels + 3 stories between 1 and 15 December, organic usage for 3 months.\n\nOur budget is ₹1,50,000. Could you confirm your availability?\n\nWarmly,\nAnika Rao\nPartnerships, Lumen Skincare",
+      text: "Hi Diya,\n\nWe're launching our winter barrier serum soon and would love you on board. The brief is attached: 2 reels + 3 stories between {day+19} and {day+30}, organic usage for 3 months.\n\nOur budget is ₹1,50,000. Could you confirm your availability?\n\nWarmly,\nAnika Rao\nPartnerships, Lumen Skincare",
       attachments: [{ partId: "1", filename: "Lumen-winter-brief.pdf", mimeType: "application/pdf", size: 248_320 }],
     }],
   },

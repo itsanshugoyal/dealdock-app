@@ -8,6 +8,7 @@ import { threadRoutes } from "./routes/threads";
 import { reviewRoutes } from "./routes/review";
 import { ledgerRoutes } from "./routes/ledger";
 import { dealRoutes } from "./routes/deals";
+import { dealHistoryRoutes } from "./routes/deal-history";
 import { invoiceRoutes } from "./routes/invoices";
 import { onboardingRoutes } from "./routes/onboarding";
 import { settingsRoutes } from "./routes/settings";
@@ -115,6 +116,7 @@ export function buildServer() {
   app.register(reviewRoutes);
   app.register(ledgerRoutes);
   app.register(dealRoutes);
+  app.register(dealHistoryRoutes);
   app.register(invoiceRoutes);
   app.register(onboardingRoutes);
   app.register(settingsRoutes);

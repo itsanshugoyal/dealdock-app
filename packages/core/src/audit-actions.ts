@@ -9,6 +9,8 @@ export const AUDIT_ACTIONS = [
   "message.sent",
   "classification.reviewed",
   "thread.state_changed",
+  // "I sent it in Instagram": the creator answered outside DealDock; nothing was sent
+  "thread.sent_elsewhere",
   "nudge.dismissed",
   // Coach pipeline: a stage set by hand (or moved by a tool that reported back), a reported payment matched or dismissed
   "thread.lead_stage_changed",
@@ -27,18 +29,28 @@ export const AUDIT_ACTIONS = [
   "deal.updated",
   "deal.paid",
   "deal.deleted",
+  // A cancelled deal (with its private reason), and the dated notes a creator keeps in a deal's History
+  "deal.cancelled",
+  "deal.note_added",
+  "deal.note_edited",
+  "deal.note_deleted",
   // Renewal prompts: "Not now" on pitching a brand again, or the pitch copied to send outside DealDock
   "deal.renewal_dismissed",
   "deal.renewal_copied",
   // A post read from Instagram (flag postDetection): confirmed as a deliverable, or not
   "post.confirmed",
   "post.dismissed",
+  "post.restored",
   // A payment read from a message (flag paymentDetection) that wasn't one
   "payment_hint.dismissed",
+  "payment_hint.restored",
   // Invoices
   "invoice.created",
   "invoice.voided",
   "invoice.paid",
+  // "Only part arrived": a payment that left the invoice open; and "Mark reminded", a reminder the creator sent themselves
+  "invoice.part_paid",
+  "invoice.reminded",
   "billing.updated",
   // Offers
   "offer.created",

@@ -209,6 +209,19 @@ export function relativeAge(at: number, now: number, locale: string, timeZone: s
   return formatDate(at, locale, timeZone, { day: "numeric", month: "short" });
 }
 
+/**
+ * The time on an inbox row, as messaging apps show it: today's time ("4:12 am"),
+ * "Yesterday", the weekday within a week ("Mon"), then the date ("12 Oct").
+ */
+export function listTime(at: number, now: number, locale: string, timeZone: string): string {
+  if (!now) return formatDate(at, locale, timeZone, { day: "numeric", month: "short" });
+  const day = dayKey(at, timeZone);
+  if (day === dayKey(now, timeZone)) return formatTime(at, locale, timeZone);
+  if (day === dayKey(now - DAY, timeZone)) return "Yesterday";
+  if (now - at < 6 * DAY) return formatDate(at, locale, timeZone, { weekday: "short" });
+  return formatDate(at, locale, timeZone, { day: "numeric", month: "short" });
+}
+
 /** "just now", "5m ago", "3d ago", then "on 12 Oct". */
 export function agoText(at: number, now: number, locale: string, timeZone: string): string {
   const age = now - at;
@@ -344,8 +357,10 @@ export function replyWindowInfo(window: ReplyWindow, now: number, variant: "row"
   if (status === "extended") {
     const left = Date.parse(window.extendedClosesAt ?? "") - now;
     if (!Number.isFinite(left)) return hidden;
-    if (variant === "row") return left < DAY ? { visible: true, closed: false, canSend: true, text: `${shortDuration(left)} left`, tone: "soft", extended: true } : quiet;
-    return { visible: true, closed: false, canSend: true, text: `Extended window · ${shortDuration(left)} left`, tone: "soft", extended: true };
+    // The 7-day window is grey until its last 6 hours, then follows the same rule as the 24-hour one (Inbox guide 12 · B).
+    const extendedTone: ReplyWindowTone = left < HOUR ? "danger" : left <= 6 * HOUR ? "strong" : "muted";
+    if (variant === "row") return left > 6 * HOUR ? quiet : { visible: true, closed: false, canSend: true, text: `${shortDuration(left)} left`, tone: extendedTone, extended: true };
+    return { visible: true, closed: false, canSend: true, text: `Extended window · ${shortDuration(left)} left`, tone: extendedTone, extended: true };
   }
   const left = Date.parse(window.standardClosesAt ?? "") - now;
   if (!Number.isFinite(left)) return hidden;

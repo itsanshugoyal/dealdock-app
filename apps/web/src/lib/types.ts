@@ -1,4 +1,5 @@
 import type {
+  NextStep,
   AudioAttachment,
   CreatorKnowledge,
   KnowledgeResponse,
@@ -37,10 +38,12 @@ import type {
   ReviewLinkRequest,
   DeliverableStatus,
   Insights,
+  DealHistoryEntry,
   InvoiceCreateRequest,
   InvoiceDto,
   InvoicePaidRequest,
   InvoicePaidResponse,
+  InvoiceVoidRequest,
   LeadEventDto,
   LeadSourceCreated,
   LeadSourceCreateRequest,
@@ -78,6 +81,10 @@ export interface DeliverablePatch {
   draftDueAt?: string | null;
   goLiveAt?: string | null;
   revisionsUsed?: number | null;
+  /** How an approval marked by hand arrived. Required with status approved: the API refuses it without. */
+  approvedVia?: "chat" | "call" | "email";
+  /** Brief items ticked for this piece. */
+  checked?: string[];
 }
 
 /**
@@ -186,6 +193,11 @@ export interface DemoThread {
   exclusivities?: ExclusivityNote[];
   /** Docky's read of the newest money message (thread detail only; absent while the dealRead flag is off). */
   dealRead?: DealReadDto | null;
+  /**
+   * The row's next step as the API (or the demo store) worked it out with core nextStep, Docky's read and the
+   * draft's missing facts included; absent from an older API. Read it through lib/next-step rowNextStep.
+   */
+  nextStep?: NextStep | null;
   messages: DemoMessage[];
   draft: DraftDto | null;
 }
@@ -392,6 +404,8 @@ export interface AppSnapshot {
   loadedAt: number | null;
   /** GET /threads/:id per thread id. */
   details: Record<string, Slice<DemoThread>>;
+  /** GET /deals/:id/history per deal id (flag dealsWorkspace), loaded when a deal is opened. */
+  dealHistory: Record<string, Slice<DealHistoryEntry[]>>;
   closed: Slice<DemoThread[]>;
   ledgerView: Slice<LedgerView>;
   /** GET /deals: open (or all) deals, optionally for one creator. */
@@ -452,6 +466,8 @@ export interface AppStoreApi {
   getSnapshot(): AppSnapshot;
   init(): Promise<void>;
   refresh(): Promise<void>;
+  /** A light, silent refetch of what the open page reads; never throws, never shows loading. */
+  refreshLive(): Promise<void>;
 
   // Threads
   loadThread(threadId: string): Promise<DemoThread | null>;
@@ -460,6 +476,8 @@ export interface AppStoreApi {
   chooseAlternative(threadId: string, request: ChooseAlternativeRequest): Promise<DraftDto>;
   send(threadId: string, finalText: string, options?: { asVoice?: boolean }): Promise<SendResult>;
   setState(threadId: string, state: ThreadState): Promise<unknown>;
+  /** "I sent it in Instagram": records that the creator answered outside DealDock and moves the conversation to waiting. Sends nothing. */
+  markSentElsewhere(threadId: string): Promise<unknown>;
   dismissNudge(threadId: string): Promise<unknown>;
   closeDeal(threadId: string, amountMinor: number, dealType: DealType, options?: { note?: string; idempotencyKey?: string }): Promise<unknown>;
   review(classificationOrThreadId: string, outcome: "confirmed" | "overridden", label?: ClassificationLabel): Promise<unknown>;
@@ -515,8 +533,17 @@ export interface AppStoreApi {
   loadBillingProfile(igAccountId?: string): Promise<BillingProfileResponse | null>;
   saveBillingProfile(input: BillingProfileInput, igAccountId?: string): Promise<BillingProfileDto>;
   createInvoice(dealId: string, request: InvoiceCreateRequest): Promise<InvoiceDto>;
-  voidInvoice(invoiceId: string): Promise<InvoiceDto>;
+  /** Withdraws an unpaid invoice, with an optional private reason. */
+  voidInvoice(invoiceId: string, request?: InvoiceVoidRequest): Promise<InvoiceDto>;
   markInvoicePaid(invoiceId: string, request: InvoicePaidRequest): Promise<InvoicePaidResponse>;
+  /** "Mark reminded": the creator sent a payment reminder themselves. Records when; nothing is sent. */
+  markInvoiceReminded(invoiceId: string): Promise<InvoiceDto>;
+
+  // A deal's History and the dated notes in it (flag dealsWorkspace)
+  loadDealHistory(dealId: string): Promise<DealHistoryEntry[] | null>;
+  addDealNote(dealId: string, body: string): Promise<void>;
+  updateDealNote(dealId: string, noteId: string, body: string): Promise<void>;
+  deleteDealNote(dealId: string, noteId: string): Promise<void>;
 
   // Offers
   loadOffers(): Promise<OfferDto[] | null>;
@@ -553,10 +580,14 @@ export interface AppStoreApi {
   confirmPostSuggestion(id: string): Promise<DealDto>;
   /** No: the post isn't asked about again. */
   dismissPostSuggestion(id: string): Promise<void>;
+  /** Undo of dismissPostSuggestion: Docky asks about the post again. */
+  restorePostSuggestion(id: string): Promise<void>;
   /** Flag paymentDetection: messages that read like a payment, matched to the deal they pay. */
   loadPaymentHints(): Promise<PaymentHintDto[] | null>;
   /** "Not a payment": the message isn't read for one again. */
   dismissPaymentHint(id: string): Promise<void>;
+  /** Undo of dismissPaymentHint: the message is read for a payment again. */
+  restorePaymentHint(id: string): Promise<void>;
   /** Revenue › Year and tax (flag revenueReports): a range of months, for one creator when given. Not a slice: each range loads on its own. */
   loadRevenueReport(range: ReportRange, igAccountId?: string): Promise<RevenueReportDto>;
   /** About you (flag creatorKnowledge); without an account, the solo creator's. */

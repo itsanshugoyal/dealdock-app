@@ -85,6 +85,12 @@ export interface InboxRow {
   scamReason: string | null;
   /** Coach pipeline stage as stored; null shows as "lead" on coaching and course conversations (core pipelineStage). Absent from older APIs. */
   leadStage?: LeadStage | null;
+  /**
+   * The one next step this row suggests (core nextStep), as a code: the web owns the words. Worked out from the row,
+   * Docky's stored read (only while dealRead is on, never for a likely scam) and the latest draft's missing facts.
+   * Never "reconnect": accounts aren't on the row, so the web adds that rule. Absent from older APIs.
+   */
+  nextStep?: import("./next-step").NextStep | null;
 }
 
 /** GET /inbox?state=open|waiting|closed&label=&q=&limit=(1-200, default 100)&cursor= */
@@ -637,6 +643,11 @@ export interface DealDeliverable {
   metrics?: DeliverableMetrics | null;
   /** When those results were read. */
   metricsAt?: string | null;
+  /** How the brand's approval arrived: through the review link, or marked by hand after a chat, a call or an email. */
+  approvedVia?: "link" | "chat" | "call" | "email" | null;
+  approvedAt?: string | null;
+  /** Brief items ticked for this piece (BRIEF_ITEM_IDS); replaces the deal-wide brief.checked for a piece that has it. */
+  checked?: string[];
 }
 
 export interface DealTerms {
@@ -649,6 +660,16 @@ export interface DealTerms {
   exclusivity: string | null;
   exclusivityEndsAt: string | null;
   revisionsIncluded: number | null;
+  /** "No limit" on revisions: true forces revisionsIncluded to null. Separate from "not agreed" (both unset). */
+  revisionsUnlimited?: boolean;
+  /** Paise, an integer of 0 or more: a fee recorded with the usage rights. Not added to the deal's fee. */
+  usageFeeMinor?: number | null;
+  /** Who reviews and who "Ask …" addresses ("Riya"); at most 60 characters. */
+  contactName?: string | null;
+  /** Days after posting that results are due; the default (7, a story 1) when unset. 0–60. */
+  resultsDueDays?: number | null;
+  /** "@punerunexpo": post as a collab with this handle. */
+  collabWith?: string | null;
   /** Upfront share, 0–100. */
   advancePercent: number | null;
   /** Days the payer has after being asked ("net 30"). */
@@ -713,6 +734,9 @@ export interface DealDto {
   usageHandledAt?: string | null;
   /** When the creator pitched this brand again or said "Not now" to the renewal prompt; null until then. */
   renewalHandledAt?: string | null;
+  /** Why the deal was cancelled (private to the workspace), and when. Cleared when it is reopened. */
+  cancelReason?: string | null;
+  cancelledAt?: string | null;
   /** Flag brandReview: the approval links made for this deal's deliverables, oldest first. Absent while the flag is off. */
   reviews?: import("./brand-review").ReviewLinkDto[];
 }
@@ -773,6 +797,8 @@ export interface DealUpdateRequest {
   terms?: Partial<DealTerms>;
   dueAt?: string | null;
   stage?: Exclude<DealStage, "paid">;
+  /** A private reason, only with stage "cancelled" (400 otherwise), at most 300 characters. */
+  cancelReason?: string | null;
 }
 
 /** POST /deals/:id/paid — one Revenue entry for what its paid invoices left (the whole fee without invoices). 409 deal_has_open_invoices while an invoice is unpaid. */
@@ -988,8 +1014,27 @@ export interface InvoiceDto {
   receivedMinor: number | null;
   tdsMinor: number | null;
   voidedAt: string | null;
+  /** Why it was withdrawn: private to the workspace, never printed. */
+  voidReason: string | null;
+  /** When the creator marked that they sent a reminder themselves (DealDock sends none). */
+  lastRemindedAt: string | null;
+  /** What arrived against it, oldest first: an invoice can hold several (a part, then the rest). */
+  payments: InvoicePaymentDto[];
+  /** What it has been paid so far: received plus TDS across its payments. */
+  paidGrossMinor: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One payment on an invoice; deleting its ledger entry undoes it. */
+export interface InvoicePaymentDto {
+  id: string;
+  paidAt: string;
+  receivedMinor: number;
+  tdsMinor: number | null;
+  /** The fee part of it, as its Revenue entry counts it. */
+  revenueMinor: number;
+  ledgerEntryId: string;
 }
 
 /** POST /deals/:id/invoices */
@@ -1006,15 +1051,68 @@ export interface InvoicesResponse {
   invoices: InvoiceDto[];
 }
 
-/** POST /invoices/:id/paid — received defaults to the total less TDS. A retry with the same key returns the same result. */
+/**
+ * POST /invoices/:id/paid — received defaults to what is left of the total, less TDS. A retry with the
+ * same key returns the same result; the same key with other values is a 409.
+ */
 export interface InvoicePaidRequest extends DealPaidInput {
   idempotencyKey: string;
+  /** Default true. False is "Only part arrived": a payment short of what is left keeps the invoice open. */
+  close?: boolean;
 }
 
-/** The paid invoice and its deal, which is paid once its paid invoices cover the fee. */
+/** The invoice and its deal (paid once its paid invoices cover the fee), and the payment this call recorded. */
 export interface InvoicePaidResponse {
   invoice: InvoiceDto;
   deal: DealDto;
+  /** What this call recorded, for Undo: delete its ledger entry. */
+  payment: InvoicePaymentDto;
+}
+
+/** POST /invoices/:id/void — a private reason, at most 300 characters. */
+export interface InvoiceVoidRequest {
+  reason?: string | null;
+}
+
+// ── A deal's History: what happened and when, with the creator's own dated notes ──
+
+export type DealHistoryKind =
+  | "deal.created" | "deal.updated" | "deal.cancelled" | "deal.paid"
+  | "piece.status" | "piece.posted" | "piece.results"
+  | "invoice.created" | "invoice.paid" | "invoice.part_paid" | "invoice.voided" | "invoice.reminded"
+  | "review.link_created" | "review.approved" | "review.changes_requested" | "review.link_revoked"
+  | "docky.payment_seen" | "docky.post_seen" | "note";
+
+/** The History filter: brand is review.*, money is invoice.* and deal.paid, docky is docky.*. Notes show only under all. */
+export type DealHistoryFilter = "all" | "brand" | "money" | "docky";
+
+export interface DealHistoryEntry {
+  id: string;
+  at: string;
+  kind: DealHistoryKind;
+  actor: "you" | "teammate" | "brand" | "docky";
+  /** A teammate's, or the brand reviewer's, name. */
+  actorName: string | null;
+  /** What the words need: amounts in minor units, an invoice number, a piece label, a round, a reason, a note's body. */
+  data: Record<string, string | number | null>;
+  /** Set on a note: what to edit or delete. */
+  noteId?: string;
+}
+
+/** GET /deals/:id/history — newest first. */
+export interface DealHistoryResponse {
+  entries: DealHistoryEntry[];
+}
+
+/** POST /deals/:id/notes — a retry with the same key returns the same note. */
+export interface DealNoteCreateRequest {
+  body: string;
+  idempotencyKey: string;
+}
+
+/** PATCH /deals/:id/notes/:noteId */
+export interface DealNoteUpdateRequest {
+  body: string;
 }
 
 // ── Renewals: pitch a brand that paid again (core renewalsDue) ─────────────

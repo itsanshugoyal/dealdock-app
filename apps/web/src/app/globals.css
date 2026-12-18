@@ -113,9 +113,22 @@
   --dd-fs-button: 16px; --dd-lh-button: 22px;
   --dd-fs-money-hero: 44px; --dd-lh-money-hero: 48px;
   --dd-fs-money-row: 15px; --dd-lh-money-row: 20px;
-  /* Shell metrics */
+  /* Shell metrics: the phone's tab bar; the desk's rail and top bar (md and up). */
   --dd-tabbar-h: 58px;
-  --dd-sidebar-w: 240px;
+  --dd-rail-w: 78px;
+  --dd-topbar-h: 56px;
+  /* The desk's rail (frame, 16 Dec): near-black in both themes, like the hero cards. Idle items are
+     light text at about 58%, the active one white on a lighter tile with its icon in the brand orange
+     (the dark theme's, which reads on near-black). In the dark theme the rail sits a step lighter than
+     the page, with a hairline edge, so it never merges into the canvas. */
+  --dd-rail: #0F0F13;
+  --dd-rail-edge: transparent;
+  --dd-on-rail: #FFFFFF;
+  --dd-rail-idle: rgba(255, 255, 255, 0.58);
+  --dd-rail-hover: rgba(255, 255, 255, 0.07);
+  --dd-rail-active: rgba(255, 255, 255, 0.11);
+  --dd-rail-accent: #FF8A4C;
+  --dd-rail-focus: #6EA8FF;
 }
 
 @media (min-width: 768px) {
@@ -202,6 +215,8 @@
     --dd-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.35);
     --dd-shadow-2: 0 2px 8px -2px rgba(0, 0, 0, 0.6), 0 16px 40px -8px rgba(0, 0, 0, 0.7);
     --dd-shadow-3: 0 4px 16px -4px rgba(0, 0, 0, 0.7), 0 32px 80px -16px rgba(0, 0, 0, 0.8);
+    --dd-rail: #141418;
+    --dd-rail-edge: rgba(255, 255, 255, 0.08);
   }
 }
 :root[data-theme="dark"] {
@@ -270,12 +285,16 @@
   --dd-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.35);
   --dd-shadow-2: 0 2px 8px -2px rgba(0, 0, 0, 0.6), 0 16px 40px -8px rgba(0, 0, 0, 0.7);
   --dd-shadow-3: 0 4px 16px -4px rgba(0, 0, 0, 0.7), 0 32px 80px -16px rgba(0, 0, 0, 0.8);
+  --dd-rail: #141418;
+  --dd-rail-edge: rgba(255, 255, 255, 0.08);
 }
 
 @theme inline {
   --color-canvas: var(--dd-canvas);
   --color-surface: var(--dd-surface);
   --color-surface-raised: var(--dd-surface-raised);
+  /* The inbox list column: a step lighter than the canvas, so the selected row reads as a card (Inbox redesign). */
+  --color-list: color-mix(in oklab, var(--dd-canvas) 40%, var(--dd-surface));
   --color-inset: var(--dd-inset);
   --color-fill: var(--dd-fill);
   --color-hairline: var(--dd-hairline);
@@ -341,6 +360,14 @@
   --color-label-personal-tint: var(--dd-label-personal-tint);
   --color-label-uncertain: var(--dd-label-uncertain);
   --color-label-uncertain-tint: var(--dd-label-uncertain-tint);
+  --color-rail: var(--dd-rail);
+  --color-rail-edge: var(--dd-rail-edge);
+  --color-on-rail: var(--dd-on-rail);
+  --color-rail-idle: var(--dd-rail-idle);
+  --color-rail-hover: var(--dd-rail-hover);
+  --color-rail-active: var(--dd-rail-active);
+  --color-rail-accent: var(--dd-rail-accent);
+  --color-rail-focus: var(--dd-rail-focus);
 
   --font-sans: var(--font-geist-sans), var(--font-noto-devanagari), -apple-system, "Segoe UI", system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), var(--font-noto-devanagari), ui-monospace, monospace;
@@ -440,6 +467,10 @@
   }
   @media (display-mode: standalone) {
     html { overscroll-behavior-y: contain; }
+  }
+  /* The desk's top bar is sticky: an anchor (/settings#billing, Today's finds) lands below it, not under it. */
+  @media (min-width: 768px) {
+    html { scroll-padding-top: calc(var(--dd-topbar-h) + 8px); }
   }
   :focus-visible {
     outline: 2px solid var(--dd-focus);
@@ -550,35 +581,49 @@
     max-width: 100%;
     max-height: 92dvh;
     border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    /* The closed state is the exit state: without it a closing sheet stayed fully visible for the
+       transition's length and then vanished, which read as a lag before it closed. */
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(100%);
     transition:
       transform var(--dd-dur-sheet) var(--ease-dd-sheet),
       opacity var(--dd-dur-fade) var(--ease-dd-standard),
       overlay var(--dd-dur-sheet) allow-discrete,
       display var(--dd-dur-sheet) allow-discrete;
   }
-  .dd-sheet[open] { display: flex; flex-direction: column; }
+  .dd-sheet[open] { display: flex; flex-direction: column; transform: translateY(0); }
   .dd-sheet::backdrop {
     background: var(--dd-scrim);
-    opacity: 1;
+    opacity: 0;
     transition: opacity var(--dd-dur-sheet) var(--ease-dd-standard), overlay var(--dd-dur-sheet) allow-discrete, display var(--dd-dur-sheet) allow-discrete;
   }
+  .dd-sheet[open]::backdrop { opacity: 1; }
   @starting-style {
     .dd-sheet[open] { transform: translateY(100%); }
     .dd-sheet[open]::backdrop { opacity: 0; }
   }
+  /* Record a deal is a form of its own: full screen on phones (11 · B6), a panel from the right on larger screens. */
+  @media (max-width: 767.98px) {
+    .dd-sheet[data-placement="drawer"] { height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  }
   @media (min-width: 768px) {
     .dd-sheet { border: 1px solid var(--dd-hairline); }
-    .dd-sheet[data-placement="side"] {
+    .dd-sheet[data-placement="side"],
+    .dd-sheet[data-placement="drawer"] {
       inset: 0 0 0 auto;
       width: 460px;
       height: 100dvh;
       max-height: 100dvh;
       border-radius: var(--radius-card) 0 0 var(--radius-card);
+      transform: translateX(32px);
+      opacity: 0;
     }
+    .dd-sheet[data-placement="drawer"] { width: 560px; }
+    .dd-sheet[data-placement="side"][open],
+    .dd-sheet[data-placement="drawer"][open] { transform: none; opacity: 1; }
     @starting-style {
-      .dd-sheet[data-placement="side"][open] { transform: translateX(32px); opacity: 0; }
+      .dd-sheet[data-placement="side"][open],
+      .dd-sheet[data-placement="drawer"][open] { transform: translateX(32px); opacity: 0; }
     }
     .dd-sheet[data-placement="center"],
     .dd-sheet[data-placement="dialog"],
@@ -590,7 +635,12 @@
       height: fit-content;
       max-height: 84vh;
       border-radius: var(--radius-sheet);
+      transform: scale(0.97);
+      opacity: 0;
     }
+    .dd-sheet[data-placement="center"][open],
+    .dd-sheet[data-placement="dialog"][open],
+    .dd-sheet[data-placement="palette"][open] { transform: none; opacity: 1; }
     .dd-sheet[data-placement="dialog"] { max-width: 420px; }
     .dd-sheet[data-placement="palette"] { max-width: 640px; margin-top: 14vh; }
     @starting-style {
@@ -601,7 +651,10 @@
   @media (max-width: 767.98px) {
     .dd-sheet[data-placement="palette"] { inset: 0; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   }
-  .dd-sheet[data-placement="palette"][open] { transition: none; }
+  /* The palette opens and closes at once, in both directions. */
+  .dd-sheet[data-placement="palette"],
+  .dd-sheet[data-placement="palette"][open],
+  .dd-sheet[data-placement="palette"]::backdrop { transition: none; }
 
   .dd-popover {
     margin: 0;
@@ -688,5 +741,31 @@
   .dd-drain { animation-duration: var(--dd-drain, 5s) !important; }
 }
 
-/* Today's briefing: a soft wash of Docky's tint behind him, top left (DESIGN §4). */
-.dd-briefing { background-image: radial-gradient(90% 120% at 0% 0%, color-mix(in oklab, var(--dd-docky-tint) 85%, transparent) 0%, transparent 55%); }
+/* Today's hero: a warm wash of Docky's colour from the bottom left, where he stands, fading into the surface (DESIGN §4). */
+.dd-today-hero {
+  background-color: var(--dd-surface);
+  background-image:
+    radial-gradient(110% 160% at 0% 100%, color-mix(in oklab, var(--dd-docky) 17%, var(--dd-surface)) 0%, transparent 50%),
+    linear-gradient(110deg, color-mix(in oklab, var(--dd-docky-tint) 75%, var(--dd-surface)) 0%, var(--dd-surface) 62%);
+}
+/* Docky's finds: his tint behind the header only, so the rows stay a plain list. */
+.dd-finds-head { background-image: linear-gradient(90deg, color-mix(in oklab, var(--dd-docky-tint) 75%, var(--dd-surface)) 0%, var(--dd-surface) 50%); }
+
+/* Inbox redesign (design guide 10 · D): a pill appearing (140 ms), rows sliding in after "Show" (340 ms) and tinted for 2 s, and the
+   next conversation fading in. Reduced motion: the global rule above shortens every animation, so these become a plain fade. */
+@keyframes dd-fade-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes dd-row-in { from { opacity: 0; transform: translateY(-10px); max-height: 0; } to { opacity: 1; transform: none; max-height: 12rem; } }
+@keyframes dd-row-tint { from { background-color: var(--dd-brand-tint); } to { background-color: transparent; } }
+.dd-fade-in { animation: dd-fade-in var(--dd-dur-fade) var(--ease-dd-standard) both; }
+.dd-row-new { animation: dd-row-in var(--dd-dur-sheet) var(--ease-dd-standard) both; }
+.dd-row-new > a { animation: dd-row-tint 2s var(--ease-dd-standard) both; }
+@media (prefers-reduced-motion: reduce) {
+  .dd-row-new { animation-name: dd-fade-in; }
+}
+
+/* Today (design guide 09 · H): what Docky found joins the money line over 520 ms; reduced motion shows the final state. */
+@keyframes dd-found-in { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 0.9; } }
+.dd-found-bar { transform-box: fill-box; transform-origin: bottom; animation: dd-found-in 520ms var(--ease-dd-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .dd-found-bar { animation: none; }
+}

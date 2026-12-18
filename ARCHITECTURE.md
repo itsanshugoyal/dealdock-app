@@ -135,6 +135,8 @@ Organization ─┬─< Seat >── User (Clerk identity)
 
 **`LedgerEntry`** — the product's soul (PRD §6.7). `threadId`, `dealType`, `amountMinor`, `currencyCode` (denormalized from org at write time — org currency changes never rewrite history), `closedAt`, `createdBySeatId`, `note`, soft-delete via `deletedAt` (refund handling). Monthly rollups computed, not stored.
 
+**`InvoicePayment`, `DealNote` (deals redesign, 17 December)** — `InvoicePayment` is one payment against one invoice (`invoiceId`, `amountMinor` received, `tdsMinor` withheld, `receivedAt`, `via`): an invoice is paid when its payments plus TDS cover its total, so an advance can arrive in parts and "Reached your bank" and "TDS they held" are sums over rows, never stored totals. A void is refused (`409 invoice_has_payments`) while payments exist. `DealNote` is a private, org-scoped note on a deal (`dealId`, `seatId`, `body`), edited and deleted by its author. Both are behind `dealsWorkspace`; the invoice routes keep their own `invoices` flag.
+
 **`PushSubscription`** — per seat: Web Push endpoint + keys (VAPID), `notificationPrefs` (high-value DM / nudge due / weekly summary, individually toggleable — PRD §6.8), `quietHours` derived from org timezone.
 
 **`VoiceProfile`** — per IgAccount. `enabled` (creators can turn drafting off, §6.9), `styleCard` (JSONB: greeting, sentence length, formality, signoff, characteristic phrases — assembled from consented sent-DM samples §6.4), `sampleMessageIds`, `refreshedAt`, `version`.
@@ -269,14 +271,28 @@ REST, JSON, zod-validated at the boundary, typed client generated into `packages
 POST   /webhooks/instagram          # Meta webhook (signature-verified, unauthenticated)
 POST   /webhooks/razorpay           # billing events (signature-verified)
 
+GET    /deals/:id/history           # one deal's history, newest first: payments, invoices, brand answers,
+                                    # posts and what Docky saw, read from the audit log and the rows above
+                                    # (flag dealsWorkspace; Docky rows only while a detection flag is on)
+POST   /deals/:id/notes             # private deal notes (PATCH/DELETE /deals/:id/notes/:noteId)
+POST   /posts/suggestions/:id/restore, POST /deals/payment-hints/:messageId/restore
+                                    # undo "Not this" / "Not a payment" (audit actions post.restored and
+                                    # payment_hint.restored); detection flags apply
+
 GET    /inbox                       # Revenue Inbox: sort=value|recent|oldest_unread|confidence,
                                     # filters: label, age, unreplied (§6.3)
+                                    # each row may carry nextStep: a code from core nextStep()
+                                    # (never display text), from the stored deal-read extract (only
+                                    # while dealRead is on, never for a likely scam) and the latest
+                                    # draft's missingFacts, in two batched LATERAL queries plus
+                                    # offers and voice rules once per page; older clients ignore it
 GET    /threads/:id                 # full thread + messages + current draft
 POST   /threads/:id/draft           # (re)generate draft on demand (<5s path)
 POST   /threads/:id/send            # THE SEND GATE — see below
 POST   /threads/:id/close           # Mark closed for [amount] → LedgerEntry (§5.4)
 PATCH  /threads/:id                 # state: open|waiting|closed (waiting starts nudge clock)
 POST   /threads/:id/nudge/dismiss   # keep waiting, silence this nudge
+POST   /threads/:id/sent-elsewhere  # "I sent it in Instagram": records that the person replied there (waiting, discards ready drafts, audit thread.sent_elsewhere). Sends nothing
 
 GET    /review-queue                # uncertain classifications (§6.5)
 POST   /classifications/:id/review  # { outcome: confirm | override, label? }

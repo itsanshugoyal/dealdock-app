@@ -38,6 +38,7 @@ export function emptySnapshot(state: LoadState, epoch = 0): AppSnapshot {
     epoch,
     loadedAt: null,
     details: {},
+    dealHistory: {},
     closed: IDLE,
     ledgerView: IDLE,
     deals: IDLE,

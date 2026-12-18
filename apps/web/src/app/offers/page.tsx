@@ -7,6 +7,7 @@ import { dealTypeText } from "../../lib/format";
 import { errorMessage } from "../../lib/snapshot";
 import { appStore, useCan, useFeature, useMoneyContext, useOffers, useSettings } from "../../lib/use-demo";
 import { LargeTitle } from "../../components/kit";
+import { StudioTabs } from "../../components/studio-tabs";
 import { Disclosure } from "../../components/sheet-parts";
 import { Button, buttonClasses } from "../../components/ui/button";
 import { formatMoney } from "../../components/ui/money-value";
@@ -52,6 +53,7 @@ export default function OffersPage() {
   return (
     <div className="mx-auto w-full max-w-[1200px] pb-12">
       <LargeTitle
+        nav={<StudioTabs />}
         eyebrow="Your rate card"
         title="Offers"
         subtitle="Keep prices, availability and links ready for the replies you approve."
@@ -136,7 +138,7 @@ function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; hand
   };
 
   return (
-    <section aria-labelledby="rate-card-title" className="mb-5 rounded-card bg-surface p-4 shadow-card sm:p-5">
+    <section id="rate-card" aria-labelledby="rate-card-title" className="mb-5 scroll-mt-6 rounded-card bg-surface p-4 shadow-card sm:p-5">
       {/* Wide screens: what it is on the left, the creator and the one action on the right. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="flex min-w-0 flex-1 basis-[300px] items-start gap-3">

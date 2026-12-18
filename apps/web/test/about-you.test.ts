@@ -53,7 +53,7 @@ describe("the setup card's About you step", () => {
   it("appears only while the flag is on, optional, done once a section is filled", () => {
     expect(setupChecklist(base).map((step) => step.id)).not.toContain("about");
     expect(setupChecklist({ ...base, aboutFilled: null }).map((step) => step.id)).not.toContain("about");
-    expect(setupChecklist({ ...base, aboutFilled: 0 }).at(-1)).toEqual({ id: "about", label: "Tell Docky about you", href: "/about-you", done: false, optional: true });
+    expect(setupChecklist({ ...base, aboutFilled: 0 }).at(-1)).toEqual({ id: "about", label: "Tell Docky about you", detail: "Optional · sharper drafts and rates", cta: "Start", short: "About you", href: "/about-you", done: false, optional: true });
     expect(setupChecklist({ ...base, aboutFilled: 2 }).at(-1)).toMatchObject({ id: "about", done: true });
   });
 });

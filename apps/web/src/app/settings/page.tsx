@@ -10,7 +10,7 @@ import { agoText, formatDate, pluralize, roleText, tierText } from "../../lib/fo
 import { useMinuteClock } from "../../lib/keyboard";
 import { SETTINGS_GROUPS, settingsGroupFor, visibleSettingsSections, type SettingsGroupId } from "../../lib/settings-sections";
 import { errorMessage } from "../../lib/snapshot";
-import { DEMO_PREVIEWS, setDemoPreview } from "../../lib/demo-previews";
+import { DEMO_PREVIEWS, setAllDemoPreviews, setDemoPreview } from "../../lib/demo-previews";
 import { IS_DEMO_MODE, appStore, useApp, useBilling, useFeatures, useCan, useCommentLeads, useDataSummary, useEmailAccounts, useIgnoreList, useMe, useMoneyContext, useNotificationPrefs, useOnboarding, useSeats, useSettings } from "../../lib/use-demo";
 import type { EmailAccountView } from "../../lib/types";
 import { EMAIL_ERRORS } from "../../lib/onboarding-flow";
@@ -117,7 +117,7 @@ export default function SettingsPage() {
           </Select>
         </div>
         <nav aria-label="Settings sections" className="hidden lg:block">
-          <div className="sticky top-6 flex flex-col gap-4">
+          <div className="sticky top-[calc(var(--dd-topbar-h)+24px)] flex flex-col gap-4">
             {SETTINGS_GROUPS.map((item) => (
               <div key={item.id}>
                 <a href={`#${item.id}`} onClick={(event) => { event.preventDefault(); go(item.id); }} aria-current={group === item.id && !activeSection ? "page" : undefined} className={cx("flex min-h-10 items-center rounded-xl px-3 text-[14px] font-semibold focus-visible:outline-2 focus-visible:outline-info", group === item.id ? "bg-surface text-ink shadow-card" : "text-ink-2 hover:bg-inset hover:text-ink")}>{item.label}</a>
@@ -948,8 +948,14 @@ function AppearanceSection() {
 /** Demo mode only: try features that are still off by default, on the demo's fictional data. */
 function PreviewsSection() {
   const features = useFeatures();
+  const allOn = DEMO_PREVIEWS.every((preview) => features[preview.name]);
   return (
-    <Group id="previews" title="Previews" description="Only in this demo. In a workspace, DealDock turns these on when they're ready.">
+    <Group
+      id="previews"
+      title="Previews"
+      description="Only in this demo, and kept in this browser. In a workspace, DealDock turns these on when they're ready."
+      action={<Button size="sm" variant="secondary" onClick={() => { setAllDemoPreviews(!allOn); void appStore.refresh(); }}>{allOn ? "Turn all off" : "Turn all on"}</Button>}
+    >
       <div className="flex flex-col gap-4 px-4 py-4 md:px-5">
         {DEMO_PREVIEWS.map((preview) => (
           <Switch key={preview.name} checked={features[preview.name]} label={preview.label} description={preview.description}

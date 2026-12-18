@@ -41,7 +41,7 @@ test.describe("live product critical path", () => {
     const beforeResponse = await page.request.get("/api/dev/dashboard");
     expect(beforeResponse.ok()).toBeTruthy();
     const before = await beforeResponse.json() as { mtdRecoveredMinor: number; mtdDealCount: number };
-    await page.getByRole("button", { name: "Record a deal", exact: true }).click();
+    await page.getByRole("button", { name: "Record deal", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Record a deal" });
     await expect(sheet).toBeVisible();
     await sheet.getByLabel("What", { exact: true }).fill("E2E brand collaboration");

@@ -12,8 +12,8 @@ export interface SheetProps {
   /** Visible h2, and the dialog's accessible name: the name always matches what people see (WCAG 2.5.3). */
   title: ReactNode;
   description?: ReactNode;
-  /** Desktop placement: "side" (440 px reference panel) or "center" (480 px form). Phones always get a bottom sheet. */
-  placement?: "side" | "center" | "dialog";
+  /** Desktop placement: "side" (460 px reference panel), "drawer" (a 560 px form from the right) or "center" (480 px form). Phones always get a bottom sheet. */
+  placement?: "side" | "drawer" | "center" | "dialog";
   /** Sticky footer actions (safe-area padded). */
   footer?: ReactNode;
   /** When true, closing asks "Discard changes?" inside the sheet instead of closing. */
@@ -55,6 +55,16 @@ export function Sheet({ open, onClose, title, description, placement = "center",
     }
   }, [open]);
 
+  // A sheet that is only mounted while it is wanted (`{asking && <Sheet open />}`) leaves with its dialog still open, so
+  // the native close never runs: give focus back to what opened it then too.
+  useEffect(() => {
+    const node = dialog.current;
+    return () => {
+      const target = returnTo.current;
+      if (node?.open && target instanceof HTMLElement && target.isConnected) queueMicrotask(() => target.focus());
+    };
+  }, []);
+
   // Initial focus once the content has mounted.
   useEffect(() => {
     if (!open || !mounted) return;
@@ -84,7 +94,7 @@ export function Sheet({ open, onClose, title, description, placement = "center",
         const target = returnTo.current;
         if (target instanceof HTMLElement && target.isConnected) target.focus();
         // Keep content through the exit transition, then unmount.
-        setTimeout(() => { if (!dialog.current?.open) setMounted(false); }, 300);
+        setTimeout(() => { if (!dialog.current?.open) setMounted(false); }, 360);
       }}
       onPointerDown={(event) => { pressedOnBackdrop.current = event.target === dialog.current; }}
       onClick={(event) => { if (pressedOnBackdrop.current && event.target === dialog.current) requestClose(); }}

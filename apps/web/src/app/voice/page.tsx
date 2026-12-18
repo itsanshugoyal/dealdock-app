@@ -9,6 +9,7 @@ import { useMinuteClock } from "../../lib/keyboard";
 import { errorMessage } from "../../lib/snapshot";
 import { appStore, useApp, useCan, useVoice } from "../../lib/use-demo";
 import { Group, HeroCard, LargeTitle, ListenButton, Tag, VoiceProvenance } from "../../components/kit";
+import { StudioTabs } from "../../components/studio-tabs";
 import { usePoll } from "../../components/use-poll";
 import { VoiceRecorderSheet } from "../../components/voice-recorder";
 import { Button } from "../../components/ui/button";
@@ -70,6 +71,7 @@ function Voice() {
   return (
     <div className="mx-auto w-full max-w-[1200px] pb-12">
       <LargeTitle
+        nav={<StudioTabs />}
         eyebrow={studio ? (studio.accounts.length > 1 ? "Writing and speaking" : `@${studio.handle}`) : " "}
         title="Your voice"
         subtitle="Your writing examples, learned rules and reply previews, in one place."

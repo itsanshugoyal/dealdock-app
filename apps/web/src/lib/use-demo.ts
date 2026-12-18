@@ -190,6 +190,15 @@ export function useThread(threadId: string | null | undefined) {
   } satisfies { thread: DemoThread | null; row: DemoThread | null; status: string; error: string | null; notFound: boolean };
 }
 
+/** A deal's History (flag dealsWorkspace), loaded when the card mounts and kept fresh by the store's own writes. */
+export function useDealHistory(dealId: string, enabled = true) {
+  const snapshot = useApp();
+  useEffect(() => {
+    if (enabled) void appStore.loadDealHistory(dealId);
+  }, [dealId, enabled, snapshot.epoch]);
+  return snapshot.dealHistory[dealId] ?? IDLE;
+}
+
 /** Permission check for the signed-in seat; `undefined` until GET /me answers (hide, never show-then-refuse). */
 export function useCan(action: PermissionAction): boolean | undefined {
   const me = useMe();

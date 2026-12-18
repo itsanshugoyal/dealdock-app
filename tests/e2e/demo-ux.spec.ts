@@ -92,15 +92,22 @@ test.describe("demo product UI regressions", () => {
     await noHorizontalOverflow(page);
     await noAxeViolations(page);
     await page.goto("/thread/t-saffron");
-    await expect(page.getByText("Replying as", { exact: false })).toContainText("@rohan.cooks");
+    // The header says whose inbox replies: "Instagram DM · as @rohan.cooks"; the name opens the sender card.
+    await expect(page.getByText("as @rohan.cooks", { exact: true })).toBeVisible();
     await noHorizontalOverflow(page);
     await noAxeViolations(page);
   });
 
   test("the channel switch lists one channel and survives opening a conversation", async ({ page }) => {
     await page.goto("/inbox");
-    await page.getByRole("radiogroup", { name: "Channel" }).getByRole("radio", { name: "Email" }).click();
+    // The channel lives in the filter, beside the title.
+    await page.getByRole("button", { name: "Filter conversations" }).click();
+    await page.getByRole("dialog", { name: "Filter conversations" }).getByRole("radiogroup", { name: "Channel" }).getByRole("radio", { name: "Email" }).click();
     await expect(page).toHaveURL(/channel=email/);
+    await page.keyboard.press("Escape");
+    // An active channel shows as a chip under the tabs, and the filter button says filters are on.
+    await expect(page.getByRole("button", { name: "Only Email. Show all channels" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Filter conversations (filters on)" })).toBeVisible();
     await expect(page.locator('[data-thread-row][data-channel="email"]').first()).toBeVisible();
     await expect(page.locator('[data-thread-row][data-channel="instagram"]')).toHaveCount(0);
     await page.locator('[data-thread-row][data-channel="email"]').first().click();
@@ -130,11 +137,17 @@ test.describe("demo product UI regressions", () => {
     test.skip(testInfo.project.name !== "mobile", "Phone-specific touch targets.");
     await page.goto("/inbox");
     const tabs = page.getByRole("tablist", { name: "Inbox views" }).getByRole("tab");
-    // The demo has comment leads, so Comments joins the five views once they load (waiting avoids counting too early).
-    await expect(tabs).toHaveCount(6);
-    // One creator picker beside the title (a menu of the three creators and "All creators").
-    const filters = page.getByRole("button", { name: /^Creator: / });
-    await expect(filters).toHaveCount(1);
+    // The demo has comment leads, so Comments joins the three views you act on once they load (waiting avoids counting too early).
+    await expect(tabs).toHaveCount(4);
+    // One creator picker and one filter beside the title.
+    const filters = page.getByRole("button", { name: /^(Creator: |Filter conversations)/ });
+    await expect(filters).toHaveCount(2);
+    // One header row, the search, then the tabs: the header ends within the top 200px of a 390×844 screen.
+    const header = await page.getByRole("tablist", { name: "Inbox views" }).boundingBox();
+    expect(header!.y + header!.height).toBeLessThanOrEqual(200);
+    // The demo's reconnect banner and the Big ones label come next, so the first conversation still starts in the top third.
+    const first = await page.locator("[data-thread-row]").first().boundingBox();
+    expect(first!.y).toBeLessThanOrEqual(280);
     for (const control of [...await tabs.all(), ...await filters.all()]) {
       const box = await control.boundingBox();
       expect(box).not.toBeNull();
@@ -145,9 +158,12 @@ test.describe("demo product UI regressions", () => {
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
-      for (const [id, text] of [["t-monsoon", /^\d+[hm] left$/], ["t-peakfuel", "Follow-up due"]] as const) {
+      // Reply next rows are built from the Inbox row's parts: Docky's next step and the one status mark stay inside the row.
+      // Reply next keeps at most seven rows, biggest first; Lumen's email row has the longest subject.
+      for (const id of ["t-monsoon", "e-lumen"] as const) {
         const row = page.locator(`[data-thread-row="${id}"]`).first();
-        for (const metadata of [row.getByText("@diya.moves", { exact: true }), row.getByText(text, { exact: true })]) {
+        const marks = id === "t-monsoon" ? [row.locator("[data-next-step]"), row.getByText(/^Reply window: \d+[hm] left$/)] : [row.locator("[data-next-step]")];
+        for (const metadata of marks) {
           await expect(metadata).toBeVisible();
           expect(await metadata.evaluate((element) => {
             const rect = element.getBoundingClientRect();
@@ -202,16 +218,18 @@ test.describe("demo product UI regressions", () => {
     const group = page.getByRole("group", { name: "Steer the draft" });
     // Four steers up front; the rest behind "More reply options".
     for (const name of ["Shorter", "Warmer", "More formal", "Add my rate"]) await expect(group.getByRole("button", { name })).toBeVisible();
-    await expect(group.getByRole("button", { name: "Ask their budget" })).toBeHidden();
-    await group.getByText("More reply options").click();
-    await expect(group.getByRole("button", { name: "Ask their budget" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Ask their budget" })).toBeHidden();
+    await group.getByRole("button", { name: "More reply options" }).click();
+    await expect(page.getByRole("menu", { name: "More reply options" }).getByRole("menuitem", { name: "Ask their budget" })).toBeVisible();
+    await page.keyboard.press("Escape");
     const composer = page.getByLabel("Review and edit before sending");
-    // A typed steer rewrites the draft; the editor says it hasn't gone anywhere.
-    await expect(page.getByRole("region", { name: "Reply draft" }).getByText("Not sent", { exact: true })).toBeVisible();
-    await group.getByLabel("Tell Docky what to change").fill("mention I'm free from the 20th");
-    await group.getByRole("button", { name: "Rewrite with this" }).click();
+    // A typed steer rewrites the draft; nothing in the tools row sends, and the footer says nothing goes without you.
+    await expect(page.getByText("Nothing sends without you", { exact: false })).toBeVisible();
+    await expect(group.getByRole("button", { name: /send/i })).toHaveCount(0);
+    await group.getByLabel("Ask Docky to change something").fill("mention I'm free from the 20th");
+    await group.getByRole("button", { name: "Rewrite", exact: true }).click();
     await expect(composer).toHaveValue(/I'm free from the 20th\./);
-    await expect(group.getByLabel("Tell Docky what to change")).toHaveValue("");
+    await expect(group.getByLabel("Ask Docky to change something")).toHaveValue("");
     await composer.fill("My edited draft stays here.");
     await page.getByRole("button", { name: "Regenerate draft" }).click();
     const alert = page.getByRole("alert").filter({ hasText: "Replace your edits" });
@@ -232,17 +250,45 @@ test.describe("demo product UI regressions", () => {
 
   test("Today prioritizes an actionable closing window", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("Possible in your creators' DMs")).toBeVisible();
-    const recommendation = page.getByRole("list", { name: "Docky's brief" }).getByRole("link", { name: /Reply to @tiffintheory\.co before the window closes/ });
-    await expect(recommendation).toHaveAttribute("href", "/thread/t-tiffin");
-    await expect(recommendation).toContainText(/left/);
+    await expect(page.getByText("In talks, your creators' DMs")).toBeVisible();
+    // Tonight: the closing reply in focus, its draft inline, a calm clock. A count beside the title, no carousel dots.
+    const tonight = page.getByRole("region", { name: /^Tonight/ });
+    await expect(tonight.getByRole("heading", { name: "Reply to Tiffin Theory" })).toBeVisible();
+    await expect(tonight).toContainText(/left · closes/);
+    await expect(tonight).toContainText("Nothing sends without you");
+    await expect(tonight).not.toContainText(/1 of \d/);
+    await expect(page.getByRole("status").filter({ hasText: /Sending to/ })).toHaveCount(0);
+    // The draft is edited and approved right here, with the usual undo: nothing went until the person pressed it.
+    await tonight.getByRole("button", { name: /^Edit the draft to Tiffin Theory/ }).click();
+    const field = tonight.getByRole("textbox", { name: "Reply to Tiffin Theory" });
+    await expect(field).toBeFocused();
+    await field.fill("Hi! Happy to run it for your team. Which date, and in person or online? – D");
+    await tonight.getByRole("button", { name: /^Approve & send your reply to Tiffin Theory/ }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Sending to @tiffin" })).toBeVisible();
+    await expect(tonight.getByRole("heading", { name: "Reply to Tiffin Theory" })).toHaveCount(0);
+    // Undo puts it back, with the edit.
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(tonight.getByRole("heading", { name: "Reply to Tiffin Theory" })).toBeVisible();
+    await expect(tonight.getByText("Which date, and in person or online?", { exact: false })).toBeVisible();
   });
 
   test("Docky briefs Today, rests on an empty list and asks for help on Check these", async ({ page }) => {
     await page.goto("/");
-    // At most three things, the broken connection first, each a link to where it gets done.
-    await expect(page.getByRole("link", { name: /Replies are paused for @ira\.wanders/ })).toHaveAttribute("href", "/settings#instagram");
-    await expect(page.getByRole("link", { name: /Reply to @tiffintheory\.co before the window closes/ })).toHaveAttribute("href", "/thread/t-tiffin");
+    // At most three things, most urgent first, each done right there; the broken connection waits under Up next.
+    const tonight = page.getByRole("region", { name: /^Tonight/ });
+    await expect(tonight.getByRole("button", { name: /^Approve & send your reply to Tiffin Theory/ })).toBeVisible();
+    await expect(tonight.getByRole("button", { name: "Reconnect @ira.wanders" })).toBeVisible();
+    // Remind opens in place: Docky drafts the reminder from the deal. TeaLeaf wrote 14 minutes ago (the Inbox's looks-paid case),
+    // so its Instagram window is open and the reminder is sent here, after approval; Mark paid opens the usual sheet.
+    await tonight.getByRole("button", { name: "Remind TeaLeaf" }).click();
+    await expect(tonight.getByText(/A quick nudge on the ₹70,800/)).toBeVisible();
+    await expect(tonight.getByRole("button", { name: /Send reminder/ })).toBeVisible();
+    await expect(tonight.getByRole("link", { name: /Copy and open Instagram/ })).toHaveCount(0);
+    await tonight.getByRole("button", { name: "Mark paid", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: /paid/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await tonight.getByRole("button", { name: "Close: Remind TeaLeaf" }).click();
+    await expect(tonight.getByText(/A quick nudge on the ₹70,800/)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "This week" })).toHaveCount(0);
     await page.goto("/ledger");
     await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
@@ -259,7 +305,9 @@ test.describe("demo product UI regressions", () => {
 
   test("closed reply windows give a truthful follow-up instruction", async ({ page }) => {
     await page.goto("/thread/t-peakfuel");
-    await expect(page.getByText("Follow up in Instagram; this reply window has closed.")).toBeVisible();
+    // The closed window is said once, by the composer; no banner repeats it (Inbox redesign, 08 · A8).
+    await expect(page.getByRole("region", { name: "Quiet for a while" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Copy and open Instagram/ })).toBeVisible();
     await expect(page.getByText("Instagram's reply window has closed.", { exact: false })).toBeVisible();
     await expect(page.getByText(/follow-up.*below|drafted below/i)).toHaveCount(0);
     await expect(page.getByLabel("Review and edit before sending")).toHaveCount(0);

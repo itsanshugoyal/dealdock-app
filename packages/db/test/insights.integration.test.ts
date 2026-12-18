@@ -124,6 +124,37 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Inbox v2, o
     expect(detail).toMatchObject({ dealSignal: null, participant: { closedTotalMinor: 75_000_00 }, rationale: "brand brief" });
   });
 
+  it("loads each row's next-step inputs in batches: the newest live draft's missing facts and, only when asked, the stored read", async () => {
+    const org = await organization("next-step");
+    const read = {
+      summary: "Launch campaign: 2 reels", asks: ["2 reels"], missing: ["Usage rights"], flags: [],
+      deliverables: [{ format: "reel" as const, count: 2 }], usage: null, exclusivity: null, budgetMinor: null, giftingOnly: false, dates: [],
+    };
+    const inbound = await db.upsertInboundMessage(org.orgId, {
+      igAccountId: org.igAccount.id, igThreadId: "thread-read", participantHandle: "buyer_read", participantIgId: `buyer-read-${org.nonce}`,
+      igMessageId: `message-read-${org.nonce}`, direction: "inbound", text: "Launch campaign, 2 reels. Rates?", sentAt: new Date(),
+    });
+    if ("skipped" in inbound) throw new Error("inbound fixture failed");
+    await db.saveClassification(org.orgId, {
+      messageId: inbound.messageId, label: "brand_deal", confidence: 0.95, language: "en", valueMinMinor: 80_000_00, valueMaxMinor: 150_000_00,
+      rationale: "brand brief", modelVersion: "test", promptVersion: "test", routedTo: "inbox", dealRead: read,
+    });
+    const plain = await commerceThread(org, "plain", "Collab?", { min: 1_000_00, max: 2_000_00 });
+    await db.setVoiceConsent(org.orgId, org.igAccount.id, org.seat.id, true);
+    await createFixtureDraft(org.orgId, { threadId: inbound.threadId, body: "Older draft", modelVersion: "test", promptVersion: "test", generationContext: { missingFacts: ["old fact"] } });
+    // A newer draft replaces it: its facts are the ones the row carries, strings only.
+    await createFixtureDraft(org.orgId, { threadId: inbound.threadId, body: "Hi!", modelVersion: "test", promptVersion: "test", generationContext: { missingFacts: ["your price for a brand deal", 42, "a delivery date"] } });
+
+    const without = await db.listInboxPage(org.orgId);
+    const row = without.rows.find((item) => item.threadId === inbound.threadId)!;
+    expect(row).toMatchObject({ draftReady: true, draftMissingFacts: ["your price for a brand deal", "a delivery date"], dealRead: null, lastOutboundAt: null });
+    expect(without.rows.find((item) => item.threadId === plain.threadId)).toMatchObject({ draftReady: false, draftMissingFacts: [], dealRead: null });
+
+    const withRead = await db.listInboxPage(org.orgId, { withDealRead: true });
+    expect(withRead.rows.find((item) => item.threadId === inbound.threadId)!.dealRead).toEqual({ extract: read, label: "brand_deal" });
+    expect(withRead.rows.find((item) => item.threadId === plain.threadId)!.dealRead).toBeNull();
+  });
+
   it("reads a row's deal signal from the same last 8 messages as the thread banner", async () => {
     const org = await organization("signal");
     const start = Date.now() - 60 * 60_000;

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { byDealUrgency, fiscalYearStartMonth, isDealOpen, isValidRange, owedTotals, presetRange, type DealDto, type DealType, type InvoiceKind, type ReportRange } from "@dealdock/core";
 import { CheckCheck, Download, Pencil, Plus, Target, Trash2, TrendingUp } from "lucide-react";
 import { openInvoice, owedAction, whoFrom } from "../../lib/deals";
 import { atHandle, dealTypeText, formatDate, pluralize } from "../../lib/format";
+import { useCommand } from "../../lib/commands";
 import { useMinuteClock } from "../../lib/keyboard";
 import { runUndoable } from "../../lib/undo";
 import { errorMessage } from "../../lib/snapshot";
@@ -54,6 +55,18 @@ function Revenue() {
   const [paying, setPaying] = useState<Paying | null>(null);
   const [invoicing, setInvoicing] = useState<{ deal: DealDto; kind?: InvoiceKind } | null>(null);
   const [adding, setAdding] = useState(false);
+  // The palette's Record a deal: here directly, or from another screen as ?record=1 (dropped once the sheet opens).
+  const recordable = (settings.data?.accounts.length ?? 0) > 0;
+  useCommand("record-sale", (detail) => { if (!detail.threadId && recordable) setAdding(true); });
+  const recordAsked = params?.get("record") === "1";
+  useEffect(() => {
+    if (!recordAsked || !settings.data) return;
+    if (recordable) setAdding(true);
+    const next = new URLSearchParams(params?.toString() ?? "");
+    next.delete("record");
+    router.replace(`/ledger${next.size ? `?${next}` : ""}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordAsked, settings.data]);
   // A deal agreed outside DealDock opens here, in a sheet: it has no conversation.
   const [opened, setOpened] = useState<string | null>(null);
   const now = useMinuteClock();

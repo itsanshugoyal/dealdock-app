@@ -16,6 +16,7 @@ export * from "./repos/drafts";
 export * from "./repos/ledger";
 export * from "./repos/revenue-report";
 export * from "./repos/deals";
+export * from "./repos/deal-history";
 export * from "./repos/lead-sources";
 export * from "./repos/invoices";
 export * from "./repos/creator-context";

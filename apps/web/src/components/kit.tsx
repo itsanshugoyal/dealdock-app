@@ -66,16 +66,19 @@ export function Logo({ size = 28, variant = "mark", className }: { size?: number
  * The page title, iOS large-title style on phones and a quiet header on desktop.
  * `eyebrow` sits above the title (a date, an account); `accessory` on the right.
  */
-export function LargeTitle({ title, eyebrow, subtitle, accessory, as: Tag = "h1", className }: {
+export function LargeTitle({ title, eyebrow, subtitle, accessory, nav, as: Tag = "h1", className }: {
   title: ReactNode;
   eyebrow?: ReactNode;
   subtitle?: ReactNode;
   accessory?: ReactNode;
+  /** Section tabs above the title, such as Studio's Voice · Offers · About you. */
+  nav?: ReactNode;
   as?: "h1" | "h2";
   className?: string;
 }) {
   return (
-    <header className={cx("px-4 pb-5 pt-5 md:px-8 md:pb-7 md:pt-9", className)}>
+    <header className={cx("px-4 pb-5 md:px-8 md:pb-7", nav ? "pt-2 md:pt-4" : "pt-5 md:pt-9", className)}>
+      {nav && <div className="mb-5 md:mb-7">{nav}</div>}
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
           {eyebrow && <p className="mb-1 text-label font-medium text-ink-3">{eyebrow}</p>}

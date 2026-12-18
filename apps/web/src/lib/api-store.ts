@@ -3,6 +3,7 @@
 import {
   checkScam,
   DEAL_TYPES,
+  nextStep as stepFor,
   EMPTY_DEAL_TERMS,
   isDealType,
   type AudioPreviewResponse,
@@ -20,6 +21,7 @@ import {
   type CurrencyCode,
   type DealCreateRequest,
   type DealDto,
+  type DealHistoryEntry,
   type DealPaidRequest,
   type DealSuggestion,
   type DealType,
@@ -42,6 +44,7 @@ import {
   type InvoiceDto,
   type InvoicePaidRequest,
   type InvoicePaidResponse,
+  type InvoiceVoidRequest,
   type LeadEventDto,
   type LeadSourceCreated,
   type LeadSourceCreateRequest,
@@ -355,6 +358,22 @@ export class ApiStore implements AppStoreApi {
     } catch (error) {
       if (this.identity === requestedFor) this.failCore(error);
     }
+  }
+
+  /**
+   * A light refresh for the page that is open (Today): threads, dashboard and ledger again,
+   * deals and what Docky noticed marked stale. Never sets `state` to loading and never throws:
+   * a failure keeps the last data and shows nothing.
+   */
+  async refreshLive(): Promise<void> {
+    if (!this.identity || this.snapshot.state !== "ready" || this.refreshing) return;
+    const requestedFor = this.identity;
+    try {
+      const { next } = await this.fetchCore(["dashboard", "inbox", "waiting", "review", "ledger"]);
+      if (this.identity !== requestedFor) return;
+      this.patch(next);
+      this.markStale("deals", "paymentHints", "postSuggestions");
+    } catch { /* keep the last data on screen; the next tick tries again */ }
   }
 
   /** After a write: refetch only the core parts it changed, keeping everything on screen meanwhile. Never throws. */
@@ -719,6 +738,14 @@ export class ApiStore implements AppStoreApi {
     await this.settle({ parts: unlisted, thread: threadId, stale: ["closed", "insights", "roster"] });
     return result;
   }
+  async markSentElsewhere(threadId: string) {
+    const result = await this.write<{ state: ThreadState; waitingSince: string | null }>(`/threads/${enc(threadId)}/sent-elsewhere`, { method: "POST" });
+    // Answered outside DealDock: it leaves Needs you and waits, with a fresh follow-up clock; its draft is gone.
+    this.patchRow(threadId, (row) => ({ ...row, state: result.state, waitingSince: ms(result.waitingSince), unreplied: false, nudgeDue: false, draftReady: false }));
+    this.patchDetail(threadId, (thread) => ({ ...thread, state: result.state, waitingSince: ms(result.waitingSince), unreplied: false, draft: null, draftReady: false }));
+    await this.settle({ thread: threadId, stale: ["insights", "roster"] });
+    return result;
+  }
   async dismissNudge(threadId: string) {
     const result = await this.write<{ dismissed: boolean }>(`/threads/${enc(threadId)}/nudge/dismiss`, { method: "POST" });
     // Dismissing restarts the waiting clock (PRD §6.5); the follow-up draft is discarded with it.
@@ -820,6 +847,7 @@ export class ApiStore implements AppStoreApi {
   }
   /** A write's answer, applied where the deal shows: its conversation and the deals slice. */
   private applyDeal(deal: DealDto) {
+    this.refreshHistory(deal.id);
     const replace = (deals: DealDto[]) => deals.some((item) => item.id === deal.id) ? deals.map((item) => (item.id === deal.id ? deal : item)) : [deal, ...deals];
     if (deal.threadId) this.patchDetail(deal.threadId, (thread) => ({ ...thread, deals: replace(thread.deals) }));
     this.patchSlice("deals", (deals) => deals.map((item) => (item.id === deal.id ? deal : item)));
@@ -944,10 +972,18 @@ export class ApiStore implements AppStoreApi {
     await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
     return invoice;
   }
-  async voidInvoice(invoiceId: string) {
-    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/void`, { method: "POST" });
+  async voidInvoice(invoiceId: string, request: InvoiceVoidRequest = {}) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/void`, jsonInit("POST", request));
     const deal = this.applyInvoice(invoice);
     await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    this.refreshHistory(invoice.dealId);
+    return invoice;
+  }
+  async markInvoiceReminded(invoiceId: string) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/reminded`, jsonInit("POST", {}));
+    const deal = this.applyInvoice(invoice);
+    await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    this.refreshHistory(invoice.dealId);
     return invoice;
   }
   async markInvoicePaid(invoiceId: string, request: InvoicePaidRequest) {
@@ -956,6 +992,45 @@ export class ApiStore implements AppStoreApi {
     // Each paid invoice is a Revenue entry, as paying a deal is.
     await this.settle({ parts: ["ledger", "dashboard"], thread: result.deal.threadId ?? undefined, stale: ["deals", "insights", "ledgerView", "roster"] });
     return result;
+  }
+
+  // ── A deal's History and notes (flag dealsWorkspace) ───────────────────
+
+  /** GET /deals/:id/history into `dealHistory`; never throws (the outcome lives in the slice). */
+  async loadDealHistory(dealId: string): Promise<DealHistoryEntry[] | null> {
+    if (!this.identity) return null;
+    const requestedFor = this.identity;
+    const current = this.snapshot.dealHistory[dealId];
+    if (!current?.data) this.setHistory(dealId, loading(current ?? IDLE));
+    try {
+      const raw = await this.request<{ entries?: unknown }>(`/deals/${enc(dealId)}/history`);
+      if (this.identity !== requestedFor) return null;
+      const entries = arr(raw?.entries) as DealHistoryEntry[];
+      this.setHistory(dealId, ready(entries));
+      return entries;
+    } catch (error) {
+      if (this.identity === requestedFor) this.setHistory(dealId, failed(this.snapshot.dealHistory[dealId] ?? IDLE, errorMessage(error), errorStatus(error)));
+      return null;
+    }
+  }
+  private setHistory(dealId: string, slice: Slice<DealHistoryEntry[]>) {
+    this.patch({ dealHistory: { ...this.snapshot.dealHistory, [dealId]: slice } });
+  }
+  /** A write changed what a deal's History tells: when it is open, read it again. */
+  private refreshHistory(dealId: string) {
+    if (this.snapshot.dealHistory[dealId]) void this.loadDealHistory(dealId);
+  }
+  async addDealNote(dealId: string, body: string) {
+    await this.write(`/deals/${enc(dealId)}/notes`, jsonInit("POST", { body, idempotencyKey: crypto.randomUUID() }));
+    await this.loadDealHistory(dealId);
+  }
+  async updateDealNote(dealId: string, noteId: string, body: string) {
+    await this.write(`/deals/${enc(dealId)}/notes/${enc(noteId)}`, jsonInit("PATCH", { body }));
+    await this.loadDealHistory(dealId);
+  }
+  async deleteDealNote(dealId: string, noteId: string) {
+    await this.write(`/deals/${enc(dealId)}/notes/${enc(noteId)}`, { method: "DELETE" });
+    await this.loadDealHistory(dealId);
   }
 
   // ── Offers ─────────────────────────────────────────────────────────────
@@ -1072,11 +1147,20 @@ export class ApiStore implements AppStoreApi {
   async dismissPostSuggestion(id: string) {
     await this.write(`/posts/suggestions/${enc(id)}/dismiss`, jsonInit("POST", {}), () => this.patchSlice("postSuggestions", (items) => items.filter((item) => item.id !== id)));
   }
+  async restorePostSuggestion(id: string) {
+    await this.write(`/posts/suggestions/${enc(id)}/restore`, jsonInit("POST", {}), () => undefined);
+    await this.settle({ stale: ["postSuggestions"] });
+  }
   loadPaymentHints() {
     return this.loadSlice("paymentHints", "/deals/payment-hints", (raw) => arr(obj(raw).hints) as PaymentHintDto[]);
   }
   async dismissPaymentHint(id: string) {
     await this.write(`/deals/payment-hints/${enc(id)}/dismiss`, jsonInit("POST", {}), () => this.patchSlice("paymentHints", (items) => items.filter((item) => item.id !== id)));
+  }
+
+  async restorePaymentHint(id: string) {
+    await this.write(`/deals/payment-hints/${enc(id)}/restore`, jsonInit("POST", {}), () => undefined);
+    await this.settle({ stale: ["paymentHints"] });
   }
 
   loadRevenueReport(range: ReportRange, igAccountId?: string) {
@@ -1443,6 +1527,8 @@ export function fromInboxRow(row: InboxRow): DemoThread {
     subject: row.subject ?? null,
     scamReason: row.scamReason ?? null,
     leadStage: row.leadStage ?? null,
+    // An API from before the Inbox redesign sends none; lib/next-step falls back to the row's own rules.
+    ...(row.nextStep !== undefined ? { nextStep: row.nextStep } : {}),
     messages: row.preview ? [{
       id: row.threadId, direction: row.previewOutbound ? "outbound" : "inbound", text: row.preview, sentAt: lastMessageAt,
       contentType: "text", origin: null, audio: null,
@@ -1535,6 +1621,19 @@ export function inboxRowFromDetail(detail: ThreadDetail): InboxRow {
     subject: detail.subject,
     scamReason: detail.scamReason,
     leadStage: detail.leadStage ?? null,
+    // As GET /inbox works it out: the read (absent while dealRead is off) and the live draft's missing facts.
+    nextStep: stepFor({
+      state: detail.state,
+      scamReason: detail.scamReason,
+      dealSignal: detail.dealSignal !== null && detail.dealSignal.messageId === lastInbound?.id,
+      channel: detail.channel,
+      windowClosed: detail.replyWindow.status === "closed",
+      unreplied: inboundAt !== null && (lastOutbound === undefined || inboundAt > (ms(lastOutbound.sentAt) ?? 0)),
+      draftReady: detail.currentDraft !== null,
+      nudgeDue: detail.nudgeDue,
+      read: detail.scamReason ? null : detail.dealRead ?? null,
+      missingFacts: detail.currentDraft?.context?.missingFacts ?? [],
+    }),
   };
 }
 

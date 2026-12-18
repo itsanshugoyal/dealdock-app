@@ -3,6 +3,7 @@
 import {
   BillingProfileInputSchema,
   buildDealRead,
+  nextStep as stepFor,
   CreatorKnowledgeSchema,
   EMPTY_KNOWLEDGE,
   relevantFaqs,
@@ -52,8 +53,14 @@ import {
   invoiceLineDescription,
   invoiceNumberYear,
   InvoicePartySchema,
-  invoiceRevenueMinor,
   invoiceShareMinor,
+  planInvoicePayment,
+  APPROVED_BY_HAND,
+  BRIEF_ITEM_IDS,
+  type DealHistoryEntry,
+  type InvoicePaidRequest as InvoicePaidInput,
+  type InvoiceVoidRequest,
+  type InvoicePaymentDto,
   invoiceTitle,
   isDealOpen,
   isDomainError,
@@ -126,6 +133,7 @@ import {
   DEMO_MONEY, DEMO_SCANNED, DEMO_TIMEZONE, HOUR, learnedSignals, measureStyle, MINUTE, offerFor, SAMPLE_INBOUND,
   saleConversation, SEED_SALES, SEED_THREADS, seedOffers, seedRules, seedSamples, styleCardFrom, suggestDealFrom, toneWav, wavDataUrl, wavDurationMs,
   WEEKLY_MATCH, WEEKLY_SENT, DEMO_INSTAGRAM_PROFILE, demoPaymentMessages, demoRecentPosts, type DraftSubject, type SeedThread,
+  expandDemoDates,
 } from "./demo-data";
 import { invoiceDueDefault, liveInvoices, usagePriceFor, whoFrom } from "./deals";
 import { leadPaymentsOf, leadSourcesView, seedPipeline, type DemoLeadEvent } from "./demo-pipeline";
@@ -134,6 +142,7 @@ import { isCommerceLabel, labelNoun } from "./format";
 import { emptySnapshot, failed, IDLE, ready } from "./snapshot";
 import { demoFeatures } from "./demo-previews";
 import { SEED_READS } from "./demo-reads";
+import { demoDealHistory, type DemoDealNote } from "./deal-history";
 import type {
   AppSnapshot, AppStoreApi, DeliverablePatch, BillingView, CommentLeadsView, DashboardView, DataSummary, DemoLedgerEntry, DemoMessage, DemoThread, EmailAccountView, EmailInboxes,
   LeakScanSummary, LedgerView, MeView, NotificationPrefs, OnboardingInput, OnboardingView, RegionInput, RosterRow, RuleInput,
@@ -161,8 +170,8 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 const STAGE_MOVES: Record<DealDto["stage"], ReadonlyArray<DealDto["stage"]>> = { agreed: ["invoiced", "cancelled"], invoiced: ["agreed", "cancelled"], cancelled: ["agreed"], paid: [] };
 
 interface DemoState {
-  /** Bumped when stored rows change meaning (3: canonical audit action names), so older sessions re-seed. */
-  version: 3;
+  /** Bumped when stored rows change meaning (3: canonical audit action names; 4: invoices carry their payments), so older sessions re-seed. */
+  version: 6;
   threads: DemoRecord[];
   missingFacts: Record<string, string[]>;
   ledger: DemoLedgerEntry[];
@@ -176,6 +185,8 @@ interface DemoState {
   deals?: DealDto[];
   /** Save idempotency key → deal id, so a retried save resolves to the same deal. */
   dealKeys?: Record<string, string>;
+  /** Dated notes in each deal's History. Absent until one is written. */
+  dealNotes?: DemoDealNote[];
   /** Connected Gmail inboxes. Sessions saved before email existed lack it; restore adds the demo inbox and email threads. */
   emailAccounts?: EmailAccountView[];
   /** Billing details for invoices. Sessions saved before invoices lack it; restore adds the workspace's and the sample invoices. */
@@ -219,6 +230,7 @@ class DemoStore implements AppStoreApi {
   private snapshotCache: AppSnapshot | null = null;
   private requested = new Set<SliceKey>();
   private detailIds = new Set<string>();
+  private historyIds = new Set<string>();
   private ledgerMonth: string | null = null;
   private ledgerAccount: string | null = null;
   private ledgerAccountInvalid = false;
@@ -240,6 +252,34 @@ class DemoStore implements AppStoreApi {
     return this.initializing;
   }
   async refresh() { await this.init(); this.emit(); }
+  /**
+   * The demo has no server to ask, so a live refresh only picks up messages a test or a demo script left in
+   * sessionStorage under `dealdock-demo-incoming` (a JSON list of { threadId, text }), as if Instagram had sent them.
+   */
+  async refreshLive() {
+    let incoming: Array<{ threadId?: string; text?: string }> = [];
+    try {
+      const raw = sessionStorage.getItem("dealdock-demo-incoming");
+      if (raw) { sessionStorage.removeItem("dealdock-demo-incoming"); incoming = JSON.parse(raw) as typeof incoming; }
+    } catch { return; }
+    let changed = false;
+    for (const item of Array.isArray(incoming) ? incoming : []) {
+      const thread = typeof item.threadId === "string" ? this.thread(item.threadId) : undefined;
+      if (!thread || typeof item.text !== "string" || !item.text.trim()) continue;
+      const at = Date.now();
+      thread.messages.push({ id: `${thread.id}-in-${at}`, direction: "inbound", text: item.text, sentAt: at, contentType: "text", origin: null, audio: null });
+      thread.state = "open";
+      thread.waitingSince = null;
+      thread.unreplied = true;
+      thread.lastInboundAt = at;
+      thread.lastMessageAt = at;
+      thread.preview = item.text;
+      thread.previewOutbound = false;
+      thread.messageCount = thread.messages.length;
+      changed = true;
+    }
+    if (changed) this.emit();
+  }
 
   subscribe = (fn: Listener) => {
     this.listeners.add(fn);
@@ -287,6 +327,14 @@ class DemoStore implements AppStoreApi {
       details[id] = thread ? ready(thread) : failed(IDLE, "This isn't available. It may belong to another account or have been removed.", 404);
     }
     const has = (key: SliceKey) => this.requested.has(key);
+    const dealHistory: AppSnapshot["dealHistory"] = {};
+    for (const id of this.historyIds) {
+      const deal = (state.deals ?? []).find((item) => item.id === id);
+      // As the API: a route that doesn't exist while the deals workspace is off.
+      dealHistory[id] = !demoFeatures().dealsWorkspace ? failed(IDLE, "This isn't available.", 404)
+        : deal ? ready(demoDealHistory({ deal: withPaid(deal, state.ledger), notes: state.dealNotes ?? [], hints: paymentHintsOf(state, now), suggestions: postSuggestionsOf(state, now), features: demoFeatures() }))
+        : failed(IDLE, "This deal isn't in DealDock any more.", 404);
+    }
     return {
       ...emptySnapshot("ready", 1),
       // Registry defaults, plus any preview switched on for this demo (never in a live workspace).
@@ -301,6 +349,7 @@ class DemoStore implements AppStoreApi {
       state: "ready",
       loadedAt: now,
       details,
+      dealHistory,
       closed: has("closed") ? ready(decorated.filter((thread) => thread.state === "closed").map(rowOf).sort((a, b) => b.lastMessageAt - a.lastMessageAt)) : IDLE,
       ledgerView: this.ledgerAccountInvalid ? failed(IDLE, "Creator not found.", 404) : ready(ledgerViewOf(state, this.ledgerMonth ?? currentMonth, this.ledgerAccount)),
       emailAccounts: has("emailAccounts") ? ready({ accounts: state.emailAccounts ?? [], available: true }) : IDLE,
@@ -346,7 +395,7 @@ class DemoStore implements AppStoreApi {
     const signalAt = thread.dealSignal ? thread.messages.find((message) => message.id === thread.dealSignal!.messageId)?.sentAt ?? null : null;
     const recorded = [...state.ledger.filter((entry) => entry.threadId === thread.id).map((entry) => entry.closedAt), ...deals.map((deal) => Date.parse(deal.agreedAt))];
     const dealSignal = signalAt !== null && recorded.some((at) => at >= signalAt) ? null : thread.dealSignal;
-    return {
+    const decorated: DemoThread = {
       ...thread,
       channel,
       subject: thread.subject ?? null,
@@ -370,6 +419,23 @@ class DemoStore implements AppStoreApi {
       // As the API: a brand conversation shows this creator's running exclusivities with other brands.
       exclusivities: thread.topLabel === "brand_deal" ? exclusivitiesAgainst(state.deals ?? [], { igAccountId: thread.igAccountId ?? DEMO_ACCOUNT_ID, counterpartyHandle: thread.handle }, now) : [],
       ...(demoFeatures().dealRead ? { dealRead: this.dealReadOf(thread, lastInbound?.id ?? null, now) } : {}),
+    };
+    // As GET /inbox: core nextStep on the row, Docky's read (while its preview is on) and the live draft's missing facts.
+    return {
+      ...decorated,
+      nextStep: stepFor({
+        state: decorated.state,
+        scamReason: decorated.scamReason,
+        dealSignal: decorated.hasDealSignal,
+        inReview: decorated.routedTo === "review_queue",
+        channel,
+        windowClosed: replyWindow.status === "closed",
+        unreplied: decorated.unreplied,
+        draftReady: decorated.draftReady,
+        nudgeDue: decorated.nudgeDue,
+        read: decorated.scamReason ? null : decorated.dealRead ?? null,
+        missingFacts: decorated.draft?.context?.missingFacts ?? [],
+      }),
     };
   }
 
@@ -466,7 +532,7 @@ class DemoStore implements AppStoreApi {
       if (!raw) return null;
       const data = JSON.parse(raw) as DemoState;
       // Validate before trusting persisted data; any drift re-seeds instead of rendering a poisoned row.
-      const valid = data.version === 3 && Array.isArray(data.threads) && data.threads.every((thread) => typeof thread?.id === "string" && Array.isArray(thread.messages) && thread.participant && thread.replyWindow)
+      const valid = data.version === 6 && Array.isArray(data.threads) && data.threads.every((thread) => typeof thread?.id === "string" && Array.isArray(thread.messages) && thread.participant && thread.replyWindow)
         && Array.isArray(data.ledger) && Array.isArray(data.offers) && Array.isArray(data.rules) && Array.isArray(data.samples) && Boolean(data.settings)
         && (data.deals === undefined || (Array.isArray(data.deals) && data.deals.every((deal) => typeof deal?.id === "string" && Boolean(deal.terms))));
       if (!valid) return null;
@@ -630,6 +696,20 @@ class DemoStore implements AppStoreApi {
     this.audit("thread.state_changed", { threadId: thread.id, handle: thread.handle, finalText: state });
     this.emit();
   }
+  async markSentElsewhere(threadId: string) {
+    const thread = this.thread(threadId);
+    if (!thread) return;
+    // As the API: the creator answered outside DealDock, so it counts as answered and waits; nothing is sent.
+    const now = Date.now();
+    thread.state = "waiting";
+    thread.waitingSince = now;
+    thread.unreplied = false;
+    thread.nudgeDismissedAt = null;
+    thread.draft = null;
+    this.audit("thread.sent_elsewhere", { threadId: thread.id, handle: thread.handle });
+    this.emit();
+    return { state: "waiting" as const, waitingSince: now };
+  }
   async dismissNudge(threadId: string) {
     const thread = this.thread(threadId);
     if (!thread) return;
@@ -692,7 +772,8 @@ class DemoStore implements AppStoreApi {
     // As the API: a deal's payment entry going reopens the deal (and the invoice it paid), since the money no longer stands.
     const owner = entry?.dealId ? this.s.deals?.find((item) => item.id === entry.dealId) : undefined;
     if (owner) {
-      const invoices = owner.invoices?.map((item) => (item.id === entry?.invoiceId && item.status === "paid" ? { ...item, status: "issued" as const, paidAt: null, receivedMinor: null, tdsMinor: null } : item));
+      // The payment goes; the invoice's other payments stay, and it reopens unless they still cover its total.
+      const invoices = owner.invoices?.map((item) => (item.id === entry?.invoiceId ? withoutPayment(item, entry.id) : item));
       this.saveDeal({ ...owner, invoices, ...(owner.stage === "paid" ? { stage: owner.invoicedAt ? "invoiced" as const : "agreed" as const, paidAt: null, receivedMinor: null, tdsMinor: null } : {}), updatedAt: new Date().toISOString() });
     }
     if (entry) this.audit("ledger.deleted", { threadId: entry.threadId, handle: entry.handle });
@@ -795,9 +876,9 @@ class DemoStore implements AppStoreApi {
     return { deal: { ...deal, stage: "paid", paidAt, receivedMinor: receivedMinor + sum((invoice) => invoice.receivedMinor), tdsMinor: tds, updatedAt: at }, revenueMinor: receivedMinor + (tdsMinor ?? 0) };
   }
   /** One Revenue entry per payment: the gross the payer paid, TDS included (less GST/VAT for an invoice). */
-  private recordRevenue(deal: DealDto, amountMinor: number, paidAt: string, invoice?: InvoiceDto) {
-    this.s.ledger.unshift(revenueEntry(deal, amountMinor, paidAt, invoice));
-    if (invoice) this.audit("invoice.paid", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+  private recordRevenue(deal: DealDto, amountMinor: number, paidAt: string, invoice?: InvoiceDto, payment?: InvoicePaymentDto) {
+    this.s.ledger.unshift(revenueEntry(deal, amountMinor, paidAt, invoice, payment));
+    if (invoice) this.audit(payment && invoice.status !== "paid" ? "invoice.part_paid" : "invoice.paid", { threadId: deal.threadId, handle: deal.counterpartyHandle });
     if (deal.stage === "paid") this.audit("deal.paid", { threadId: deal.threadId, handle: deal.counterpartyHandle });
   }
   async createDeal(request: DealCreateRequest) {
@@ -845,6 +926,9 @@ class DemoStore implements AppStoreApi {
     if (patch.title !== undefined && !patch.title.trim()) throw demoError(400, "invalid_body", "Say what the deal is for.");
     if (patch.amountMinor !== undefined && (!Number.isSafeInteger(patch.amountMinor) || patch.amountMinor <= 0)) throw demoError(400, "invalid_body", "Enter an amount above zero.");
     const stage = patch.stage && patch.stage !== deal.stage ? patch.stage : undefined;
+    // A private reason goes with cancelling and nothing else; reopening clears it.
+    if (patch.cancelReason !== undefined && patch.stage !== "cancelled") throw demoError(400, "invalid_body", "A reason goes with cancelling the deal.");
+    const cancelReason = patch.cancelReason === undefined ? undefined : cleanReason(patch.cancelReason);
     if (stage && !STAGE_MOVES[deal.stage].includes(stage)) throw demoError(409, "deal_stage_change_not_allowed", "This deal can't move to that stage from where it is.");
     const moneyChanged = (patch.amountMinor !== undefined && patch.amountMinor !== deal.amountMinor) || (patch.dealType !== undefined && patch.dealType !== deal.dealType);
     if (moneyChanged && !isDealOpen({ stage: stage ?? deal.stage })) throw demoError(409, "deal_not_open", "This deal is paid or cancelled, so its amount can't change.");
@@ -864,11 +948,13 @@ class DemoStore implements AppStoreApi {
       // As the API: asking for payment stamps it and, with no due date, dates it from the agreed payment days; back to agreed clears the stamp.
       ...(stage === "invoiced" ? { stage, invoicedAt: at, dueAt: dueAt ?? (terms.paymentDays !== null ? dueFromPaymentDays(at, terms.paymentDays) : null) } : {}),
       ...(stage === "agreed" ? { stage, invoicedAt: null } : {}),
-      ...(stage === "cancelled" ? { stage } : {}),
+      ...(stage === "cancelled" ? { stage, cancelledAt: at, cancelReason: cancelReason ?? null } : {}),
+      ...(deal.stage === "cancelled" && stage && stage !== "cancelled" ? { cancelledAt: null, cancelReason: null } : {}),
+      ...(deal.stage === "cancelled" && !stage && cancelReason !== undefined ? { cancelReason } : {}),
       updatedAt: at,
     };
     this.saveDeal(next);
-    this.audit("deal.updated", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.audit(stage === "cancelled" ? "deal.cancelled" : "deal.updated", { threadId: deal.threadId, handle: deal.counterpartyHandle });
     this.emit();
     return { ...next };
   }
@@ -927,8 +1013,13 @@ class DemoStore implements AppStoreApi {
     this.emit();
     return profileDto(saved, this.s.settings.timezone, Date.now());
   }
+  /** As the API: every invoice route is gone while the invoices preview is off. */
+  private requireInvoices() {
+    if (!demoFeatures().invoices) throw demoError(404, "feature_disabled", "This isn't available.");
+  }
   async createInvoice(dealId: string, request: InvoiceCreateRequest) {
     await this.init();
+    this.requireInvoices();
     const deal = this.deal(dealId);
     const profiles = this.s.billingProfiles ?? [];
     const profile = profiles.find((item) => item.igAccountId === deal.igAccountId) ?? profiles.find((item) => item.igAccountId === null);
@@ -948,14 +1039,17 @@ class DemoStore implements AppStoreApi {
     if (!deal || !invoice) throw demoError(404, "not_found", "This invoice isn't in DealDock any more.");
     return { deal, invoice };
   }
-  async voidInvoice(invoiceId: string) {
+  async voidInvoice(invoiceId: string, request: InvoiceVoidRequest = {}) {
     await this.init();
+    this.requireInvoices();
     const { deal, invoice } = this.invoice(invoiceId);
+    const reason = cleanReason(request.reason);
     if (invoice.status === "void") return invoice;
     // A paid invoice's money stands until its Revenue entry is deleted.
     if (invoice.status === "paid") throw demoError(409, "invoice_already_paid", "This invoice is paid. Delete its payment in Revenue first.");
+    if (invoice.payments.length > 0) throw demoError(409, "invoice_has_payments", "Money has arrived on this invoice. Undo its payments before voiding it.");
     const at = new Date().toISOString();
-    const voided: InvoiceDto = { ...invoice, status: "void", voidedAt: at, updatedAt: at };
+    const voided: InvoiceDto = { ...invoice, status: "void", voidedAt: at, voidReason: reason, updatedAt: at };
     const invoices = (deal.invoices ?? []).map((item) => (item.id === invoiceId ? voided : item));
     this.saveDeal({ ...deal, invoices, dueAt: dueAfter(deal, invoice, invoices), updatedAt: at });
     this.audit("invoice.voided", { threadId: deal.threadId, handle: deal.counterpartyHandle });
@@ -964,22 +1058,83 @@ class DemoStore implements AppStoreApi {
   }
   async markInvoicePaid(invoiceId: string, request: InvoicePaidRequest): Promise<InvoicePaidResponse> {
     await this.init();
+    this.requireInvoices();
     const { deal, invoice } = this.invoice(invoiceId);
-    // One Revenue entry per invoice: a retry of the same payment returns it, any other is refused.
+    // One Revenue entry per payment: a retry of the same payment returns it.
     const key = `invoice:${request.idempotencyKey}`;
-    if (invoice.status === "paid") {
-      if (this.s.dealKeys?.[key] === invoice.id) return { invoice, deal: withPaid(deal, this.s.ledger) };
-      throw demoError(409, "invoice_already_paid", "This invoice is already paid.");
+    const retried = this.s.dealKeys?.[key];
+    if (retried?.startsWith(`${invoice.id}::`)) {
+      const payment = invoice.payments.find((item) => item.id === retried.slice(invoice.id.length + 2));
+      if (payment) return { invoice, deal: withPaid(deal, this.s.ledger), payment };
     }
+    if (invoice.status === "paid") throw demoError(409, "invoice_already_paid", "This invoice is already paid.");
     if (invoice.status === "void") throw demoError(409, "invoice_void", "This invoice was voided, so it can't be paid.");
     if (!isDealOpen(deal)) throw demoError(409, "deal_not_open", "This deal is paid or cancelled.");
-    const paid = payInvoice(deal, invoice, request, Date.now());
+    const paid = payInvoice(deal, invoice, request, Date.now(), `pay-${Date.now().toString(36)}-${invoice.payments.length + 1}`);
     await wait(300);
     this.saveDeal(paid.deal);
-    this.s.dealKeys = { ...this.s.dealKeys, [key]: invoice.id };
-    this.recordRevenue(paid.deal, paid.revenueMinor, paid.invoice.paidAt!, paid.invoice);
+    this.s.dealKeys = { ...this.s.dealKeys, [key]: `${invoice.id}::${paid.payment.id}` };
+    this.recordRevenue(paid.deal, paid.revenueMinor, paid.payment.paidAt, paid.invoice, paid.payment);
     this.emit();
-    return { invoice: paid.invoice, deal: withPaid(paid.deal, this.s.ledger) };
+    return { invoice: paid.invoice, deal: withPaid(paid.deal, this.s.ledger), payment: paid.payment };
+  }
+  async markInvoiceReminded(invoiceId: string) {
+    await this.init();
+    this.requireInvoices();
+    const { deal, invoice } = this.invoice(invoiceId);
+    if (invoice.status !== "issued") throw demoError(409, "invoice_not_open", "This invoice is paid or void, so there is nothing to remind.");
+    const at = new Date().toISOString();
+    const reminded: InvoiceDto = { ...invoice, lastRemindedAt: at, updatedAt: at };
+    this.saveDeal({ ...deal, invoices: (deal.invoices ?? []).map((item) => (item.id === invoiceId ? reminded : item)), updatedAt: at });
+    this.audit("invoice.reminded", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+    return reminded;
+  }
+
+  // ── A deal's History and its dated notes (previews dealsWorkspace) ─────
+
+  private requireDealsWorkspace() {
+    if (!demoFeatures().dealsWorkspace) throw demoError(404, "feature_disabled", "This isn't available.");
+  }
+  async loadDealHistory(dealId: string): Promise<DealHistoryEntry[] | null> {
+    await this.init();
+    this.historyIds.add(dealId);
+    this.emit();
+    return this.getSnapshot().dealHistory[dealId]?.data ?? null;
+  }
+  private cleanNote(body: string): string {
+    const text = body.trim();
+    if (!text) throw demoError(400, "invalid_body", "Write the note first.");
+    if (text.length > 2000) throw demoError(400, "invalid_body", "A note can be 2,000 characters at most.");
+    return text;
+  }
+  async addDealNote(dealId: string, body: string) {
+    await this.init();
+    this.requireDealsWorkspace();
+    const deal = this.deal(dealId);
+    const text = this.cleanNote(body);
+    this.s.dealNotes = [...(this.s.dealNotes ?? []), { id: `note-${Date.now().toString(36)}-${(this.s.dealNotes ?? []).length}`, dealId, body: text, createdAt: new Date().toISOString() }];
+    this.audit("deal.note_added", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+  }
+  async updateDealNote(dealId: string, noteId: string, body: string) {
+    await this.init();
+    this.requireDealsWorkspace();
+    const deal = this.deal(dealId);
+    const text = this.cleanNote(body);
+    if (!(this.s.dealNotes ?? []).some((note) => note.id === noteId && note.dealId === dealId)) throw demoError(404, "not_found", "This note isn't there any more.");
+    this.s.dealNotes = (this.s.dealNotes ?? []).map((note) => (note.id === noteId ? { ...note, body: text } : note));
+    this.audit("deal.note_edited", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+  }
+  async deleteDealNote(dealId: string, noteId: string) {
+    await this.init();
+    this.requireDealsWorkspace();
+    const deal = this.deal(dealId);
+    if (!(this.s.dealNotes ?? []).some((note) => note.id === noteId && note.dealId === dealId)) throw demoError(404, "not_found", "This note isn't there any more.");
+    this.s.dealNotes = (this.s.dealNotes ?? []).filter((note) => note.id !== noteId);
+    this.audit("deal.note_deleted", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
   }
 
   // ── Renewals ───────────────────────────────────────────────────────────
@@ -1185,8 +1340,13 @@ class DemoStore implements AppStoreApi {
     const item = deal.terms.deliverables.find((entry) => entry.id === deliverableId);
     if (!item) throw demoError(404, "not_found", "This deliverable isn't on the deal any more.");
     const at = new Date().toISOString();
-    const { status, ...dates } = patch;
-    const moved = { ...(status ? withStatus(item, status, Date.now()) : item), ...dates };
+    const { status, approvedVia, checked, ...dates } = patch;
+    // As the API: marking approved by hand says how the approval arrived, and nothing else may carry it.
+    if (status === "approved" && !approvedVia) throw demoError(400, "invalid_body", "Say how the approval arrived: chat, call or email.");
+    if (approvedVia && (status !== "approved" || !(APPROVED_BY_HAND as readonly string[]).includes(approvedVia))) throw demoError(400, "invalid_body", "Say how the approval arrived: chat, call or email.");
+    if (checked && checked.some((id) => !(BRIEF_ITEM_IDS as readonly string[]).includes(id))) throw demoError(400, "invalid_body", "That isn't something the brief asks for.");
+    const approval = approvedVia ? { approvedVia, approvedAt: at } : status && DELIVERABLE_STATUSES.indexOf(status) < DELIVERABLE_STATUSES.indexOf("approved") ? { approvedVia: null, approvedAt: null } : {};
+    const moved = { ...(status ? withStatus(item, status, Date.now()) : item), ...dates, ...approval, ...(checked ? { checked } : {}) };
     const next: DealDto = { ...deal, terms: this.dealTerms({ deliverables: deal.terms.deliverables.map((entry) => (entry.id === deliverableId ? moved : entry)) }, deal.terms), updatedAt: at };
     this.saveDeal(next);
     this.audit("deal.updated", { threadId: deal.threadId, handle: deal.counterpartyHandle });
@@ -1241,6 +1401,16 @@ class DemoStore implements AppStoreApi {
     this.audit("post.dismissed", { threadId: deal.threadId, handle: deal.counterpartyHandle });
     this.emit();
   }
+  async restorePostSuggestion(id: string) {
+    await this.init();
+    if (!demoFeatures().postDetection) throw demoError(404, "feature_disabled", "This isn't available.");
+    const key = id.replace(/^post-/, "");
+    if (this.s.postAnswers?.[key] !== "dismissed") return;
+    const { [key]: _removed, ...rest } = this.s.postAnswers;
+    this.s.postAnswers = rest;
+    this.audit("post.restored", {});
+    this.emit();
+  }
   loadPaymentHints(): Promise<PaymentHintDto[] | null> { return this.load("paymentHints"); }
   async loadRevenueReport(range: ReportRange, igAccountId?: string): Promise<RevenueReportDto> {
     await this.init();
@@ -1258,6 +1428,15 @@ class DemoStore implements AppStoreApi {
       const deal = this.deal(hint.dealId);
       this.audit("payment_hint.dismissed", { threadId: hint.threadId, handle: deal.counterpartyHandle });
     }
+    this.emit();
+  }
+
+  async restorePaymentHint(id: string) {
+    await this.init();
+    if (!demoFeatures().paymentDetection) throw demoError(404, "feature_disabled", "This isn't available.");
+    if (!(this.s.paymentHintsDismissed ?? []).includes(id)) return;
+    this.s.paymentHintsDismissed = (this.s.paymentHintsDismissed ?? []).filter((entry) => entry !== id);
+    this.audit("payment_hint.restored", {});
     this.emit();
   }
 
@@ -1829,7 +2008,7 @@ function seed(now: number): DemoState {
   });
   ledger.sort((a, b) => b.closedAt - a.closedAt);
   const state: DemoState = {
-    version: 3,
+    version: 6,
     threads,
     missingFacts: Object.fromEntries(SEED_THREADS.filter((item) => item.missingFacts).map((item) => [item.id, item.missingFacts!])),
     ledger,
@@ -1891,6 +2070,7 @@ function seed(now: number): DemoState {
   };
   state.deals = seedDeals(now, threads, ledger);
   state.billingProfiles = [seedInvoices(now, state)];
+  seedOtherDeals(now, state);
   const pipeline = seedPipeline(now, state);
   state.leadSources = pipeline.sources;
   state.leadEvents = pipeline.events;
@@ -1905,7 +2085,7 @@ function seedThread(item: SeedThread, now: number): DemoRecord {
   const messages: DemoMessage[] = item.messages.map((message, index) => ({
     id: `${item.id}-m${index + 1}`,
     direction: message.inbound ? "inbound" : "outbound",
-    text: message.text,
+    text: expandDemoDates(message.text, now),
     sentAt: now - message.ago * MINUTE,
     contentType: message.audio ? "audio" : "text",
     origin: message.inbound ? null : message.origin ?? "native",
@@ -1962,7 +2142,7 @@ function seedThread(item: SeedThread, now: number): DemoRecord {
   if (item.draft) {
     const subject = subjectOf(thread, item.draft);
     thread.draft = {
-      id: `d-${item.id}-seed`, body: item.draftBody ?? baseDraft(subject, seedOffers(now), DEMO_MONEY), kind: item.draft, status: "ready", version: 1,
+      id: `d-${item.id}-seed`, body: item.draftBody ? expandDemoDates(item.draftBody, now) : baseDraft(subject, seedOffers(now), DEMO_MONEY), kind: item.draft, status: "ready", version: 1,
       label: thread.topLabel, instruction: null, chips: [], alternatives: [], chosenAlternative: null,
       context: { rules: [{ id: "rule-signoff", text: "Sign off with “– D”" }], exemplars: [], offers: [], lessons: [], missingFacts: [] }, purpose: null,
     };
@@ -2024,7 +2204,11 @@ function seedDeals(now: number, threads: DemoRecord[], ledger: DemoLedgerEntry[]
     founders.dealSignal = null;
     add(founders, {
       id: "deal-founders", title: "Founder fitness session", dealType: "other", amountMinor: 50_000_00, stage: "agreed",
-      terms: terms({ deliverables: [{ id: "d1", label: "45-minute session", dueAt: iso(now + 2 * DAY + 6 * HOUR), done: false }], advancePercent: 50, paymentDays: 15, notes: "In person, for about 60 members." }),
+      terms: terms({ deliverables: [
+        { id: "d1", label: "45-minute session", dueAt: iso(now + 2 * DAY + 6 * HOUR), done: false, goLiveAt: iso(nextWallTime(now + 6 * HOUR, 6, 10, 0)) },
+        // The to-do the Today guide shows as a day late (Tonight's deal to-do, This week's late row).
+        { id: "d2", label: "Send the session outline", dueAt: iso(now - DAY), done: false },
+      ], advancePercent: 50, paymentDays: 15, notes: "In person, for about 60 members." }),
       agreedAt, dueAt: null, invoicedAt: null, paidAt: null, receivedMinor: null, tdsMinor: null, createdAt: agreedAt,
     });
   }
@@ -2039,8 +2223,21 @@ function seedDeals(now: number, threads: DemoRecord[], ledger: DemoLedgerEntry[]
       text(6, false, now - 36 * DAY - 2 * HOUR, "Reel is live! Sharing the invoice for ₹60,000, payable in 30 days. – D"),
       text(7, true, now - 35 * DAY, "Got it, thank you! Passing it to our accounts team."),
     );
-    tealeaf.lastInboundAt = now - 35 * DAY;
-    tealeaf.lastMessageAt = now - 35 * DAY;
+    // Their accounts team has paid, net of TDS: this message reads like a payment and matches the ₹70,800 invoice below (Inbox guide 08 · A3).
+    const released = "Hi Diya, we've released ₹64,800 today: ₹70,800 less ₹6,000 TDS. Thank you for waiting! – Anita";
+    tealeaf.messages.push(text(8, true, now - 14 * MINUTE, released));
+    tealeaf.state = "open";
+    tealeaf.unreplied = true;
+    tealeaf.topLabel = "brand_deal";
+    // The estimate came from the old sale; a payment note has none, so it never counts among the Big ones.
+    tealeaf.estValueMinMinor = null;
+    tealeaf.estValueMaxMinor = null;
+    tealeaf.estCurrencyCode = null;
+    tealeaf.lastInboundAt = now - 14 * MINUTE;
+    tealeaf.lastMessageAt = now - 14 * MINUTE;
+    tealeaf.preview = released;
+    tealeaf.previewOutbound = false;
+    tealeaf.messageCount = tealeaf.messages.length;
     const invoicedAt = now - 36 * DAY - 2 * HOUR;
     add(tealeaf, {
       id: "deal-tealeaf", title: "Winter blend reel + 2 stories", dealType: "brand", amountMinor: 60_000_00, stage: "invoiced",
@@ -2057,7 +2254,8 @@ function seedDeals(now: number, threads: DemoRecord[], ledger: DemoLedgerEntry[]
     const tdsMinor = Math.round(glowSale.amountMinor / 10);
     add(glowtonic, {
       id: "deal-glowtonic", title: glowSale.note ?? "Launch reel + 2 stories", dealType: glowSale.dealType, amountMinor: glowSale.amountMinor, stage: "paid",
-      terms: terms({ deliverables: [{ id: "d1", label: "1 reel", dueAt: iso(glowSale.closedAt - 6 * DAY), done: true }, { id: "d2", label: "2 stories", dueAt: iso(glowSale.closedAt - 6 * DAY), done: true }], usage: "Organic only", paymentDays: 15 }),
+      // Paid ad rights run out in 12 days: Docky offers the renewal.
+      terms: terms({ deliverables: [{ id: "d1", label: "1 reel", dueAt: iso(glowSale.closedAt - 6 * DAY), done: true }, { id: "d2", label: "2 stories", dueAt: iso(glowSale.closedAt - 6 * DAY), done: true }], usage: "Paid ads on their handle, 3 months", usageEndsAt: iso(now + 12 * DAY), paymentDays: 15 }),
       agreedAt: iso(glowSale.closedAt - 12 * DAY), dueAt: dueFromPaymentDays(glowSale.closedAt - 4 * DAY, 15), invoicedAt: iso(glowSale.closedAt - 4 * DAY), paidAt: iso(glowSale.closedAt),
       receivedMinor: glowSale.amountMinor - tdsMinor, tdsMinor, createdAt: iso(glowSale.closedAt - 12 * DAY),
     });
@@ -2092,13 +2290,14 @@ function seedInvoices(now: number, state: Pick<DemoState, "deals" | "ledger">): 
     const iso = (at: number) => new Date(at).toISOString();
     const agreedAt = iso(now - 20 * DAY);
     const expo: DealDto = {
-      id: "deal-expo", threadId: null, igAccountId: DEMO_ACCOUNT_ID, counterpartyHandle: "Pune Run Expo", counterpartyName: "Pune Run Expo", channel: null,
+      id: "deal-expo", threadId: "t-expo", igAccountId: DEMO_ACCOUNT_ID, counterpartyHandle: "punerunexpo", counterpartyName: "Pune Run Expo", channel: "instagram",
       title: "Expo stage session + 2 reels", dealType: "brand", amountMinor: 80_000_00, currencyCode: "INR", stage: "agreed",
       terms: normalizeDealTerms({
-        // The reels are with the brand for approval (deals workspace fields; older screens read only label, due and done).
+        // The design guide's Pune Run Expo: the session done, Reel 1 live, Reel 2 with the brand in its second round.
         deliverables: [
-          { id: "d1", label: "Stage session", dueAt: iso(now - 9 * DAY), done: true, status: "posted", format: "live" },
-          { id: "d2", label: "2 reels", dueAt: iso(now + 5 * DAY), done: false, status: "approval", format: "reel", draftDueAt: iso(now - DAY), goLiveAt: iso(now + 3 * DAY), revisionsUsed: 1 },
+          { id: "d1", label: "Stage session", dueAt: iso(now - 9 * DAY), done: true, status: "posted", format: "live", postedAt: iso(now - 9 * DAY) },
+          { id: "d3", label: "Reel 1", dueAt: iso(now - 2 * DAY), done: true, status: "posted", format: "reel", postedAt: iso(now - 5 * DAY), approvedVia: "link", approvedAt: iso(now - 7 * DAY) },
+          { id: "d2", label: "Reel 2", dueAt: iso(now + 5 * DAY), done: false, status: "approval", format: "reel", draftDueAt: iso(now - DAY), goLiveAt: iso(now + 3 * DAY), revisionsUsed: 1 },
         ],
         advancePercent: 30, paymentDays: 15, notes: "Agreed on a call with their marketing team.",
         brief: {
@@ -2107,16 +2306,53 @@ function seedInvoices(now: number, state: Pick<DemoState, "deals" | "ledger">): 
         },
       }),
       agreedAt, dueAt: null, invoicedAt: null, paidAt: null, receivedMinor: null, tdsMinor: null, createdAt: agreedAt, updatedAt: agreedAt, invoices: [],
+      // Riya's team asked for a tighter start in round 1; round 2 is out with them. Reel 1 was approved on the link in one round.
+      reviews: [
+        demoReview("expo-r0", "deal-expo", "d3", 1, "approved", { createdAt: iso(now - 9 * DAY), decidedAt: iso(now - 7 * DAY), decidedBy: "Riya Shah", note: "First cut of Reel 1." }),
+        demoReview("expo-r1", "deal-expo", "d2", 1, "changes", { createdAt: iso(now - 6 * DAY), decidedAt: iso(now - 4 * DAY), decidedBy: "Riya Shah", note: "First cut of Reel 2.", decisionNote: "Show the expo venue in the first 3 seconds." }),
+        demoReview("expo-r2", "deal-expo", "d2", 2, "open", { createdAt: iso(now - DAY), note: "Moved the venue shot to the very start, as asked." }),
+      ],
     };
     const advance = issue(expo, now - 18 * DAY, { kind: "advance", billTo: DEMO_BILL_TO.expo, dueAt: iso(now - 15 * DAY) });
     // 10% TDS on the fee share, withheld by the payer.
-    const paid = payInvoice(advance.deal, advance.invoice, { tdsMinor: advance.invoice.subtotalMinor / 10, paidAt: iso(now - 15 * DAY - 3 * HOUR) }, now - 15 * DAY);
+    const paid = payInvoice(advance.deal, advance.invoice, { idempotencyKey: "seed-advance-paid", tdsMinor: advance.invoice.subtotalMinor / 10, paidAt: iso(now - 15 * DAY - 3 * HOUR) }, now - 15 * DAY, "pay-seed-1");
     save(paid.deal);
-    state.ledger.push(revenueEntry(paid.deal, paid.revenueMinor, paid.invoice.paidAt!, paid.invoice));
+    state.ledger.push(revenueEntry(paid.deal, paid.revenueMinor, paid.payment.paidAt, paid.invoice, paid.payment));
     state.ledger.sort((a, b) => b.closedAt - a.closedAt);
     issue(paid.deal, now - 2 * DAY, { kind: "balance", billTo: DEMO_BILL_TO.expo, dueAt: iso(now + 13 * DAY) });
   }
   return profile;
+}
+
+/** A review link as the demo keeps one. The token is fixed so the brand's page can be opened. */
+function demoReview(id: string, dealId: string, deliverableId: string, round: number, status: ReviewLinkDto["status"], extra: Partial<ReviewLinkDto> & { createdAt: string }): ReviewLinkDto {
+  return {
+    id, dealId, deliverableId, token: `${id}-demo-token-0000000000000000`.slice(0, 32).padEnd(32, "0"), draftUrl: "https://drive.example/expo-reels", status, round,
+    note: null, decisionNote: null, decidedBy: null, decidedAt: null, expiresAt: new Date(Date.parse(extra.createdAt) + 30 * DAY).toISOString(), ...extra,
+  };
+}
+
+/**
+ * Two more deals the guide shows, agreed outside DealDock (no conversation): a gifted collab with no fee and a
+ * campaign the brand cancelled. Added once, by id, so saved sessions of this version don't gain them twice.
+ */
+function seedOtherDeals(now: number, state: Pick<DemoState, "deals">): void {
+  const iso = (at: number) => new Date(at).toISOString();
+  const base = { threadId: null, igAccountId: DEMO_ACCOUNT_ID, channel: null, currencyCode: "INR" as const, dueAt: null, invoicedAt: null, paidAt: null, receivedMinor: null, tdsMinor: null, invoices: [] as InvoiceDto[], dealType: "brand" as const };
+  const gifted: DealDto = {
+    ...base, id: "deal-nomadloop", counterpartyHandle: "nomadloop", counterpartyName: "Nomad Loop", title: "Gifted trail pouch + 1 reel", amountMinor: 0, stage: "agreed",
+    terms: normalizeDealTerms({
+      deliverables: [{ id: "d1", label: "Reel", dueAt: iso(now + 9 * DAY), done: false, status: "drafting", format: "reel", draftDueAt: iso(now + 6 * DAY), goLiveAt: iso(now + 9 * DAY) }],
+      notes: "Product only, no fee. They may ask for a second reel later.", brief: { mustInclude: ["Show the pouch on a trail"], hashtags: ["#gifted"], mentions: ["@nomadloop"], links: [], promoCode: null, avoid: [], productShipped: true, productReceived: true, checked: [] },
+    }),
+    agreedAt: iso(now - 4 * DAY), createdAt: iso(now - 4 * DAY), updatedAt: iso(now - 4 * DAY),
+  };
+  const cancelled: DealDto = {
+    ...base, id: "deal-kiwi", counterpartyHandle: "kiwi.bottles", counterpartyName: "Kiwi Bottles", title: "Summer bottle launch reel", amountMinor: 30_000_00, stage: "cancelled",
+    terms: normalizeDealTerms({ deliverables: [{ id: "d1", label: "1 reel", dueAt: null, done: false }], paymentDays: 15 }),
+    agreedAt: iso(now - 34 * DAY), createdAt: iso(now - 34 * DAY), updatedAt: iso(now - 21 * DAY), cancelledAt: iso(now - 21 * DAY), cancelReason: "Brand paused the launch and may return in spring.",
+  };
+  for (const deal of [gifted, cancelled]) if (!(state.deals ?? []).some((item) => item.id === deal.id)) state.deals = [...(state.deals ?? []), deal];
 }
 
 /** Billing details as GET /settings/billing-profile returns them: a creator's own, else the workspace's. */
@@ -2174,7 +2410,7 @@ function issueInvoice(deal: DealDto, profile: DemoBillingProfile, request: Invoi
     id: `inv-${number}`, dealId: deal.id, kind: request.kind, number, status: "issued", title: invoiceTitle(computed.supplyType, supplier.tax.kind),
     issuedAt, dueAt, currencyCode: deal.currencyCode, supplier, billTo: billTo.data, ...computed,
     declaration: invoiceDeclaration(computed.supplyType, supplier.tax.lutArn), notes: request.notes?.trim() || null,
-    paidAt: null, receivedMinor: null, tdsMinor: null, voidedAt: null, createdAt: issuedAt, updatedAt: issuedAt,
+    paidAt: null, receivedMinor: null, tdsMinor: null, voidedAt: null, voidReason: null, lastRemindedAt: null, payments: [], paidGrossMinor: 0, createdAt: issuedAt, updatedAt: issuedAt,
   };
   const moved: DealDto = { ...deal, invoices: [...(deal.invoices ?? []), invoice], ...(deal.stage === "agreed" ? { stage: "invoiced" as const, invoicedAt: issuedAt } : {}), dueAt: deal.dueAt ?? dueAt, updatedAt: issuedAt };
   return { invoice, deal: moved, profile: { ...profile, numberYear: year, nextNumber: sequence + 1 } };
@@ -2186,25 +2422,51 @@ function issueInvoice(deal: DealDto, profile: DemoBillingProfile, request: Invoi
  * The deal is paid once its paid invoices cover the fee; until then a due
  * date it took from this invoice moves on.
  */
-function payInvoice(deal: DealDto, invoice: InvoiceDto, input: DealPaidInput, at: number) {
-  const tdsMinor = input.tdsMinor ?? null;
-  const receivedMinor = input.receivedMinor ?? defaultReceivedMinor(invoice.totalMinor, tdsMinor);
-  const amount = (value: number | null) => value === null || (Number.isSafeInteger(value) && value >= 0);
-  if (!amount(tdsMinor) || !amount(receivedMinor)) throw demoError(400, "invalid_body", "Enter what you received.");
-  const revenueMinor = invoiceRevenueMinor(invoice, { receivedMinor, tdsMinor });
-  if (revenueMinor < 0) throw demoError(400, "invalid_body", "What arrived plus the tax withheld can't be less than the invoice's GST.");
+function payInvoice(deal: DealDto, invoice: InvoiceDto, input: InvoicePaidInput, at: number, paymentId: string) {
+  let plan: ReturnType<typeof planInvoicePayment>;
+  try {
+    plan = planInvoicePayment(invoice, invoice.payments, input);
+  } catch (error) {
+    if (!isDomainError(error)) throw error;
+    throw demoError(error.status, "invalid_body", error.code === "payment_too_small" ? "That is less than the invoice's GST, so it can't count as a payment." : "Enter what you received.");
+  }
   const paidAt = input.paidAt ?? new Date(at).toISOString();
   if (!Number.isFinite(Date.parse(paidAt)) || Date.parse(paidAt) > Date.now() + MINUTE) throw demoError(400, "invalid_body", "Choose the day it was paid: today or earlier.");
   const updatedAt = new Date(at).toISOString();
-  const paid: InvoiceDto = { ...invoice, status: "paid", paidAt, receivedMinor, tdsMinor, updatedAt };
+  const payment: InvoicePaymentDto = { id: paymentId, paidAt, receivedMinor: plan.receivedMinor, tdsMinor: plan.tdsMinor, revenueMinor: plan.revenueMinor, ledgerEntryId: `sale-${invoice.id}-${paymentId}` };
+  const payments = [...invoice.payments, payment];
+  const received = payments.reduce((total, item) => total + item.receivedMinor, 0);
+  const held = payments.reduce((total, item) => total + (item.tdsMinor ?? 0), 0);
+  const counted: InvoiceDto = { ...invoice, payments, paidGrossMinor: received + held, updatedAt };
+  const paid: InvoiceDto = plan.closes ? { ...counted, status: "paid", paidAt, receivedMinor: received, tdsMinor: payments.some((item) => item.tdsMinor !== null) ? held : null } : counted;
   const invoices = (deal.invoices ?? []).map((item) => (item.id === invoice.id ? paid : item));
   const settled = invoices.filter((item) => item.status === "paid");
   const sum = (pick: (item: InvoiceDto) => number | null) => settled.reduce((total, item) => total + (pick(item) ?? 0), 0);
-  const covered = sum((item) => item.subtotalMinor) >= deal.amountMinor;
+  const covered = plan.closes && sum((item) => item.subtotalMinor) >= deal.amountMinor;
   const next: DealDto = covered
     ? { ...deal, invoices, stage: "paid", paidAt, receivedMinor: sum((item) => item.receivedMinor), tdsMinor: settled.some((item) => item.tdsMinor !== null) ? sum((item) => item.tdsMinor) : null, updatedAt }
-    : { ...deal, invoices, dueAt: dueAfter(deal, invoice, invoices), updatedAt };
-  return { invoice: paid, deal: next, revenueMinor };
+    : { ...deal, invoices, ...(plan.closes ? { dueAt: dueAfter(deal, invoice, invoices) } : {}), updatedAt };
+  return { invoice: paid, deal: next, revenueMinor: plan.revenueMinor, payment };
+}
+
+/** An invoice without one payment (its ledger entry was deleted): it reopens unless the others still cover its total. */
+function withoutPayment(invoice: InvoiceDto, ledgerEntryId: string): InvoiceDto {
+  const payments = invoice.payments.filter((item) => item.ledgerEntryId !== ledgerEntryId);
+  if (payments.length === invoice.payments.length) return invoice;
+  const received = payments.reduce((total, item) => total + item.receivedMinor, 0);
+  const held = payments.reduce((total, item) => total + (item.tdsMinor ?? 0), 0);
+  const counted: InvoiceDto = { ...invoice, payments, paidGrossMinor: received + held };
+  if (invoice.status !== "paid") return counted;
+  return received + held >= invoice.totalMinor
+    ? { ...counted, receivedMinor: received, tdsMinor: payments.some((item) => item.tdsMinor !== null) ? held : null }
+    : { ...counted, status: "issued", paidAt: null, receivedMinor: null, tdsMinor: null };
+}
+
+/** A private reason (void or cancel): trimmed, at most 300 characters, null when blank. */
+function cleanReason(value: string | null | undefined): string | null {
+  const reason = value?.trim() ?? "";
+  if (reason.length > 300) throw demoError(400, "invalid_body", "A reason can be 300 characters at most.");
+  return reason || null;
 }
 
 /** A due date the deal took from this invoice moves to its next unpaid invoice's, or clears. */
@@ -2214,9 +2476,9 @@ function dueAfter(deal: DealDto, settled: InvoiceDto, invoices: InvoiceDto[]): s
 }
 
 /** A payment's Revenue entry: an invoice's carries its number in the note, so Revenue says which invoice it settled. */
-function revenueEntry(deal: DealDto, amountMinor: number, paidAt: string, invoice?: InvoiceDto): DemoLedgerEntry {
+function revenueEntry(deal: DealDto, amountMinor: number, paidAt: string, invoice?: InvoiceDto, payment?: InvoicePaymentDto): DemoLedgerEntry {
   return {
-    id: `sale-${invoice?.id ?? deal.id}-${Date.parse(paidAt)}`, threadId: deal.threadId, channel: deal.channel, handle: deal.counterpartyHandle, dealType: deal.dealType, amountMinor,
+    id: payment?.ledgerEntryId ?? `sale-${invoice?.id ?? deal.id}-${Date.parse(paidAt)}`, threadId: deal.threadId, channel: deal.channel, handle: deal.counterpartyHandle, dealType: deal.dealType, amountMinor,
     closedAt: Date.parse(paidAt), note: invoice ? `${deal.title} · ${invoice.number}` : deal.title, dealId: deal.id, ...(invoice ? { invoiceId: invoice.id } : {}),
   };
 }
@@ -2298,6 +2560,17 @@ function monthKey(at: number): string {
   return MONTH_FORMAT.format(new Date(at)).slice(0, 7);
 }
 const DAY_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+/** The next Saturday-style wall-clock moment (weekday 0 = Sunday), in the demo's time zone, at or after `from`: the session is always "Sat 10:00", whatever time the demo opens. */
+function nextWallTime(from: number, weekday: number, hour: number, minute: number): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: DEMO_TIMEZONE, weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const step = 30 * 60_000;
+  for (let at = Math.ceil(from / step) * step, end = at + 9 * 24 * 3_600_000; at < end; at += step) {
+    const got = Object.fromEntries(parts.formatToParts(new Date(at)).map((part) => [part.type, part.value]));
+    if (got.weekday === names[weekday] && Number(got.hour) % 24 === hour && Number(got.minute) === minute) return at;
+  }
+  return from;
+}
 function mondayOf(now: number): number {
   const date = new Date(now);
   const day = (date.getDay() + 6) % 7;
@@ -2488,7 +2761,7 @@ function paymentHintsOf(state: DemoState, now: number): PaymentHintDto[] {
     if (!found || hinted.has(found.deal.id)) continue;
     hinted.add(found.deal.id);
     hints.push({
-      id: message.id, dealId: found.deal.id, invoiceId: found.invoiceId, threadId: message.threadId, sameThread: message.threadId !== null && message.threadId === found.deal.threadId,
+      id: message.id, dealId: found.deal.id, invoiceId: found.invoiceId, tdsMinor: found.tdsMinor, threadId: message.threadId, sameThread: message.threadId !== null && message.threadId === found.deal.threadId,
       amountMinor: found.signal.amountMinor, currencyCode: found.signal.currencyCode, excerpt: found.signal.excerpt, at: message.at,
     });
   }

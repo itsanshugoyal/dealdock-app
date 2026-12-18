@@ -10,7 +10,7 @@ import { useMoneyContext } from "../../lib/use-demo";
 import { cx } from "./cx";
 import { MoneyValue } from "./money-value";
 
-export type AvatarSize = 20 | 24 | 28 | 32 | 36 | 40 | 44 | 48 | 52 | 56 | 64 | 72 | 88;
+export type AvatarSize = 18 | 20 | 22 | 24 | 28 | 32 | 36 | 40 | 44 | 48 | 52 | 56 | 64 | 72 | 88;
 export type AvatarRing = "urgent" | "soon" | "money" | "none";
 
 /** Hue pairs keyed to a handle; v4 draws monograms as a soft tint of the second with its ink, not a saturated gradient. */
@@ -114,11 +114,12 @@ export function sourceText(source: MessageSource | null | undefined): string | n
 /**
  * Read-only sender context — never a contact record. `compact` for headers
  * (pass `titleAs="h1"` on the thread screen: the handle is the page's only
- * h1); `full` for the deal-facts panel or a sheet.
+ * h1); `full` for the deal-facts panel or a sheet; `panel` for the card the
+ * conversation header opens under the sender's name (a row, then the facts).
  */
 export function SenderCard({ participant, variant = "compact", source, firstMessageAt, titleAs: Title = "p", className }: {
   participant: ParticipantProfile;
-  variant?: "compact" | "full";
+  variant?: "compact" | "full" | "panel";
   source?: MessageSource | null;
   firstMessageAt?: number | null;
   titleAs?: "h1" | "h2" | "h3" | "p";
@@ -127,18 +128,19 @@ export function SenderCard({ participant, variant = "compact", source, firstMess
   const { timezone, locale } = useMoneyContext();
   const now = useMinuteClock();
   const display = displayName(participant, participant.handle);
+  const facts = variant !== "compact";
   return (
-    <div className={cx("flex min-w-0 gap-3", variant === "full" ? "flex-col items-center text-center" : "items-center", className)}>
-      <Avatar handle={participant.handle} name={participant.name} src={participant.avatarUrl} size={variant === "full" ? 72 : 40} verified={Boolean(participant.verified)} />
-      <div className={cx("min-w-0", variant === "full" && "flex flex-col items-center")}>
+    <div className={cx("flex min-w-0 gap-3", variant === "full" ? "flex-col items-center text-center" : variant === "panel" ? "flex-wrap items-center" : "items-center", className)}>
+      <Avatar handle={participant.handle} name={participant.name} src={participant.avatarUrl} size={variant === "full" ? 72 : variant === "panel" ? 44 : 40} verified={Boolean(participant.verified)} />
+      <div className={cx("min-w-0", variant === "full" && "flex flex-col items-center", variant === "panel" && "flex-1")}>
         <Title className={cx("truncate text-ink", variant === "full" ? "text-title" : "text-heading")}><bdi>{display}</bdi></Title>
         <p className="flex flex-wrap items-center gap-x-1.5 truncate text-caption text-ink-3">
           {participant.name?.trim() && <bdi>{atHandle(participant.handle)}</bdi>}
-          {participant.followerCount !== null && <span>· {compactCount(participant.followerCount, locale)} followers</span>}
+          {participant.followerCount !== null && <span>{participant.name?.trim() ? "· " : ""}{compactCount(participant.followerCount, locale)} followers</span>}
         </p>
       </div>
-      {variant === "full" && (
-        <dl className="grid w-full gap-px overflow-hidden rounded-2xl bg-hairline text-left text-body">
+      {facts && (
+        <dl className={cx("grid w-full gap-px overflow-hidden bg-hairline text-left", variant === "panel" ? "rounded-xl text-[14px] [&>div]:py-2.5" : "rounded-2xl text-body")}>
           {participant.followsYou !== null && <Fact term="Follows you" value={participant.followsYou ? <span className="inline-flex items-center gap-1 text-ink"><UserCheck aria-hidden size={16} className="text-brand" />Yes</span> : "No"} />}
           {sourceText(source) && <Fact term="Came from" value={sourceText(source)} />}
           {firstMessageAt ? <Fact term="First message" value={formatDate(firstMessageAt, locale, timezone)} /> : null}

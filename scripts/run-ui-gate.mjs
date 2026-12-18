@@ -76,7 +76,8 @@ async function verifyDemo() {
     const marker = page.getByTestId("demo-mode");
     await marker.waitFor({ state: "visible", timeout: 30000 });
     assert.match(await marker.innerText(), /demo/i, "The reused server must display its demo marker");
-    await page.getByRole("link", { name: /@diya\.moves/ }).first().waitFor({ state: "visible", timeout: 30000 });
+    // The demo's three creators: the rail's Creators menu shows only on a Roster with more than one account.
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Creators" }).waitFor({ state: "visible", timeout: 30000 });
   } finally { await browser.close(); }
 }
 async function stop(child) {

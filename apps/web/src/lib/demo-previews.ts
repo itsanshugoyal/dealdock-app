@@ -42,6 +42,16 @@ export function setDemoPreview(name: DemoPreviewName, on: boolean): void {
   }
 }
 
+/** Every preview on or off at once (Settings → Previews, and the demo banner when some are off). */
+export function setAllDemoPreviews(on: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(DEMO_PREVIEWS.map(({ name }) => [name, on]))));
+  } catch {
+    // Private mode without storage: the switches simply don't stick.
+  }
+}
+
 /** The demo's flags: the registry defaults plus the previews switched on here. */
 export function demoFeatures(): FeatureFlags {
   return { ...featureFlags({}), ...demoPreviews() };

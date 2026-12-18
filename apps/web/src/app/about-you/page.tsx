@@ -9,6 +9,7 @@ import { ABOUT_SECTIONS, countFrom, listFrom, type AboutSectionId } from "../../
 import { formatDate } from "../../lib/format";
 import { appStore, useApp, useCan, useFeature, useKnowledge, useMoneyContext } from "../../lib/use-demo";
 import { Group, LargeTitle, Tag } from "../../components/kit";
+import { StudioTabs } from "../../components/studio-tabs";
 import { DealSuggestions, FromInstagram, InstagramProfileCard } from "../../components/instagram-profile";
 import { useMinuteClock } from "../../lib/keyboard";
 import { DockyMark } from "../../components/docky";
@@ -79,6 +80,7 @@ function AboutYou() {
   return (
     <div className="mx-auto w-full max-w-[1200px] pb-12 *:max-w-[920px]">
       <LargeTitle
+        nav={<StudioTabs />}
         eyebrow={handle ? `@${handle}` : " "}
         title="About you"
         subtitle="What drafts can say about you. Every answer is optional, and Docky only uses what's here."
