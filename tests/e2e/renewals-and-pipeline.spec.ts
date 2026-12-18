@@ -20,13 +20,18 @@ test.describe("renewals and the coach pipeline in the demo", () => {
   test("a renewal on Today drafts a pitch, and Not now puts it away", async ({ page }) => {
     test.setTimeout(90_000);
     await page.goto("/");
-    const renewals = page.locator("#renewals");
-    await afterNavigation(renewals.getByText("Pitch @urbanroots.in again")).toBeVisible();
+    // Docky's finds keep it with the drafts, behind See all.
+    const finds = page.locator("#finds");
+    const renewals = finds.getByRole("list", { name: "Drafted for you" });
+    await afterNavigation(finds.getByRole("button", { name: "See all" })).toBeVisible();
+    await finds.getByRole("button", { name: "See all" }).click();
+    // Named by the brand's name, as on the deal page.
+    await expect(renewals.getByText("Pitch Urban Roots again")).toBeVisible();
     await expect(renewals.getByText(/Paid ₹60,000 on \d{1,2} [A-Z][a-z]{2}/)).toBeVisible();
-    await noAxeViolations(page, "#renewals");
+    await noAxeViolations(page, "#finds");
     await noOverflow(page);
 
-    await renewals.getByRole("link", { name: "Draft a pitch to @urbanroots.in" }).click();
+    await renewals.getByRole("link", { name: "Review pitch for Urban Roots" }).click();
     await afterNavigation(page.getByRole("heading", { level: 1, name: /Urban Roots/ })).toBeVisible();
     // The pitch is drafted once, as a draft to check; the reply window closed long ago, so it goes out from Instagram.
     await expect(page.getByText("Pitch again", { exact: true })).toBeVisible();
@@ -38,9 +43,11 @@ test.describe("renewals and the coach pipeline in the demo", () => {
     await noOverflow(page);
 
     await page.goto("/");
-    await renewals.getByRole("button", { name: "Not now: @urbanroots.in" }).click();
-    await expect(page.getByText("Okay. @urbanroots.in comes back here only after another paid deal.")).toBeVisible();
-    await expect(page.locator("#renewals")).toHaveCount(0);
+    await afterNavigation(finds.getByRole("button", { name: "See all" })).toBeVisible();
+    await finds.getByRole("button", { name: "See all" }).click();
+    await renewals.getByRole("button", { name: "Not now: Urban Roots" }).click();
+    await expect(page.getByText("Okay. Urban Roots comes back here only after another paid deal.")).toBeVisible();
+    await expect(page.getByText("Pitch Urban Roots again")).toHaveCount(0);
   });
 
   test("a stage change in a coaching conversation shows in the inbox and the Revenue summary", async ({ page }) => {
@@ -52,11 +59,14 @@ test.describe("renewals and the coach pipeline in the demo", () => {
     await noAxeViolations(page, "section[aria-labelledby='pipeline-title']");
 
     await page.goto("/thread/t-arjun");
-    const stage = page.getByRole("radiogroup", { name: "Stage" });
-    await afterNavigation(stage.getByRole("radio", { name: "Lead" })).toHaveAttribute("aria-checked", "true");
-    await stage.getByRole("radio", { name: "Qualified" }).click();
-    await expect(stage.getByRole("radio", { name: "Qualified" })).toHaveAttribute("aria-checked", "true");
-    await noAxeViolations(page, "section[aria-label='Sender']");
+    // A compact menu in the conversation header, its button naming the stage.
+    await afterNavigation(page.getByRole("button", { name: "Stage: Lead" })).toBeVisible();
+    await page.getByRole("button", { name: "Stage: Lead" }).click();
+    const stage = page.getByRole("menu", { name: "Stage" });
+    await expect(stage.getByRole("menuitemradio", { name: "Lead" })).toHaveAttribute("aria-checked", "true");
+    await stage.getByRole("menuitemradio", { name: "Qualified" }).click();
+    await expect(page.getByRole("button", { name: "Stage: Qualified" })).toBeVisible();
+    await noAxeViolations(page, "header");
 
     await page.goto("/inbox");
     await afterNavigation(page.locator('[data-thread-row="t-arjun"]')).toContainText("Qualified");
@@ -79,7 +89,7 @@ test.describe("renewals and the coach pipeline in the demo", () => {
     test.setTimeout(90_000);
     await page.goto("/thread/t-sana");
     await afterNavigation(page.getByText("Paid ₹24,000 through Razorpay")).toBeVisible();
-    await expect(page.getByRole("radiogroup", { name: "Stage" }).getByRole("radio", { name: "Paid" })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("button", { name: "Stage: Paid" })).toBeVisible();
     await page.getByRole("button", { name: "Record the sale" }).click();
     const sheet = page.getByRole("dialog", { name: "Record a deal" });
     await expect(sheet.getByText("Paid ₹24,000 through Razorpay by Sana Qureshi. Check it, then save to add it to your revenue.")).toBeVisible();

@@ -307,6 +307,10 @@ The phone layout of E1 is still to be drawn.
 4. **Inline draft:** show the urgent reply's draft on Today, with sending still opening the conversation's approval?
 5. **"Apply all":** keep Apply one tap per find (as drawn), or add an "Apply the 3 ready ones" button? Each find can be undone either way.
 
+## 7. Design guide (17 December)
+
+The whole of Today is now designed sheet by sheet in [`2026-12-17-today-design-guide/`](2026-12-17-today-design-guide/README.md): eleven sheets covering every part, state, flow, the phone and tablet, and the foundations, with the audit, rules, motion, flags and build order in its README. It brings the Deals patterns to Today: the Docky finds card, the Next up row, one row per piece in This week, the Mark paid dialog with TDS and part payments, and the Deals words in the money strip. It also adds deal to-dos to Tonight and reads reminders from the invoice. It draws an answer to each open question in section 6: the money card stays dark, the urgent reply's draft is approved in place on Today, and finds are applied one at a time, with Undo. The guide's five decisions were settled as recommended the same day.
+
 ## Sources
 
 - Slack's Today briefing, which keeps the briefing apart from the triage inbox: <https://slack.com/blog/news/today-daily-briefing>
