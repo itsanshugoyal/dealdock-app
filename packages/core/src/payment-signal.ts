@@ -17,6 +17,11 @@ export interface PaymentHintDto {
   dealId: string;
   /** The invoice the amount matches, if one does. */
   invoiceId: string | null;
+  /**
+   * What the amount says the payer withheld as tax: 0 when the whole invoice arrived, the TDS (10% of
+   * the invoice's fee) when it arrived net of it, null when no invoice matched. Mark paid pre-fills it.
+   */
+  tdsMinor: number | null;
   threadId: string | null;
   /** True when the message is in the deal's own conversation. */
   sameThread: boolean;
@@ -86,11 +91,30 @@ function paidSince(deal: HintDeal, at: number): boolean {
   return times.some((time) => Number.isFinite(time) && time >= at);
 }
 
-/** What a payment of `amountMinor` could settle on a deal: what's owed, the whole fee, or an open invoice. */
-function settles(deal: HintDeal, amountMinor: number): { invoiceId: string | null } | null {
-  const invoice = (deal.invoices ?? []).find((item) => item.status === "issued" && item.totalMinor === amountMinor);
-  if (invoice) return { invoiceId: invoice.id };
-  if (dealOwedMinor(deal) === amountMinor || deal.amountMinor === amountMinor) return { invoiceId: null };
+/** TDS on the fee: a brand withholds 10% of the fee part when it pays. */
+export const TDS_PERCENT = 10;
+
+/** What is still owed on an open invoice: the whole of it less the parts that arrived (received plus TDS). */
+function remainingOf(invoice: HintDeal["invoices"] extends (infer I)[] | undefined ? I : never): { grossMinor: number; subtotalMinor: number } {
+  const paid = invoice.payments ?? [];
+  const arrived = invoice.paidGrossMinor ?? paid.reduce((sum, part) => sum + part.receivedMinor + (part.tdsMinor ?? 0), 0);
+  const revenue = paid.reduce((sum, part) => sum + part.revenueMinor, 0);
+  return { grossMinor: Math.max(0, invoice.totalMinor - arrived), subtotalMinor: Math.max(0, invoice.subtotalMinor - revenue) };
+}
+
+/**
+ * What a payment of `amountMinor` could settle on a deal: an open invoice (its remaining gross, or that less
+ * the TDS a brand withholds from the fee), what's owed, or the whole fee.
+ */
+function settles(deal: HintDeal, amountMinor: number): { invoiceId: string | null; tdsMinor: number | null } | null {
+  for (const item of deal.invoices ?? []) {
+    if (item.status !== "issued") continue;
+    const { grossMinor, subtotalMinor } = remainingOf(item);
+    if (grossMinor === amountMinor) return { invoiceId: item.id, tdsMinor: 0 };
+    const tdsMinor = Math.round((subtotalMinor * TDS_PERCENT) / 100);
+    if (tdsMinor > 0 && grossMinor - tdsMinor === amountMinor) return { invoiceId: item.id, tdsMinor };
+  }
+  if (dealOwedMinor(deal) === amountMinor || deal.amountMinor === amountMinor) return { invoiceId: null, tdsMinor: null };
   return null;
 }
 
@@ -105,7 +129,7 @@ export function matchPayment<D extends HintDeal>(
   message: { threadId: string | null; text: string | null; at: string },
   deals: readonly D[],
   currencyCode: CurrencyCode,
-): { deal: D; invoiceId: string | null; signal: NonNullable<ReturnType<typeof paymentSignal>> } | null {
+): { deal: D; invoiceId: string | null; tdsMinor: number | null; signal: NonNullable<ReturnType<typeof paymentSignal>> } | null {
   const signal = paymentSignal(message.text);
   if (!signal) return null;
   if (signal.currencyCode && signal.currencyCode !== currencyCode) return null;
@@ -115,11 +139,11 @@ export function matchPayment<D extends HintDeal>(
   if (own.length > 0) {
     if (signal.amountMinor !== null) {
       const paid = own.map((deal) => ({ deal, hit: settles(deal, signal.amountMinor!) })).filter((entry) => entry.hit);
-      if (paid.length === 1) return { deal: paid[0]!.deal, invoiceId: paid[0]!.hit!.invoiceId, signal };
+      if (paid.length === 1) return { deal: paid[0]!.deal, invoiceId: paid[0]!.hit!.invoiceId, tdsMinor: paid[0]!.hit!.tdsMinor, signal };
     }
-    return own.length === 1 ? { deal: own[0]!, invoiceId: null, signal } : null;
+    return own.length === 1 ? { deal: own[0]!, invoiceId: null, tdsMinor: null, signal } : null;
   }
   if (signal.amountMinor === null) return null;
   const paid = open.map((deal) => ({ deal, hit: settles(deal, signal.amountMinor!) })).filter((entry) => entry.hit);
-  return paid.length === 1 ? { deal: paid[0]!.deal, invoiceId: paid[0]!.hit!.invoiceId, signal } : null;
+  return paid.length === 1 ? { deal: paid[0]!.deal, invoiceId: paid[0]!.hit!.invoiceId, tdsMinor: paid[0]!.hit!.tdsMinor, signal } : null;
 }

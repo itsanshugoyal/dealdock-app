@@ -371,6 +371,39 @@ export async function setThreadState(
 }
 
 /**
+ * "I sent it in Instagram": the creator answered outside DealDock (the reply window had closed, or they
+ * simply preferred to). Records what they did and sends nothing: the thread counts as answered now, moves to
+ * waiting with a fresh follow-up clock, and any live draft is discarded.
+ */
+export async function markThreadSentElsewhere(orgId: OrgId, input: { threadId: string; seatId: string }) {
+  return prisma.$transaction(async (tx) => {
+    const thread = await tx.thread.findFirst({
+      where: { id: input.threadId, orgId },
+      select: { id: true, state: true },
+    });
+    if (!thread) throw new DomainError("thread not in org", 404);
+    const at = new Date();
+    const updated = await tx.thread.update({
+      where: { id: thread.id },
+      data: { state: "waiting", waitingSince: at, lastOutboundAt: at, nudgeDismissedAt: null },
+    });
+    await tx.draft.updateMany({
+      where: { orgId, threadId: thread.id, status: { in: ["ready", "edited"] } },
+      data: { status: "discarded" },
+    });
+    await writeAudit(tx, {
+      orgId,
+      seatId: input.seatId,
+      action: "thread.sent_elsewhere",
+      entityType: "thread",
+      entityId: thread.id,
+      detail: { from: thread.state },
+    });
+    return updated;
+  });
+}
+
+/**
  * Attachment metadata for one email thread's messages, read from the stored Gmail
  * payload without loading the payload itself (the detail never selects raw).
  */

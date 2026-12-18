@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMMENT_REPLY_WINDOW_MS, type CommentLeadDto } from "@dealdock/core";
-import { commentLeadsLine, isExpiredLead, isOpenLead, replyTimeLeft, showsComments } from "../src/lib/comment-leads";
+import { commentRepliesTitle, isExpiredLead, isOpenLead, replyTimeLeft, showsComments } from "../src/lib/comment-leads";
 import { commentReplyDraft, seedCommentLeads } from "../src/lib/demo-comment-leads";
 import { DEMO_MONEY, seedOffers } from "../src/lib/demo-data";
 import { demoStore } from "../src/lib/demo-store";
@@ -18,22 +18,22 @@ const lead = (over: Partial<CommentLeadDto> = {}): CommentLeadDto => {
 
 describe("comment lead helpers", () => {
   it("counts down Instagram's 7 days, urgent in the last 6 hours", () => {
-    expect(replyTimeLeft(lead(), NOW)).toEqual({ text: "6 days left", urgent: false });
+    expect(replyTimeLeft(lead(), NOW)).toEqual({ text: "6 days left", urgent: false, tone: "muted" });
     const late = lead({ commentedAt: new Date(NOW - COMMENT_REPLY_WINDOW_MS + 5 * 3_600_000).toISOString() });
-    expect(replyTimeLeft(late, NOW)).toEqual({ text: "5 hours left", urgent: true });
+    expect(replyTimeLeft(late, NOW)).toEqual({ text: "5 hours left", urgent: true, tone: "strong" });
     const last = lead({ commentedAt: new Date(NOW - COMMENT_REPLY_WINDOW_MS + 20 * 60_000).toISOString() });
-    expect(replyTimeLeft(last, NOW)).toEqual({ text: "20 min left", urgent: true });
+    expect(replyTimeLeft(last, NOW)).toEqual({ text: "20 min left", urgent: true, tone: "danger" });
     const gone = lead({ commentedAt: new Date(NOW - COMMENT_REPLY_WINDOW_MS).toISOString() });
-    expect(replyTimeLeft(gone, NOW)).toEqual({ text: "Too late to reply privately", urgent: false });
+    expect(replyTimeLeft(gone, NOW)).toEqual({ text: "Too late to reply privately", urgent: false, tone: "muted" });
     expect([isOpenLead(gone, NOW), isExpiredLead(gone, NOW)]).toEqual([false, true]);
     expect([isOpenLead(lead({ status: "sent" }), NOW), isExpiredLead(lead({ status: "sent", commentedAt: gone.commentedAt }), NOW)]).toEqual([false, false]);
   });
 
-  it("words Today's line by keyword, most used first", () => {
-    expect(commentLeadsLine([])).toBeNull();
-    expect(commentLeadsLine([lead()])).toBe("1 person commented PRICE");
-    expect(commentLeadsLine([lead(), lead({ keyword: "price" }), lead({ keyword: "LINK" }), lead({ keyword: "LINK" }), lead({ keyword: "LINK" })])).toBe("5 people commented LINK or PRICE");
-    expect(commentLeadsLine([lead(), lead({ keyword: "LINK" }), lead({ keyword: "SHOP" })])).toBe("3 people commented your keywords");
+  it("words Today's drafted replies by keyword, most used first", () => {
+    expect(commentRepliesTitle([])).toBeNull();
+    expect(commentRepliesTitle([lead()])).toBe("1 PRICE comment reply");
+    expect(commentRepliesTitle([lead(), lead({ keyword: "price" }), lead({ keyword: "LINK" }), lead({ keyword: "LINK" }), lead({ keyword: "LINK" })])).toBe("5 LINK or PRICE comment replies");
+    expect(commentRepliesTitle([lead(), lead({ keyword: "LINK" }), lead({ keyword: "SHOP" })])).toBe("3 comment replies");
   });
 
   it("shows Comments only where the feature is on and keywords or leads exist", () => {

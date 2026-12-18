@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { DealDto, PaymentHintDto, PostSuggestionDto } from "@dealdock/core";
-import { confirmPostSuggestion, dismissPaymentHint, dismissPostSuggestion, listPaymentHints, listPostSuggestions } from "@dealdock/db";
+import { confirmPostSuggestion, dismissPaymentHint, dismissPostSuggestion, listPaymentHints, listPostSuggestions, restorePaymentHint, restorePostSuggestion } from "@dealdock/db";
 import { requireAuth } from "../auth";
 import { FEATURE_DISABLED, isFeatureEnabled } from "../feature-flags";
 import { requirePermission, requireWritable } from "../guards";
@@ -41,6 +41,13 @@ export async function detectionRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.post("/posts/suggestions/:id/restore", write, async (req, reply) => {
+    if (!isFeatureEnabled("postDetection")) return reply.code(404).send(FEATURE_DISABLED);
+    const { id } = req.params as { id: string };
+    await restorePostSuggestion(req.auth!.orgId, req.auth!.seatId, id);
+    return { ok: true };
+  });
+
   /** Messages from the last 30 days that read like a payment, matched to the deal they pay. */
   app.get("/deals/payment-hints", { preHandler: [requireAuth] }, async (req, reply) => {
     if (!isFeatureEnabled("paymentDetection")) return reply.code(404).send(FEATURE_DISABLED);
@@ -51,6 +58,13 @@ export async function detectionRoutes(app: FastifyInstance) {
     if (!isFeatureEnabled("paymentDetection")) return reply.code(404).send(FEATURE_DISABLED);
     const { messageId } = req.params as { messageId: string };
     await dismissPaymentHint(req.auth!.orgId, req.auth!.seatId, messageId);
+    return { ok: true };
+  });
+
+  app.post("/deals/payment-hints/:messageId/restore", write, async (req, reply) => {
+    if (!isFeatureEnabled("paymentDetection")) return reply.code(404).send(FEATURE_DISABLED);
+    const { messageId } = req.params as { messageId: string };
+    await restorePaymentHint(req.auth!.orgId, req.auth!.seatId, messageId);
     return { ok: true };
   });
 }

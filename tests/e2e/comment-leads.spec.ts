@@ -46,12 +46,20 @@ test.describe("comment leads in the demo", () => {
     await noAxeViolations(page);
   });
 
-  test("leads are listed from Today; one is edited and sent privately, one skipped, and the expired one cleared", async ({ page }) => {
+  test("leads are listed from Today; one is edited and sent privately, one skipped, and the expired one cleared", async ({ page, isMobile }) => {
     test.setTimeout(120_000);
     await page.goto("/");
-    const line = page.getByRole("link", { name: /4 people commented PRICE/ });
-    await expect(line).toContainText("Nothing sends until you approve it.");
-    await line.click();
+    // Docky's finds: See all opens the drafts in place; each reply still waits for a person's send.
+    const finds = page.locator("#finds");
+    const seeAll = finds.getByRole("button", { name: "See all" });
+    await expect(seeAll).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
+    await seeAll.click();
+    await expect(finds.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+    const drafted = finds.getByRole("list", { name: "Drafted for you" });
+    await expect(drafted).toContainText("4 PRICE comment replies");
+    await expect(drafted).toContainText("Each waits for your send.");
+    await noAxeViolations(page);
+    await drafted.getByRole("link", { name: "Review 4 PRICE comment replies" }).click();
     await expect(page).toHaveURL(/\/inbox\?view=comments/);
 
     const tab = page.getByRole("tab", { name: "Comments 4" });
@@ -59,13 +67,17 @@ test.describe("comment leads in the demo", () => {
     // Every creator's keywords on Roster's "All creators"; each lead names whose post it was.
     await expect(page.getByText("Private replies to people who commented PRICE, LINK or RECIPE. Nothing sends until you approve it.")).toBeVisible();
 
-    // The comment closest to its 7 days is open first, in red, with its post and its draft.
+    // A comment opens in the reading pane, like a conversation: the soonest to close first, in red.
     const sana = page.locator('[data-comment-lead="cl-sana"]');
-    await expect(sana).toHaveAttribute("aria-expanded", "true");
     await expect(sana).toContainText("@sana.runs");
     await expect(sana).toContainText("price for the cohort??");
-    await expect(sana.getByText(/hours? left/)).toHaveClass(/text-danger/);
-    await expect(page.getByRole("link", { name: /View the post/ })).toHaveAttribute("href", /^https:\/\/www\.instagram\.com\//);
+    await expect(sana.getByText(/hours? left/)).toHaveClass(/text-docky-ink/);
+    await sana.click();
+    await expect(page).toHaveURL(/lead=cl-sana/);
+    await expect(sana).toHaveAttribute("aria-current", "true");
+    const pane = page.getByRole("article", { name: "Comment from @sana.runs" });
+    await expect(pane.getByText(/to reply privately/)).toBeVisible();
+    await expect(pane.getByRole("link", { name: /Open post/ })).toHaveAttribute("href", /^https:\/\/www\.instagram\.com\//);
     const reply = page.getByRole("textbox", { name: "Private reply to @sana.runs" });
     await expect(reply).toHaveValue(/Strength Basics cohort is ₹7,999/);
     await noOverflow(page);
@@ -78,33 +90,44 @@ test.describe("comment leads in the demo", () => {
     await expect(reply).not.toHaveValue("my own words");
     await expect(reply).not.toHaveValue(firstDraft);
 
-    // Edit, then send privately: the undo window first, then Sent.
+    // Edit, then approve: the same Sending bar and undo window as a DM, then Sent.
     await reply.fill("Heyy Sana! The cohort is ₹7,999 and starts 1 Dec: https://example.com/diya/strength-basics Want a spot? – D");
-    await page.getByRole("button", { name: "Send privately" }).press("Enter");
+    await page.getByRole("button", { name: "Approve & send privately" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Sending to @sana.runs" })).toBeVisible();
     await expect(page.getByText("Private reply sent to @sana.runs.")).toBeVisible({ timeout: 15_000 });
+    await expect(pane.getByText("Sent. If they reply, the conversation appears in your inbox.")).toBeVisible();
+    await expect(pane.getByText("Heyy Sana! The cohort is ₹7,999 and starts 1 Dec", { exact: false })).toBeVisible();
+    if (isMobile) {
+      // A phone shows the comment on its own screen; the list is one tap back. The rest is covered on the desk.
+      await pane.getByRole("link", { name: "Next: @arjun.fit" }).waitFor();
+      await page.goto("/inbox?view=comments");
+      await expect(page.getByRole("tab", { name: "Comments 3" })).toBeVisible();
+      return;
+    }
     await expect(page.getByRole("tab", { name: "Comments 3" })).toBeVisible();
     await page.locator("summary", { hasText: /^Sent\s*2$/ }).click();
-    await expect(page.getByText("Heyy Sana! The cohort is ₹7,999 and starts 1 Dec", { exact: false })).toBeVisible();
 
-    // The next comment opens by itself. Skip it, undo, then skip it for real.
+    // Nothing moves on by itself: "Next" names the next comment. Skip it (the one after opens at once), undo, then skip it for real.
     const arjun = page.locator('[data-comment-lead="cl-arjun"]');
-    await expect(arjun).toHaveAttribute("aria-expanded", "true");
+    await pane.getByRole("link", { name: /Next: @arjun\.fit/ }).click();
+    await expect(page.getByRole("article", { name: "Comment from @arjun.fit" })).toBeVisible();
+    await expect(arjun).toHaveAttribute("aria-current", "true");
     await page.getByRole("button", { name: "Skip", exact: true }).click();
-    await expect(arjun).toHaveCount(0);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(arjun).toBeVisible();
     await arjun.click();
-    await expect(arjun).toHaveAttribute("aria-expanded", "false");
-    await arjun.click();
     await page.getByRole("button", { name: "Skip", exact: true }).click();
-    await expect(arjun).toHaveCount(0);
+    await expect(arjun).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByRole("tab", { name: "Comments 2" })).toBeVisible({ timeout: 15_000 });
 
-    // Past its 7 days: greyed, no reply possible, and cleared on request.
-    const late = page.getByRole("region", { name: "Too late to reply privately" });
+    // Past its 7 days: one folded line, no reply possible, and cleared on request.
+    const late = page.getByRole("region", { name: /past 7 days/ });
+    await expect(late).toContainText("1 comment past 7 days");
+    await late.getByRole("button", { name: "Show" }).click();
     await expect(late).toContainText("@neel.moves");
-    await expect(late.getByRole("textbox")).toHaveCount(0);
+    await late.locator("[data-comment-lead]").click();
+    await expect(page.getByRole("article", { name: "Comment from @neel.moves" }).getByText("Too late to reply privately").first()).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /Private reply/ })).toHaveCount(0);
     await late.getByRole("button", { name: "Clear" }).click();
     await expect(page.getByText("Cleared 1 comment too late to answer.")).toBeVisible();
     await expect(late).toHaveCount(0);

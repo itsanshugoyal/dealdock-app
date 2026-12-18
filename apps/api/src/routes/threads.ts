@@ -12,6 +12,7 @@ import {
   markSendIntentUnknown,
   persistSendIntent,
   setThreadState,
+  markThreadSentElsewhere,
 } from "@dealdock/db";
 import {
   MockInstagramAdapter,
@@ -345,6 +346,17 @@ export async function threadRoutes(app: FastifyInstance) {
       seatId: req.auth!.seatId,
       state: parsed.data.state,
     });
+    return { state: updated.state, waitingSince: updated.waitingSince };
+  });
+
+  /**
+   * "I sent it in Instagram": records that the creator answered outside DealDock (a closed reply window, or by choice).
+   * Sends nothing and never touches the messaging adapters: the thread counts as answered, moves to waiting with a
+   * fresh follow-up clock, and any live draft is discarded.
+   */
+  app.post("/threads/:id/sent-elsewhere", { preHandler: [requireAuth, requireWritable, requirePermission("close")] }, async (req) => {
+    const { id } = req.params as { id: string };
+    const updated = await markThreadSentElsewhere(req.auth!.orgId, { threadId: id, seatId: req.auth!.seatId });
     return { state: updated.state, waitingSince: updated.waitingSince };
   });
 }

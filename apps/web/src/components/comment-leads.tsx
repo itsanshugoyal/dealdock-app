@@ -1,23 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Settings2, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { Check, ChevronDown, Clock, MessageCircle, Plus, Settings2, X } from "lucide-react";
 import { normalizeCommentKeywords, type CommentLeadDto } from "@dealdock/core";
-import { commentLeadsLine, isExpiredLead, isOpenLead, leadsInScope, replyTimeLeft } from "../lib/comment-leads";
+import { isExpiredLead, isOpenLead, leadsInScope, replyTimeLeft } from "../lib/comment-leads";
 import { atHandle, pluralize, textLang } from "../lib/format";
 import { useMinuteClock } from "../lib/keyboard";
 import { errorMessage } from "../lib/snapshot";
-import { runUndoable, usePendingAction } from "../lib/undo";
 import { appStore, useCan, useCommentLeads, useSettings } from "../lib/use-demo";
-import { SendingBanner } from "./conversation";
-import { Group, SlideToSend, VoiceProvenance } from "./kit";
+import { inboxSearch } from "../lib/inbox-navigation";
+import { leadHref } from "./comment-pane";
+import { Group } from "./kit";
 import { Button, buttonClasses } from "./ui/button";
 import { cx } from "./ui/cx";
 import { EmptyState, ErrorState, Skeleton } from "./ui/feedback";
 import { Select, TextField } from "./ui/field";
 import { Avatar } from "./ui/sender";
-import { ShortcutRow } from "./docky-brief";
 import { toast, toastAction } from "./ui/toast";
 
 /**
@@ -32,10 +32,11 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
   const clock = useMinuteClock();
   const now = clock || Date.now();
   const canSend = useCan("send") !== false;
-  // null: the first open lead (soonest to close); "": none; else the lead the person opened.
-  const [opened, setOpened] = useState<string | null>(null);
-  // Skipped leads leave at once; Undo (lib/undo) brings them back before the skip is saved.
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const params = useSearchParams();
+  const selected = params?.get("lead") ?? null;
+  const back = `/inbox${inboxSearch(params ?? new URLSearchParams())}`;
+  // Leads past their 7 days fold into one line; "Show" lists them, Clear removes them.
+  const [showLate, setShowLate] = useState(false);
   const [clearing, setClearing] = useState(false);
 
   if (slice.status === "error" && !slice.data) {
@@ -51,27 +52,10 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
   const creatorOf = (lead: CommentLeadDto) => (roster && !account ? accounts.find((item) => item.id === lead.igAccountId)?.handle ?? null : null);
   const needle = query.toLowerCase();
   const leads = leadsInScope(view, account).filter((lead) => !needle || [lead.commenterHandle, lead.text].some((field) => field.toLowerCase().includes(needle)));
-  const open =leads.filter((lead) => isOpenLead(lead, now) && !skipped.has(lead.id)).sort((a, b) => Date.parse(a.replyBy) - Date.parse(b.replyBy));
+  const open = leads.filter((lead) => isOpenLead(lead, now)).sort((a, b) => Date.parse(a.replyBy) - Date.parse(b.replyBy));
   const sent = leads.filter((lead) => lead.status === "sent");
   const expired = leads.filter((lead) => isExpiredLead(lead, now));
   const keywords = [...new Set((account ? view.keywords[account] ?? [] : Object.values(view.keywords).flat()))];
-  // The soonest to close is open by default, and the next one once it's answered: one clear next step.
-  const current = opened === "" ? null : open.find((lead) => lead.id === opened)?.id ?? open[0]?.id ?? null;
-
-  const skip = (lead: CommentLeadDto) => {
-    const hide = (hidden: boolean) => setSkipped((ids) => {
-      const next = new Set(ids);
-      if (hidden) next.add(lead.id); else next.delete(lead.id);
-      return next;
-    });
-    hide(true);
-    const pending = runUndoable({ message: `Skipped ${atHandle(lead.commenterHandle)}.`, commit: () => appStore.skipCommentLead(lead.id), onUndo: () => hide(false) });
-    void pending.outcome.then((outcome) => {
-      if (outcome.status !== "failed") return;
-      hide(false);
-      toast(errorMessage(outcome.error, "Couldn't skip it. Try again."), { tone: "error" });
-    });
-  };
   const clear = async () => {
     setClearing(true);
     await toastAction(() => appStore.clearExpiredCommentLeads(account ?? undefined), { success: `Cleared ${expired.length} ${pluralize(expired.length, "comment")} too late to answer.`, fallback: "Couldn't clear them. Try again." });
@@ -113,10 +97,7 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
               <ul className="mx-2 mt-2 overflow-hidden rounded-card bg-surface shadow-card">
                 {open.map((lead, index) => (
                   <li key={lead.id} className={cx(index > 0 && "border-t border-hairline")}>
-                    <LeadRow lead={lead} now={now} creator={creatorOf(lead)} expanded={lead.id === current} onToggle={() => setOpened(lead.id === current ? "" : lead.id)} />
-                    {lead.id === current && (
-                      <LeadReply key={`${lead.id}:${lead.draftBody ?? ""}`} lead={lead} canSend={canSend} onSkip={() => skip(lead)} />
-                    )}
+                    <LeadRow lead={lead} now={now} creator={creatorOf(lead)} selected={lead.id === selected} href={leadHref(back, lead.id)} />
                   </li>
                 ))}
               </ul>
@@ -145,18 +126,25 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
 
           {expired.length > 0 && (
             <section aria-labelledby="comments-too-late" className="mt-3">
-              <div className="mx-4 flex min-h-11 items-center justify-between gap-3 md:mx-5">
-                <h3 id="comments-too-late" className="text-micro uppercase text-ink-3">Too late to reply privately</h3>
+              <div className="mx-2 flex min-h-11 items-center gap-2 rounded-card bg-inset px-3">
+                <Clock aria-hidden size={15} className="shrink-0 text-ink-3" />
+                <h3 id="comments-too-late" className="min-w-0 flex-1 truncate text-caption font-normal text-ink-2">{expired.length} {pluralize(expired.length, "comment")} past 7 days</h3>
+                <Button variant="ghost" size="sm" aria-expanded={showLate} onClick={() => setShowLate((value) => !value)}>{showLate ? "Hide" : "Show"}</Button>
                 {canSend && <Button variant="ghost" size="sm" loading={clearing} loadingLabel="Clearing…" onClick={() => void clear()}>Clear</Button>}
               </div>
-              {/* Greyed as a flat well with grey faces; the text keeps its AA contrast. */}
-              <ul className="mx-2 overflow-hidden rounded-card bg-inset">
-                {expired.map((lead, index) => (
-                  <li key={lead.id} className={cx("px-4 py-3 [&_[aria-hidden]]:grayscale", index > 0 && "border-t border-hairline")}>
-                    <LeadSummary lead={lead} creator={creatorOf(lead)} trailing={null} />
-                  </li>
-                ))}
-              </ul>
+              {showLate && (
+                <>
+                  <p className="mx-4 mt-2 text-caption text-ink-3 md:mx-5">Too late to reply privately: Instagram takes one only within 7 days.</p>
+                  {/* Greyed as a flat well with grey faces; the text keeps its AA contrast. */}
+                  <ul className="mx-2 mt-1 overflow-hidden rounded-card bg-inset">
+                    {expired.map((lead, index) => (
+                      <li key={lead.id} className={cx("[&_[aria-hidden]]:grayscale", index > 0 && "border-t border-hairline")}>
+                        <LeadRow lead={lead} now={now} creator={creatorOf(lead)} selected={lead.id === selected} href={leadHref(back, lead.id)} />
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </section>
           )}
         </>
@@ -258,17 +246,12 @@ export function CommentKeywordsSection() {
   );
 }
 
-/** Today's line, "4 people commented PRICE", or null when no comment waits for a reply. */
-export function useCommentLeadsLine(): string | null {
+/** Comments still waiting for their private reply (Docky's finds on Today); empty while the feature is off. */
+export function useOpenCommentLeads(): CommentLeadDto[] {
   const slice = useCommentLeads();
   const clock = useMinuteClock();
-  if (!slice.data?.available) return null;
-  return commentLeadsLine(slice.data.leads.filter((lead) => isOpenLead(lead, clock || Date.now())));
-}
-
-/** Today's row for comment leads, opening Inbox → Comments. */
-export function CommentLeadsToday({ line, first = false }: { line: string; first?: boolean }) {
-  return <ShortcutRow first={first} href="/inbox?view=comments" tone="info" icon={<MessageCircle aria-hidden size={19} />} title={line} detail="A private reply is drafted for each. Nothing sends until you approve it." />;
+  if (!slice.data?.available) return [];
+  return slice.data.leads.filter((lead) => isOpenLead(lead, clock || Date.now()));
 }
 
 /** "PRICE", "PRICE or LINK", "PRICE, LINK or SHOP"; "your keywords" when there are none or many. */
@@ -294,134 +277,16 @@ function LeadSummary({ lead, creator, trailing }: { lead: CommentLeadDto; creato
   );
 }
 
-function LeadRow({ lead, now, creator, expanded, onToggle }: { lead: CommentLeadDto; now: number; creator: string | null; expanded: boolean; onToggle: () => void }) {
+function LeadRow({ lead, now, creator, selected, href }: { lead: CommentLeadDto; now: number; creator: string | null; selected: boolean; href: string }) {
   const left = replyTimeLeft(lead, now);
   return (
-    <button
-      type="button"
-      aria-expanded={expanded}
-      aria-controls={`comment-lead-${lead.id}`}
-      onClick={onToggle}
+    <Link
+      href={href}
+      aria-current={selected ? "true" : undefined}
       data-comment-lead={lead.id}
-      className={cx("dd-row-press block w-full px-4 py-3 text-left hover:bg-[color-mix(in_oklab,var(--dd-inset)_60%,transparent)]", expanded && "bg-[color-mix(in_oklab,var(--dd-inset)_45%,transparent)]")}
+      className={cx("dd-row-press block w-full px-4 py-3 text-left hover:bg-[color-mix(in_oklab,var(--dd-inset)_60%,transparent)]", selected && "bg-[color-mix(in_oklab,var(--dd-inset)_70%,transparent)] shadow-[inset_3px_0_0_var(--dd-brand)]")}
     >
-      <LeadSummary lead={lead} creator={creator} trailing={<span className={cx("shrink-0 text-caption", left.urgent ? "font-semibold text-danger" : "text-ink-3")}>{left.text}</span>} />
-    </button>
-  );
-}
-
-/** The open lead: its draft to edit, then send privately (with undo) or skip. */
-function LeadReply({ lead, canSend, onSkip }: { lead: CommentLeadDto; canSend: boolean; onSkip: () => void }) {
-  const [text, setText] = useState(lead.draftBody ?? "");
-  // A new draft (Draft again, or one that arrives later) replaces the text unless the person has
-  // started editing it; Draft again always replaces it, since that is what it asks for.
-  const [shownDraft, setShownDraft] = useState(lead.draftBody ?? "");
-  const [redrafted, setRedrafted] = useState(false);
-  if ((lead.draftBody ?? "") !== shownDraft) {
-    setShownDraft(lead.draftBody ?? "");
-    if (redrafted || text === shownDraft) setText(lead.draftBody ?? "");
-    setRedrafted(false);
-  }
-  const [phase, setPhase] = useState<"editing" | "sending">(lead.status === "sending" ? "sending" : "editing");
-  const [error, setError] = useState<string | null>(null);
-  const [drafting, setDrafting] = useState(false);
-  const [sendId, setSendId] = useState<string | null>(null);
-  const pendingSend = usePendingAction(sendId);
-  const recipient = atHandle(lead.commenterHandle);
-  const fieldId = `comment-reply-${lead.id}`;
-
-  const approve = () => {
-    const finalText = text.trim();
-    if (!finalText || phase !== "editing" || !canSend) return;
-    setPhase("sending");
-    setError(null);
-    const pending = runUndoable({
-      kind: "send",
-      toast: false,
-      message: `Sending to ${recipient}`,
-      commit: () => appStore.sendCommentLead(lead.id, finalText),
-      onUndo: () => setPhase("editing"),
-    });
-    setSendId(pending.id);
-    void pending.outcome.then((outcome) => {
-      setSendId(null);
-      if (outcome.status === "committed") toast(`Private reply sent to ${recipient}.`, { tone: "success" });
-      else {
-        setPhase("editing");
-        if (outcome.status === "failed") setError(errorMessage(outcome.error, "Instagram didn't confirm this reply. Try again: it can't go twice."));
-        else if (outcome.status === "cancelled") setError(outcome.reason === "offline" ? "You went offline, so nothing was sent. Your reply is still here." : "Not sent. Your reply is still here.");
-      }
-    });
-  };
-  const redraft = async () => {
-    setDrafting(true);
-    setError(null);
-    setRedrafted(true);
-    try {
-      await appStore.redraftCommentLead(lead.id);
-    } catch (failure) {
-      setRedrafted(false);
-      setError(errorMessage(failure, "Couldn't draft it again. Try again."));
-    } finally {
-      setDrafting(false);
-    }
-  };
-  // ⌘↵ sends this reply only: handled here, so no other composer's shortcut sees it.
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    approve();
-  };
-
-  return (
-    <div id={`comment-lead-${lead.id}`} className="flex flex-col gap-3 px-4 pb-4">
-      {lead.mediaUrl && (
-        <a href={lead.mediaUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 w-fit items-center gap-1 text-label font-semibold text-ink-2 hover:text-ink">
-          View the post<ExternalLink aria-hidden size={14} /><span className="sr-only"> (opens Instagram)</span>
-        </a>
-      )}
-      <div className="flex items-center justify-between gap-2">
-        <label htmlFor={fieldId} className="text-label font-semibold text-ink">Private reply to {recipient}</label>
-        {lead.draftBody && <VoiceProvenance />}
-      </div>
-      <textarea
-        id={fieldId}
-        value={text}
-        disabled={phase !== "editing" || !canSend}
-        placeholder={lead.draftBody ? undefined : "Write your reply"}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-        lang={textLang(text)}
-        rows={3}
-        maxLength={1000}
-        className={cx(
-          "dd-bubble-draft text-message block min-h-[92px] w-full resize-none px-4 py-3 text-ink outline-none [field-sizing:content] max-h-[40dvh]",
-          "focus-visible:shadow-[0_0_0_2px_var(--dd-brand),0_0_0_6px_color-mix(in_oklab,var(--dd-brand)_18%,transparent)]",
-          phase === "sending" && "opacity-60",
-        )}
-      />
-      {lead.missingFacts.length > 0 && (
-        <div className="rounded-2xl bg-waiting-tint px-4 py-3">
-          <p className="text-label font-semibold text-waiting">Missing facts</p>
-          <p className="mt-1 text-[14px] text-ink">Confirm these before sending: {lead.missingFacts.join(", ")}. You can send only one reply to this comment.</p>
-          <Link href="/offers" className="mt-1 inline-flex min-h-11 items-center text-label font-semibold text-brand">Review your offers</Link>
-        </div>
-      )}
-      {error && <p role="alert" className="rounded-2xl bg-danger-tint px-3 py-2 text-[14px] text-danger">{error}</p>}
-      {phase === "sending" ? (
-        <SendingBanner action={pendingSend} recipient={recipient} />
-      ) : canSend ? (
-        <>
-          <SlideToSend onConfirm={approve} disabled={!text.trim()} recipient={recipient} action="Send privately" label="Slide to send privately" />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button variant="ghost" size="sm" onClick={onSkip}>Skip</Button>
-            <Button variant="ghost" size="sm" icon={RefreshCw} loading={drafting} loadingLabel="Drafting…" onClick={() => void redraft()}>{lead.draftBody ? "Draft again" : "Draft it"}</Button>
-          </div>
-        </>
-      ) : (
-        <p className="text-caption text-ink-3">Your seat can read comments but not reply to them.</p>
-      )}
-    </div>
+      <LeadSummary lead={lead} creator={creator} trailing={<span className={cx("shrink-0 text-caption", left.tone === "danger" ? "font-semibold text-danger" : left.tone === "strong" ? "font-semibold text-docky-ink" : "text-ink-3")}>{lead.status === "new" && left.text === "Too late to reply privately" ? "Past 7 days" : left.text}</span>} />
+    </Link>
   );
 }

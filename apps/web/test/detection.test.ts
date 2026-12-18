@@ -54,6 +54,30 @@ describe("the demo's posts from Instagram", () => {
   });
 });
 
+describe("undoing a dismissal", () => {
+  it("brings a dismissed post back, and says nothing when it was never dismissed", async () => {
+    const { demoStore } = await freshDemo({ dealsWorkspace: true, postDetection: true });
+    const [suggestion] = (await demoStore.loadPostSuggestions())!;
+    await demoStore.restorePostSuggestion(suggestion.id);
+    expect(await demoStore.loadPostSuggestions()).toHaveLength(1);
+    await demoStore.dismissPostSuggestion(suggestion.id);
+    expect(await demoStore.loadPostSuggestions()).toEqual([]);
+    await demoStore.restorePostSuggestion(suggestion.id);
+    expect((await demoStore.loadPostSuggestions())!.map((entry) => entry.id)).toEqual([suggestion.id]);
+  });
+
+  it("brings a dismissed payment message back, and refuses while the preview is off", async () => {
+    const { demoStore } = await freshDemo({ dealsWorkspace: true, paymentDetection: true });
+    await demoStore.dismissPaymentHint("demo-bank-alert-1");
+    expect((await demoStore.loadPaymentHints())!.some((entry) => entry.id === "demo-bank-alert-1")).toBe(false);
+    await demoStore.restorePaymentHint("demo-bank-alert-1");
+    expect((await demoStore.loadPaymentHints())!.some((entry) => entry.id === "demo-bank-alert-1")).toBe(true);
+    const off = await freshDemo({ dealsWorkspace: true });
+    await expect(off.demoStore.restorePaymentHint("demo-bank-alert-1")).rejects.toMatchObject({ status: 404 });
+    await expect(off.demoStore.restorePostSuggestion("post-17900000000000301")).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe("the demo's payments from messages", () => {
   it("refuses while the preview is off", async () => {
     const { demoStore } = await freshDemo({ dealsWorkspace: true });
@@ -66,7 +90,8 @@ describe("the demo's payments from messages", () => {
     const hints = (await demoStore.loadPaymentHints())!;
     const hint = hints.find((entry) => entry.id === "demo-bank-alert-1")!;
     const balance = (await expo()).invoices?.find((invoice) => invoice.status === "issued");
-    expect(hint).toMatchObject({ dealId: "deal-expo", amountMinor: 6_608_000, currencyCode: "INR", threadId: null, sameThread: false, invoiceId: balance?.id ?? null });
+    expect(hint).toMatchObject({ dealId: "deal-expo", amountMinor: 6_048_000, tdsMinor: 560_000, currencyCode: "INR", threadId: null, sameThread: false, invoiceId: balance?.id ?? null });
+    // ₹60,480 is the ₹66,080 balance less the 10% TDS a brand withholds from its ₹56,000 fee.
     expect(hint.excerpt).toMatch(/credited/);
     expect(hints.filter((entry) => entry.dealId === "deal-expo")).toHaveLength(1);
 

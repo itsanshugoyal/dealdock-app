@@ -36,4 +36,13 @@ describe("draftNotes", () => {
     const notes = draftNotes(context, "My rates: https://app.example/rates/abc123", { rateCardUrl: "https://app.example/rates/abc123" });
     expect(notes.map((note) => note.text)).toEqual(["Your offer: Reel + 3 Stories", "Your rate card link", "2 rules from Your voice"]);
   });
+
+  it("doesn't count again the rule the composer's header names; the others count as more", () => {
+    const rules = [{ id: "r1", text: "Never quote prices in the first reply to a brand." }, { id: "r2", text: "Sign off with – D" }];
+    const kept = "never quote prices in the first reply to a brand";
+    expect(draftNotes({ ...empty, rules }, "Hi", { keptRule: kept }).map((note) => note.text)).toEqual(["1 more rule from Your voice"]);
+    expect(draftNotes({ ...empty, rules: [rules[0]!] }, "Hi", { keptRule: kept })).toEqual([]);
+    // A kept rule that isn't among the draft's own: every one of them is "more".
+    expect(draftNotes({ ...empty, rules: [rules[1]!] }, "Hi", { keptRule: kept }).map((note) => note.text)).toEqual(["1 more rule from Your voice"]);
+  });
 });

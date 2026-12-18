@@ -72,6 +72,14 @@ describe.runIf(enabled)("posts and payments read from Instagram and messages", (
     const actions = (await prisma.auditLog.findMany({ where: { orgId: org, action: { startsWith: "post." } }, orderBy: { createdAt: "asc" } })).map((row) => row.action);
     expect(actions).toEqual(["post.confirmed", "post.dismissed"]);
     expect((await db.getDeal(org, deal.id))?.terms.deliverables.find((item) => item.id === "p1")).toMatchObject({ done: false });
+
+    // Undo of "Not this": the post is asked about again, once, and a confirmed one stays confirmed.
+    await db.restorePostSuggestion(org, seatId, forPhoto.id);
+    await db.restorePostSuggestion(org, seatId, forPhoto.id);
+    expect((await db.listPostSuggestions(org)).map((item) => item.deliverableId)).toEqual(["p1"]);
+    await db.restorePostSuggestion(org, seatId, forReel.id);
+    expect((await db.listPostSuggestions(org)).map((item) => item.deliverableId)).toEqual(["p1"]);
+    expect((await prisma.auditLog.findMany({ where: { orgId: org, action: "post.restored" } })).length).toBe(1);
   });
 
   it("keeps each workspace to its own suggestions", async () => {
@@ -100,5 +108,11 @@ describe.runIf(enabled)("posts and payments read from Instagram and messages", (
     expect(await db.listPaymentHints(org)).toEqual([]);
     await expect(db.dismissPaymentHint(db.asOrgId((await setup("payments-b")).org), seatId, hint!.id)).rejects.toBeTruthy();
     expect((await prisma.auditLog.findMany({ where: { orgId: org, action: "payment_hint.dismissed" } })).length).toBe(1);
+
+    // Undo of "Not a payment": read as a payment again, and a second undo changes nothing.
+    await db.restorePaymentHint(org, seatId, hint!.id);
+    await db.restorePaymentHint(org, seatId, hint!.id);
+    expect((await db.listPaymentHints(org)).map((entry) => entry.id)).toEqual([hint!.id]);
+    expect((await prisma.auditLog.findMany({ where: { orgId: org, action: "payment_hint.restored" } })).length).toBe(1);
   });
 });

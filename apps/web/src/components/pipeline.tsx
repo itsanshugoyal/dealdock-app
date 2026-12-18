@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import { LEAD_PROVIDER_NAME, LEAD_STAGES, formatEventAmount, pipelineStage, stageCounts, type LeadEventDto, type LeadStage } from "@dealdock/core";
-import { HandCoins } from "lucide-react";
+import { ChevronDown, HandCoins } from "lucide-react";
 import { formatDate, pluralize } from "../lib/format";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, useMoneyContext, type DemoThread } from "../lib/use-demo";
 import { Button } from "./ui/button";
 import { cx } from "./ui/cx";
-import { Segmented } from "./ui/selection";
+import { Menu } from "./ui/menu";
 import { toast, toastAction } from "./ui/toast";
 
 /** The coach pipeline in creator words. */
@@ -27,9 +27,10 @@ export function StageChip({ stage }: { stage: LeadStage }) {
 /**
  * Where a coaching or course conversation stands, set by hand in the
  * conversation. Any stage can be chosen; a booking or payment tool that
- * reports back only ever moves it forward.
+ * reports back only ever moves it forward. Compact (Inbox redesign): a small
+ * menu in the conversation header, its button naming the stage.
  */
-export function StageControl({ thread }: { thread: Pick<DemoThread, "id" | "topLabel" | "leadStage"> }) {
+export function StageControl({ thread, className }: { thread: Pick<DemoThread, "id" | "topLabel" | "leadStage">; className?: string }) {
   const current = pipelineStage(thread);
   const [pending, setPending] = useState<LeadStage | null>(null);
   if (!current) return null;
@@ -44,11 +45,23 @@ export function StageControl({ thread }: { thread: Pick<DemoThread, "id" | "topL
       setPending(null);
     }
   };
+  const shown = pending ?? current;
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-      <span aria-hidden className="text-caption text-ink-3">Stage</span>
-      <Segmented label="Stage" value={pending ?? current} options={LEAD_STAGES.map((stage) => ({ value: stage, label: STAGE_TEXT[stage] }))} onChange={(stage) => void change(stage)} />
-    </div>
+    <Menu
+      label="Stage"
+      items={LEAD_STAGES.map((stage) => ({ label: STAGE_TEXT[stage], checked: stage === shown, onSelect: () => void change(stage) }))}
+      trigger={(props) => (
+        <button
+          type="button"
+          {...props}
+          aria-label={`Stage: ${STAGE_TEXT[shown]}`}
+          className={cx("dd-press inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-surface pl-2.5 pr-2 text-label font-semibold shadow-[inset_0_0_0_1px_var(--dd-border)] hover:bg-inset", shown === "paid" ? "text-recovered" : "text-ink", className)}
+        >
+          <span className="font-medium text-ink-3 max-sm:hidden">Stage</span>{STAGE_TEXT[shown]}
+          <ChevronDown aria-hidden size={15} className="shrink-0 text-ink-3" />
+        </button>
+      )}
+    />
   );
 }
 

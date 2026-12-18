@@ -90,7 +90,7 @@ function Review() {
 
   useShortcut("y", () => { if (confirmable) decide(confirmable.label); }, { enabled: Boolean(current && confirmable) });
   useShortcut(CHOICES.map((choice) => choice.key), (event) => { const choice = CHOICES.find((item) => item.key === event.key); if (choice) decide(choice.label); }, { enabled: Boolean(current) });
-  useShortcut(["8", "n"], skip, { enabled: Boolean(current) });
+  useShortcut("8", skip, { enabled: Boolean(current) });
   useShortcut("escape", () => router.push(backHref));
   useEffect(() => {
     if (!moveFocus.current) return;

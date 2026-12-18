@@ -46,7 +46,7 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     test.setTimeout(90_000);
     await page.goto("/inbox?q=winter");
     const row = page.locator('[data-thread-row="e-lumen"]').first();
-    await expect(row).toContainText("Winter glow campaign: brief and ₹1,50,000 budget");
+    await expect(row).toContainText("Winter glow campaign: brief and budget");
     // The mail badge on the avatar is decorative; the row's name says the channel.
     await expect(row).toHaveAttribute("data-channel", "email");
     await expect(row).toHaveAccessibleName(/, email\b/);
@@ -57,7 +57,7 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     await expect(thread.getByRole("heading", { level: 1, name: /Lumen Skincare/ })).toBeVisible();
     await expect(thread.locator("header").getByText("partnerships@lumenskin.example", { exact: true })).toBeVisible();
     await expect(page.getByText("@partnerships@lumenskin.example")).toHaveCount(0);
-    await expect(thread.locator("header").getByText("Winter glow campaign: brief and ₹1,50,000 budget", { exact: true })).toBeVisible();
+    await expect(thread.locator("header").getByText("Winter glow campaign: brief and budget", { exact: true })).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: /Lumen-winter-brief\.pdf/ }).click();
     expect((await download).suggestedFilename()).toBe("Lumen-winter-brief.pdf");
@@ -68,16 +68,21 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     await expect(page.getByRole("button", { name: "Approve & send email" })).toBeVisible();
     await expect(page.getByRole("switch", { name: /voice note/i })).toHaveCount(0);
     await page.getByRole("button", { name: "More actions for partnerships@lumenskin.example" }).click();
-    await expect(page.getByRole("menuitem", { name: "Sender details" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Open in Instagram" })).toHaveCount(0);
+    // Sender details open from the name, once, not from the menu too.
+    await expect(page.getByRole("menuitem", { name: "Sender details" })).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Lumen Skincare/ }).click();
+    await expect(page.getByRole("dialog", { name: "About this sender" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "About this sender" })).toHaveCount(0);
     await noOverflow(page);
     await noAxeViolations(page);
   });
 
   test("a deal from an email shows the sender's address without an @", async ({ page }) => {
     await page.goto("/thread/e-lumen");
-    await page.getByRole("button", { name: "Record a deal", exact: true }).click();
+    await page.getByRole("button", { name: "Record deal", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Record a deal" });
     await expect(sheet).toContainText("What you agreed with partnerships@lumenskin.example");
     await sheet.getByRole("button", { name: "Fill from conversation" }).click();
@@ -85,7 +90,8 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     await sheet.getByRole("button", { name: "Save deal" }).click();
     await expect(sheet).toBeHidden();
     await page.goto("/");
-    const row = page.locator("#deals").getByRole("link", { name: /partnerships@lumenskin\.example/ });
+    // Today names the deal by the brand; the address never gains an @.
+    const row = page.locator("#deals").getByRole("link", { name: /Lumen Skincare/ });
     await expect(row).toContainText("₹1.5L");
     await expect(page.locator("#deals").getByText("@partnerships@lumenskin.example")).toHaveCount(0);
   });
@@ -98,7 +104,7 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     await page.goto("/thread/r-scam");
     const warning = page.getByRole("note").filter({ hasText: "Possible scam" });
     await expect(warning).toContainText("They're asking you to pay to take part.");
-    await expect(page.getByRole("button", { name: "Record a deal", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Record deal", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Generate draft" })).toHaveCount(0);
     await expect(page.getByText("est.", { exact: true })).toHaveCount(0);
     await noOverflow(page);

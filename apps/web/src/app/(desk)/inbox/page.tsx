@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { ArrowRight, MessageCircle } from "lucide-react";
+import { CommentPane } from "../../../components/comment-pane";
 import { Docky } from "../../../components/docky";
 import { byValueDesc, displayName, needsYou } from "../../../lib/format";
 import { conversationHref, inboxView } from "../../../lib/inbox-navigation";
@@ -14,21 +15,30 @@ import { Kbd } from "../../../components/ui/kbd";
 /** The list itself lives in the desk layout; on large screens this pane invites a pick. */
 export default function InboxPage() {
   return (
-    <div className="flex h-full flex-col items-center justify-center px-8 text-center">
-      <Suspense fallback={<PickConversation />}><Placeholder /></Suspense>
-    </div>
+    <Suspense fallback={<Frame><PickConversation /></Frame>}><Detail /></Suspense>
   );
 }
 
-/** Comments are answered in the list itself, so their pane says so instead of asking for a pick. */
+function Frame({ children }: { children: ReactNode }) {
+  return <div className="flex h-full flex-col items-center justify-center px-8 text-center">{children}</div>;
+}
+
+/** A comment opens here, in the reading pane (design guide 09 · A); otherwise the pane invites a pick. */
+function Detail() {
+  const lead = useSearchParams()?.get("lead");
+  if (lead) return <CommentPane id={lead} />;
+  return <Frame><Placeholder /></Frame>;
+}
+
+/** On Comments the pane asks for a comment to open. */
 function Placeholder() {
   const params = useSearchParams();
   if (inboxView(params?.get("view")) !== "comments") return <PickConversation><StartWithBiggest /></PickConversation>;
   return (
     <>
       <span aria-hidden className="mb-5 flex h-16 w-16 items-center justify-center rounded-card bg-surface text-ink-3 shadow-card"><MessageCircle size={28} /></span>
-      <p className="text-title text-ink">Reply to comments in the list</p>
-      <p className="mt-2 max-w-sm text-body text-ink-2">Open a comment to check its private reply, then send it or skip it. Nothing sends until you do.</p>
+      <p className="text-title text-ink">Pick a comment</p>
+      <p className="mt-2 max-w-sm text-body text-ink-2">Open one to see the post it was on and the private reply drafted for it. Nothing sends until you approve it.</p>
     </>
   );
 }

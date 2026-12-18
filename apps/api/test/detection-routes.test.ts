@@ -16,6 +16,8 @@ vi.mock("@dealdock/db", async (importOriginal) => ({
   dismissPostSuggestion: vi.fn(async () => undefined),
   listPaymentHints: vi.fn(),
   dismissPaymentHint: vi.fn(async () => undefined),
+  restorePostSuggestion: vi.fn(async () => undefined),
+  restorePaymentHint: vi.fn(async () => undefined),
 }));
 vi.mock("../src/auth", () => ({
   requireAuth: async (req: { auth?: unknown }) => {
@@ -30,7 +32,7 @@ const suggestion: PostSuggestionDto = {
   id: "ps_1", igAccountId: "ig_1", dealId: "deal_1", deliverableId: "d1", permalink: "https://www.instagram.com/reel/MOCKREEL01/", caption: "#ad Race day", postedAt: null, mediaType: "VIDEO",
   reasons: ["brand_tagged"], checks: { brief: [], disclosure: ["label_upfront"] }, createdAt: "2026-12-14T10:00:00.000Z",
 };
-const hint: PaymentHintDto = { id: "msg_1", dealId: "deal_1", invoiceId: null, threadId: "t_1", sameThread: true, amountMinor: null, currencyCode: null, excerpt: "Payment done.", at: "2026-12-14T10:00:00.000Z" };
+const hint: PaymentHintDto = { id: "msg_1", dealId: "deal_1", invoiceId: null, tdsMinor: null, threadId: "t_1", sameThread: true, amountMinor: null, currencyCode: null, excerpt: "Payment done.", at: "2026-12-14T10:00:00.000Z" };
 const posts = () => vi.stubEnv("FEATURE_POST_DETECTION_ENABLED", "true");
 const payments = () => vi.stubEnv("FEATURE_PAYMENT_DETECTION_ENABLED", "true");
 
@@ -46,7 +48,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("with the flags off", () => {
   it("has no post or payment routes, and reads nothing", async () => {
-    for (const [method, url] of [["GET", "/posts/suggestions"], ["POST", "/posts/scan"], ["POST", "/posts/suggestions/ps_1/confirm"], ["POST", "/posts/suggestions/ps_1/dismiss"], ["GET", "/deals/payment-hints"], ["POST", "/deals/payment-hints/msg_1/dismiss"]] as const) {
+    for (const [method, url] of [["GET", "/posts/suggestions"], ["POST", "/posts/scan"], ["POST", "/posts/suggestions/ps_1/confirm"], ["POST", "/posts/suggestions/ps_1/dismiss"], ["POST", "/posts/suggestions/ps_1/restore"], ["GET", "/deals/payment-hints"], ["POST", "/deals/payment-hints/msg_1/dismiss"], ["POST", "/deals/payment-hints/msg_1/restore"]] as const) {
       const res = await app.inject({ method, url });
       expect(res.statusCode, url).toBe(404);
       expect(res.json(), url).toEqual({ error: "feature_disabled" });
@@ -86,6 +88,8 @@ describe("posts read from Instagram", () => {
     expect(db.confirmPostSuggestion).toHaveBeenCalledWith("org_1", "seat_1", "ps_1");
     expect((await app.inject({ method: "POST", url: "/posts/suggestions/ps_1/dismiss" })).json()).toEqual({ ok: true });
     expect(db.dismissPostSuggestion).toHaveBeenCalledWith("org_1", "seat_1", "ps_1");
+    expect((await app.inject({ method: "POST", url: "/posts/suggestions/ps_1/restore" })).json()).toEqual({ ok: true });
+    expect(db.restorePostSuggestion).toHaveBeenCalledWith("org_1", "seat_1", "ps_1");
   });
 });
 
@@ -95,5 +99,7 @@ describe("payments read from messages", () => {
     expect((await app.inject({ method: "GET", url: "/deals/payment-hints" })).json()).toEqual({ hints: [hint] });
     expect((await app.inject({ method: "POST", url: "/deals/payment-hints/msg_1/dismiss" })).statusCode).toBe(200);
     expect(db.dismissPaymentHint).toHaveBeenCalledWith("org_1", "seat_1", "msg_1");
+    expect((await app.inject({ method: "POST", url: "/deals/payment-hints/msg_1/restore" })).statusCode).toBe(200);
+    expect(db.restorePaymentHint).toHaveBeenCalledWith("org_1", "seat_1", "msg_1");
   });
 });

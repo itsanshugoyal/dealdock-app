@@ -63,7 +63,7 @@ describe("demo email inbox and email threads", () => {
     const inboxes = await demoStore.loadEmailAccounts();
     expect(inboxes).toEqual({ available: true, accounts: [expect.objectContaining({ address: "collabs@diyamehra.example", status: "active", ownerAccountId: "ig-demo-diya" })] });
     const lumen = await demoStore.loadThread("e-lumen");
-    expect(lumen).toMatchObject({ channel: "email", subject: "Winter glow campaign: brief and ₹1,50,000 budget", canSendVoice: false, replyWindow: { status: "none" }, scamReason: null });
+    expect(lumen).toMatchObject({ channel: "email", subject: "Winter glow campaign: brief and budget", canSendVoice: false, replyWindow: { status: "none" }, scamReason: null });
     expect(lumen?.messages[0]?.attachments?.[0]).toMatchObject({ filename: "Lumen-winter-brief.pdf", mimeType: "application/pdf" });
     expect(replyWindowInfo(lumen!.replyWindow, Date.now(), "header")).toMatchObject({ canSend: true, visible: false, closed: false });
     expect(demoStore.getSnapshot().threads.find((thread) => thread.id === "e-neha")).toMatchObject({ channel: "email", subject: "1:1 coaching before my wedding", igAccountId: "ig-demo-diya" });

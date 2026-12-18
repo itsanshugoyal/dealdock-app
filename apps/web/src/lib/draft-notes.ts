@@ -19,7 +19,13 @@ const MAX_USED = 3;
 export function draftNotes(
   context: DraftContextSummary | null | undefined,
   body: string,
-  { rateCardUrl = null, igAccountId = null, aboutYou = false }: { rateCardUrl?: string | null; igAccountId?: string | null; aboutYou?: boolean } = {},
+  { rateCardUrl = null, igAccountId = null, aboutYou = false, keptRule = null }: {
+    rateCardUrl?: string | null;
+    igAccountId?: string | null;
+    aboutYou?: boolean;
+    /** The rule the composer's header already names ("Kept your rule: …"): not counted again; the rest count as "more". */
+    keptRule?: string | null;
+  } = {},
 ): DraftNote[] {
   if (!context) return [];
   const scope = igAccountId ? `?account=${encodeURIComponent(igAccountId)}` : "";
@@ -38,7 +44,9 @@ export function draftNotes(
   for (const question of context.knowledge ?? []) used.push({ tone: "used", text: `Your answer to “${question.replace(/[?.s]+$/, "")}?”` });
   for (const offer of context.offers) used.push({ tone: "used", text: `Your offer: ${offer.name}` });
   if ((rateCardUrl && body.includes(rateCardUrl)) || /\/rates\/[\w-]+/.test(body)) used.push({ tone: "used", text: "Your rate card link" });
-  if (context.rules.length) used.push({ tone: "used", text: `${context.rules.length} ${context.rules.length === 1 ? "rule" : "rules"} from Your voice` });
+  const plain = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const rules = keptRule ? context.rules.filter((rule) => plain(rule.text) !== plain(keptRule)).length : context.rules.length;
+  if (rules > 0) used.push({ tone: "used", text: `${rules}${keptRule ? " more" : ""} ${rules === 1 ? "rule" : "rules"} from Your voice` });
   if (context.exemplars.length) used.push({ tone: "used", text: `Written like ${context.exemplars.length} of your past ${context.exemplars.length === 1 ? "reply" : "replies"}` });
   return [...gaps, ...used.slice(0, MAX_USED)];
 }

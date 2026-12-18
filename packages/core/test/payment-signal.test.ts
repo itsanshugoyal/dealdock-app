@@ -52,6 +52,27 @@ describe("the deal a payment pays", () => {
     expect(matchPayment({ threadId: "t-bank", text: "Payment done!", at }, [expo], "INR")).toBeNull();
   });
 
+  it("reads an amount net of the 10% TDS a brand withholds from the fee, and pre-fills it", () => {
+    const expo = deal("expo", { stage: "invoiced", invoices: [invoice({})] });
+    // ₹66,080 invoice, ₹56,000 fee: ₹60,480 is what reaches the bank after ₹5,600 TDS.
+    expect(matchPayment({ threadId: "t-bank", text: "INR 60,480.00 credited to your a/c", at }, [expo], "INR")).toMatchObject({ deal: { id: "expo" }, invoiceId: "inv_1", tdsMinor: 560_000 });
+    // The whole invoice arrived: no TDS withheld.
+    expect(matchPayment({ threadId: "t-bank", text: "INR 66,080.00 credited to your a/c", at }, [expo], "INR")).toMatchObject({ invoiceId: "inv_1", tdsMinor: 0 });
+    // A match on the deal rather than an invoice says nothing about TDS.
+    expect(matchPayment({ threadId: "t-bank", text: "INR 56,000.00 credited to your a/c", at }, [deal("a")], "INR")).toMatchObject({ invoiceId: null, tdsMinor: null });
+  });
+
+  it("matches what is left of an invoice after a part arrived", () => {
+    const part = invoice({
+      paidGrossMinor: 3_000_000,
+      payments: [{ id: "p1", paidAt: at, receivedMinor: 3_000_000, tdsMinor: 0, revenueMinor: 2_542_372, ledgerEntryId: "l1" }],
+    });
+    const expo = deal("expo", { stage: "invoiced", invoices: [part] });
+    // ₹36,080 is left; its fee share is ₹30,57,628 paise, so TDS on it is ₹3,057.63.
+    expect(matchPayment({ threadId: "t-bank", text: "INR 36,080.00 credited to your a/c", at }, [expo], "INR")).toMatchObject({ invoiceId: "inv_1", tdsMinor: 0 });
+    expect(matchPayment({ threadId: "t-bank", text: "INR 66,080.00 credited to your a/c", at }, [expo], "INR")).toBeNull();
+  });
+
   it("ignores paid and cancelled deals, other currencies and messages older than the deal", () => {
     expect(matchPayment({ threadId: "t-expo", text: "Payment done!", at }, [deal("expo", { stage: "paid" })], "INR")).toBeNull();
     expect(matchPayment({ threadId: "t-expo", text: "Payment done!", at }, [deal("expo", { stage: "cancelled" })], "INR")).toBeNull();

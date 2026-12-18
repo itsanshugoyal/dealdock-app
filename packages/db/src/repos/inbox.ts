@@ -1,5 +1,5 @@
 import { Prisma, type ClassificationLabel, type LeadStage, type ThreadState } from "@prisma/client";
-import { checkScam, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, type Channel } from "@dealdock/core";
+import { checkScam, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, parseDealReadExtract, type Channel, type DealReadExtract } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { minorUnitsToNumber } from "../money";
@@ -46,6 +46,15 @@ export interface InboxRow {
   scamReason: string | null;
   /** Coach pipeline stage as stored (null: a coaching or course conversation is a lead). */
   leadStage: LeadStage | null;
+  /** The creator's last reply (null: they haven't replied yet, so a "no price in a first reply" rule holds). */
+  lastOutboundAt: Date | null;
+  /**
+   * Docky's stored read of the newest inbound message that has one, as the thread detail picks it; null without
+   * one, or unless the query asked for it (withDealRead: the API asks only while the dealRead flag is on).
+   */
+  dealRead: { extract: DealReadExtract; label: ClassificationLabel } | null;
+  /** The latest live draft's missing facts ("your fee for a 90-minute team workshop"); empty without a draft. */
+  draftMissingFacts: string[];
 }
 
 export interface InboxQuery {
@@ -57,6 +66,8 @@ export interface InboxQuery {
   /** Opaque value from a previous page's nextCursor. */
   cursor?: string;
   now?: Date;
+  /** Also load Docky's stored read per row (the dealRead flag); one batched query, never one per row. */
+  withDealRead?: boolean;
 }
 
 type Cursor = { value: string | null; at: number; id: string };
@@ -180,7 +191,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
   if (page.length === 0) return { rows: [], nextCursor: null };
 
   const ids = page.map((thread) => thread.id);
-  const [org, recent, latestInbound, classifications, liveDrafts, audio, ledger, dealTimes] = await Promise.all([
+  const [org, recent, latestInbound, classifications, liveDrafts, audio, ledger, dealTimes, reads] = await Promise.all([
     prisma.organization.findUnique({ where: { id: orgId }, select: { nudgeDelayDays: true, currencyCode: true } }),
     // Each thread's last RECENT_MESSAGES messages through the (orgId, threadId,
     // sentAt) index, oldest first within a thread.
@@ -210,17 +221,43 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       where: { orgId, routedTo: "inbox", label: { in: [...HIGH_INTENT_LABELS] }, message: { threadId: { in: ids } } },
       select: { label: true, routedTo: true, valueMinMinor: true, valueMaxMinor: true, createdAt: true, message: { select: { threadId: true } } },
     }),
-    prisma.draft.groupBy({ by: ["threadId"], where: { orgId, threadId: { in: ids }, status: { in: ["ready", "edited"] } } }),
+    // Each thread's latest live draft (its existence is draftReady), with only the missing facts out of its context.
+    prisma.$queryRaw<Array<{ threadId: string; missingFacts: unknown }>>`
+      SELECT d."threadId", d."generationContext" -> 'missingFacts' AS "missingFacts"
+      FROM unnest(${ids}::text[]) AS t("threadId")
+      CROSS JOIN LATERAL (
+        SELECT "threadId", "generationContext"
+        FROM "Draft"
+        WHERE "orgId" = ${orgId} AND "threadId" = t."threadId" AND "status" IN ('ready', 'edited')
+        ORDER BY "createdAt" DESC, "id" DESC
+        LIMIT 1
+      ) d`,
     prisma.message.groupBy({ by: ["threadId"], where: { orgId, threadId: { in: ids }, contentType: "audio" } }),
     senderLedger(orgId, page),
     prisma.deal.groupBy({ by: ["threadId"], where: { orgId, threadId: { in: ids }, deletedAt: null }, _max: { agreedAt: true } }),
+    // Docky's read (flag dealRead): the newest inbound message with a stored read, as getThreadDetail picks it.
+    query.withDealRead
+      ? prisma.$queryRaw<Array<{ threadId: string; dealRead: unknown; label: ClassificationLabel }>>`
+          SELECT r."threadId", r."dealRead", r."label"
+          FROM unnest(${ids}::text[]) AS t("threadId")
+          CROSS JOIN LATERAL (
+            SELECT m."threadId", c."dealRead", c."label"
+            FROM "Message" m
+            JOIN "Classification" c ON c."messageId" = m."id"
+            WHERE m."orgId" = ${orgId} AND m."threadId" = t."threadId" AND m."direction" = 'inbound'
+              AND c."dealRead" IS NOT NULL AND jsonb_typeof(c."dealRead") = 'object'
+            ORDER BY m."sentAt" DESC, m."id" DESC
+            LIMIT 1
+          ) r`
+      : Promise.resolve([]),
   ]);
   if (!org) throw new DomainError("org_not_found", 404);
 
   const now = query.now ?? new Date();
   const recentBy = groupByThread(recent);
   const inboundBy = new Map(latestInbound.map((message) => [message.threadId, message]));
-  const draftReady = new Set(liveDrafts.map((row) => row.threadId));
+  const liveDraftBy = new Map(liveDrafts.map((row) => [row.threadId, row.missingFacts]));
+  const readBy = new Map(reads.map((row) => [row.threadId, row]));
   const withAudio = new Set(audio.map((row) => row.threadId));
   const classificationsBy = groupByThread(classifications.map((row) => ({ ...row, threadId: row.message.threadId })));
 
@@ -249,7 +286,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       unreplied: thread.lastInboundAt !== null && (thread.lastOutboundAt === null || thread.lastInboundAt > thread.lastOutboundAt),
       waitingSince: thread.waitingSince,
       nudgeDue: isNudgeDue(thread, org.nudgeDelayDays, now),
-      draftReady: draftReady.has(thread.id),
+      draftReady: liveDraftBy.has(thread.id),
       hasAudio: withAudio.has(thread.id),
       // A sale recorded at/after the confirmation hides it; the latest close-out decides that.
       dealSignal:
@@ -265,9 +302,23 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       subject: thread.subject,
       scamReason: checkScam(inbound ? messageBody(inbound) : null).reason,
       leadStage: thread.leadStage,
+      lastOutboundAt: thread.lastOutboundAt,
+      dealRead: storedRead(readBy.get(thread.id)),
+      draftMissingFacts: factList(liveDraftBy.get(thread.id)),
     };
   });
   return { rows, nextCursor };
+}
+
+/** A stored read that still parses (an older shape is simply not shown, as in the thread detail). */
+function storedRead(row: { dealRead: unknown; label: ClassificationLabel } | undefined): InboxRow["dealRead"] {
+  const extract = row ? parseDealReadExtract(row.dealRead) : null;
+  return row && extract ? { extract, label: row.label } : null;
+}
+
+/** A draft context's missingFacts, read defensively: strings only, a bounded list. */
+function factList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 20) : [];
 }
 
 /** First inbox page as plain rows (scripts and tests; the API pages with listInboxPage). */
