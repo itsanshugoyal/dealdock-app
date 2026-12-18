@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Command } from "cmdk";
 import {
   AudioLines, Banknote, BookUser, CircleHelp, Command as CommandIcon, Download, HandCoins, Hourglass, Inbox, Keyboard, Monitor, Moon, Pause,
-  Handshake, RefreshCw, Search, Settings, Sun, Tag, Target, Users, type LucideIcon,
+  Handshake, Link2, RefreshCw, Search, Settings, Sun, Tag, Target, UserPlus, Users, type LucideIcon,
 } from "lucide-react";
 import { dispatchCommand } from "../lib/commands";
 import { paletteFilter } from "../lib/palette-filter";
@@ -46,7 +46,7 @@ const SECTION_KEYWORDS: Partial<Record<SettingsSectionId, string[]>> = {
 };
 
 /** Palette body (lazy-loaded with cmdk). Conversations search the loaded inbox and review rows. */
-export default function PaletteContent({ onClose }: { onClose: () => void }) {
+export default function PaletteContent({ onClose, initialSearch = "" }: { onClose: () => void; initialSearch?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const { threads, money, offers, emailAccounts, commentLeads } = useApp();
@@ -55,7 +55,7 @@ export default function PaletteContent({ onClose }: { onClose: () => void }) {
   const settings = useSettings();
   const features = useFeatures();
   const prefs = useUiPrefs();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const threadId = pathname.startsWith("/thread/") ? decodeURIComponent(pathname.split("/")[2] ?? "") : null;
   const current = threadId ? threads.find((thread) => thread.id === threadId) ?? null : null;
   const roster = settings.data?.tier === "roster";
@@ -139,8 +139,12 @@ export default function PaletteContent({ onClose }: { onClose: () => void }) {
                 </>
               )}
               <Item icon={Download} value="Export all revenue CSV" onSelect={() => run(() => void toastAction(() => appStore.download("/ledger/export.csv", "dealdock-revenue.csv"), { fallback: "Couldn't export your revenue." }))}>Export all revenue (CSV)</Item>
+              {/* Away from a conversation: Today and Revenue open their own Record a deal sheet; elsewhere Revenue opens with it. */}
+              {!threadId && <Item icon={Handshake} value="Record a deal" keywords={["sale", "deal", "add"]} onSelect={() => (pathname === "/" || pathname.startsWith("/ledger") ? run(() => dispatchCommand("record-sale")) : go("/ledger?record=1"))}>Record a deal…</Item>}
               <Item icon={Target} value="Set monthly goal" onSelect={() => go("/settings#goal")}>Set monthly goal…</Item>
+              <Item icon={Link2} value="Share your rate card" keywords={["share rate card", "rates", "link"]} onSelect={() => go("/offers#rate-card")}>Share your rate card…</Item>
               <Item icon={Tag} value="Add an offer" onSelect={() => go("/offers#new")}>Add an offer…</Item>
+              {roster && <Item icon={UserPlus} value="Add a creator" keywords={["account", "connect", "instagram", "roster"]} onSelect={() => go("/settings#instagram")}>Add a creator…</Item>}
               {/* Learning is per creator, so it is paused or resumed where the creator is explicit. */}
               <Item icon={Pause} value="Pause or resume learning" keywords={["voice", "learning", "pause", "resume"]} onSelect={() => go("/voice#learning")}>Pause or resume learning…</Item>
               <Item icon={Keyboard} value="Keyboard shortcuts" kbd="?" onSelect={() => run(() => dispatchCommand("open-shortcuts"))}>Keyboard shortcuts</Item>
@@ -161,8 +165,12 @@ export default function PaletteContent({ onClose }: { onClose: () => void }) {
                 </>
               )}
               <Item icon={Download} value="Export all revenue CSV" onSelect={() => run(() => void toastAction(() => appStore.download("/ledger/export.csv", "dealdock-revenue.csv"), { fallback: "Couldn't export your revenue." }))}>Export all revenue (CSV)</Item>
+              {/* Away from a conversation: Today and Revenue open their own Record a deal sheet; elsewhere Revenue opens with it. */}
+              {!threadId && <Item icon={Handshake} value="Record a deal" keywords={["sale", "deal", "add"]} onSelect={() => (pathname === "/" || pathname.startsWith("/ledger") ? run(() => dispatchCommand("record-sale")) : go("/ledger?record=1"))}>Record a deal…</Item>}
               <Item icon={Target} value="Set monthly goal" onSelect={() => go("/settings#goal")}>Set monthly goal…</Item>
+              <Item icon={Link2} value="Share your rate card" keywords={["share rate card", "rates", "link"]} onSelect={() => go("/offers#rate-card")}>Share your rate card…</Item>
               <Item icon={Tag} value="Add an offer" onSelect={() => go("/offers#new")}>Add an offer…</Item>
+              {roster && <Item icon={UserPlus} value="Add a creator" keywords={["account", "connect", "instagram", "roster"]} onSelect={() => go("/settings#instagram")}>Add a creator…</Item>}
               {/* Learning is per creator, so it is paused or resumed where the creator is explicit. */}
               <Item icon={Pause} value="Pause or resume learning" keywords={["voice", "learning", "pause", "resume"]} onSelect={() => go("/voice#learning")}>Pause or resume learning…</Item>
               <Item icon={Keyboard} value="Keyboard shortcuts" kbd="?" onSelect={() => run(() => dispatchCommand("open-shortcuts"))}>Keyboard shortcuts</Item>

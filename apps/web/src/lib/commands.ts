@@ -11,14 +11,21 @@ export type AppCommand =
   | "open-shortcuts"
   | "record-sale"
   | "toggle-waiting"
-  | "regenerate-draft";
+  | "regenerate-draft"
+  /** Docky in the rail, while Today is open: scroll to his finds and open them all. */
+  | "open-finds";
 
-export interface CommandDetail { command: AppCommand; threadId?: string }
+export interface CommandDetail {
+  command: AppCommand;
+  threadId?: string;
+  /** "open-palette": what was typed before it opened (the top bar's search field). */
+  query?: string;
+}
 const EVENT = "dealdock:command";
 
-export function dispatchCommand(command: AppCommand, threadId?: string) {
+export function dispatchCommand(command: AppCommand, threadId?: string, extra: Pick<CommandDetail, "query"> = {}) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<CommandDetail>(EVENT, { detail: { command, threadId } }));
+  window.dispatchEvent(new CustomEvent<CommandDetail>(EVENT, { detail: { command, threadId, ...extra } }));
 }
 
 /** Subscribe a screen to a command for as long as it is mounted. */
