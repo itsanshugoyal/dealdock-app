@@ -43,7 +43,23 @@ describe("the demo's deals workspace", () => {
   it("refuses deliverable and brief changes while the flag is off, as the API does", async () => {
     stubStorage({});
     await demoStore.init();
-    await expect(demoStore.updateDeliverable("deal-expo", "d2", { status: "approved" })).rejects.toMatchObject({ status: 404 });
+    await expect(demoStore.updateDeliverable("deal-expo", "d2", { status: "approved", approvedVia: "chat" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("asks how an approval arrived when marking it by hand, and forgets it when the piece moves back", async () => {
+    stubStorage({ dealsWorkspace: true });
+    await demoStore.init();
+    await expect(demoStore.updateDeliverable("deal-expo", "d2", { status: "approved" })).rejects.toMatchObject({ status: 400 });
+    await expect(demoStore.updateDeliverable("deal-expo", "d2", { status: "approved", approvedVia: "link" as never })).rejects.toMatchObject({ status: 400 });
+    await expect(demoStore.updateDeliverable("deal-expo", "d2", { status: "drafting", approvedVia: "chat" })).rejects.toMatchObject({ status: 400 });
+    const approved = await demoStore.updateDeliverable("deal-expo", "d2", { status: "approved", approvedVia: "call" });
+    expect(approved.terms.deliverables.find((entry) => entry.id === "d2")).toMatchObject({ status: "approved", approvedVia: "call", approvedAt: expect.any(String) });
+    const back = await demoStore.updateDeliverable("deal-expo", "d2", { status: "drafting" });
+    expect(back.terms.deliverables.find((entry) => entry.id === "d2")).toMatchObject({ status: "drafting", approvedVia: null, approvedAt: null });
+    await expect(demoStore.updateDeliverable("deal-expo", "d2", { checked: ["not-a-brief-item"] })).rejects.toMatchObject({ status: 400 });
+    const ticked = await demoStore.updateDeliverable("deal-expo", "d2", { checked: ["hashtags"] });
+    expect(ticked.terms.deliverables.find((entry) => entry.id === "d2")?.checked).toEqual(["hashtags"]);
+    await demoStore.updateDeliverable("deal-expo", "d2", { status: "approval" });
   });
 
   it("moves a deliverable along and saves the brief with the preview on", async () => {

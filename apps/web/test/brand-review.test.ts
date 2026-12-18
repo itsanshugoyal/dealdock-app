@@ -12,7 +12,8 @@ afterEach(() => vi.unstubAllGlobals());
 const DRAFT = "https://drive.example/reel-v1";
 const firstOpen = async () => {
   const deals = (await demoStore.loadDeals()) ?? [];
-  const deal = deals.find((item) => item.terms.deliverables.some((entry) => !entry.done))!;
+  // The gifted Nomad Loop reel: a piece nobody has shared yet, so round counting starts at 1.
+  const deal = deals.find((item) => item.id === "deal-nomadloop")!;
   return { deal, item: deal.terms.deliverables.find((entry) => !entry.done)! };
 };
 

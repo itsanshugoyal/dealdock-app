@@ -128,16 +128,26 @@ export async function deleteLedgerEntry(orgId: OrgId, entryId: string, seatId: s
     });
     if (!entry) throw new DomainError("ledger entry not in org", 404);
 
-    // Unlinked so the reopened invoice can be paid again (invoiceId is unique, deleted rows included).
+    // Unlinked, so a deleted payment no longer counts toward its invoice or its deal.
     await tx.ledgerEntry.update({
       where: { id: entry.id },
       data: { deletedAt: new Date(), dealId: null, invoiceId: null },
     });
     if (entry.invoiceId) {
-      await tx.invoice.updateMany({
-        where: { id: entry.invoiceId, orgId, status: "paid" },
-        data: { status: "issued", paidAt: null, receivedMinor: null, tdsMinor: null },
-      });
+      // The payment goes; an invoice's other payments stay. It reopens unless what is left still covers its total.
+      await tx.invoicePayment.deleteMany({ where: { orgId, ledgerEntryId: entry.id } });
+      const invoice = await tx.invoice.findFirst({ where: { id: entry.invoiceId, orgId }, select: { status: true, totalMinor: true, payments: { select: { receivedMinor: true, tdsMinor: true } } } });
+      if (invoice?.status === "paid") {
+        const received = invoice.payments.reduce((sum, part) => sum + minorUnitsToNumber(part.receivedMinor), 0);
+        const tds = invoice.payments.reduce((sum, part) => sum + (part.tdsMinor === null ? 0 : minorUnitsToNumber(part.tdsMinor)), 0);
+        const covered = received + tds >= minorUnitsToNumber(invoice.totalMinor);
+        await tx.invoice.update({
+          where: { id: entry.invoiceId },
+          data: covered
+            ? { receivedMinor: BigInt(received), tdsMinor: invoice.payments.some((part) => part.tdsMinor !== null) ? BigInt(tds) : null }
+            : { status: "issued", paidAt: null, receivedMinor: null, tdsMinor: null },
+        });
+      }
     }
     const deal = entry.dealId
       ? await tx.deal.findFirst({ where: { id: entry.dealId, orgId, stage: "paid", deletedAt: null }, select: { id: true, invoicedAt: true } })

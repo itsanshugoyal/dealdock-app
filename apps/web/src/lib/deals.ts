@@ -135,7 +135,8 @@ export function invoiceDueDefault(kind: InvoiceKind, deal: Pick<DealDto, "dueAt"
  * email address as it is); for a deal agreed outside DealDock, what was typed.
  */
 export function dealWith(deal: Pick<DealDto, "counterpartyHandle" | "counterpartyName" | "threadId">): string {
-  return deal.threadId ? atHandle(deal.counterpartyHandle) : deal.counterpartyName?.trim() || deal.counterpartyHandle;
+  // The brand's name when the deal has one, even with a conversation (the handle then shows beside it, in the deal's meta line).
+  return deal.counterpartyName?.trim() || (deal.threadId ? atHandle(deal.counterpartyHandle) : deal.counterpartyHandle);
 }
 
 /**

@@ -17,12 +17,18 @@ test.describe("brand review in the demo", () => {
   async function noOverflow(page: Page) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
-  /** Make a link for the expo's reels and return the brand's page address, from the message to send. */
-  async function makeLink(page: Page, button: string) {
+  /** The seeded review link for Reel 2, from the deal page: the brand's page address. */
+  async function seededLink(page: Page) {
     await page.goto("/deals/deal-expo");
-    await page.getByRole("button", { name: new RegExp(`^${button}: 2 reels`) }).click();
+    const url = await page.getByTestId("review-url").getAttribute("data-url", { timeout: 30_000 });
+    return new URL(url!).pathname;
+  }
+  /** Share the next draft from Next up and return the new link's address, from the message to send. */
+  async function shareNext(page: Page, button: RegExp) {
+    await page.goto("/deals/deal-expo");
+    await page.getByRole("button", { name: button }).first().click();
     const sheet = page.getByRole("dialog");
-    await sheet.getByLabel("Link to the draft").fill("https://drive.example/expo-reels-v1");
+    await sheet.getByLabel("Link to the draft").fill("https://drive.example/expo-reel2-next");
     await sheet.getByRole("button", { name: "Make approval link" }).click();
     const message = sheet.getByTestId("review-message");
     await expect(message).toContainText("You can approve it or ask for changes here:");
@@ -34,21 +40,21 @@ test.describe("brand review in the demo", () => {
   test("with the flag off, deliverables have no approval links", async ({ page }) => {
     await previews(page, { dealsWorkspace: true });
     await page.goto("/deals/deal-expo");
-    await expect(page.getByText("2 reels", { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Get approval/ })).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: /Pune Run Expo|punerunexpo/i })).toBeVisible({ timeout: 30_000 });
+    for (const name of [/^Share for review/, /^Copy review link/, /^Copy link/, /^Make approval link/]) await expect(page.getByRole("button", { name })).toHaveCount(0);
+    // Approving by hand stays: In chat, on a call or by email.
+    await expect(page.getByTestId("review-url")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Brand approved" }).first()).toBeVisible();
   });
 
   test("a brand asks for changes, then approves the new draft, without signing in", async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(150_000);
     await previews(page, { dealsWorkspace: true, brandReview: true });
-    const first = await makeLink(page, "Get approval");
-    await expect(page.getByText(/Approval link sent/)).toBeVisible();
+    const first = await seededLink(page);
 
     // The brand's page: the draft, their brief, and two answers.
     await page.goto(first);
-    await expect(page.getByRole("heading", { level: 1, name: "2 reels" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("link", { name: "Open the draft" })).toHaveAttribute("href", "https://drive.example/expo-reels-v1");
-    await expect(page.getByText("Code DIYA15")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /Reel 2/ })).toBeVisible({ timeout: 30_000 });
     await noAxeViolations(page);
     await noOverflow(page);
     await page.getByRole("button", { name: "Ask for changes" }).click();
@@ -58,33 +64,40 @@ test.describe("brand review in the demo", () => {
     await page.getByRole("button", { name: "Send change request" }).click();
     await expect(page.getByRole("heading", { name: "Change request sent." })).toBeVisible();
 
-    // Back with the creator: the request is on the deliverable, which is back to make.
+    // Back with the creator: the request is on the piece, and Next up says to share the next version.
     await page.goto("/deals/deal-expo");
-    await expect(page.getByText("“Show the race-day kit in the first 3 seconds”")).toBeVisible();
-    await expect(page.getByText("To make", { exact: true }).first()).toBeVisible();
-    const second = await makeLink(page, "Send the new draft");
+    await expect(page.getByText("“Show the race-day kit in the first 3 seconds”").first()).toBeVisible({ timeout: 30_000 });
+    const second = await shareNext(page, /^Share v3/);
     expect(second).not.toBe(first);
 
-    // The answered link stays answered (it can't be answered again); the new one is draft 2, and the brand approves it.
+    // The answered link stays answered (it can't be answered again); the new one is the next draft, and the brand approves it.
     await page.goto(first);
     await expect(page.getByRole("heading", { name: "Change request sent." })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
     await page.goto(second);
-    await expect(page.getByText(/draft 2/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/draft 3/)).toBeVisible({ timeout: 30_000 });
     await page.getByLabel("Your name (optional)").fill("Meera");
     await page.getByRole("button", { name: "Approve" }).click();
     await expect(page.getByRole("heading", { name: "Approved. Thank you!" })).toBeVisible();
 
     await page.goto("/deals/deal-expo");
-    await expect(page.getByText(/Meera approved draft 2/)).toBeVisible();
+    await page.getByRole("group", { name: "Pieces" }).getByRole("button", { name: /^Reel 2/ }).click({ timeout: 30_000 });
+    await page.getByRole("tab", { name: /Brand review/ }).click();
+    await expect(page.getByText(/Approved by Meera/).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("Ready to post", { exact: true }).first()).toBeVisible();
     await noAxeViolations(page);
 
-    // Today has the answer until the reels are posted.
+    // Today lists the answer among Docky's finds until the reel is posted; it opens the deal.
     await page.goto("/");
-    const answers = page.locator("#brand-answers");
-    await expect(answers.getByRole("heading", { name: /Brands answered/ })).toBeVisible({ timeout: 30_000 });
-    await expect(answers.getByRole("link", { name: /Meera approved the 2 reels/ })).toHaveAttribute("href", "/deals/deal-expo");
+    const finds = page.locator("#finds");
+    await expect(finds.getByRole("heading", { name: /things? I found/ })).toBeVisible({ timeout: 30_000 });
+    const seeAll = finds.getByRole("button", { name: "See all" });
+    if (await seeAll.count()) await seeAll.click();
+    const answer = finds.getByRole("article", { name: /Meera approved Reel 2/ });
+    await expect(answer).toContainText("Ready to post");
+    await answer.getByRole("button", { name: /^Details: Meera approved Reel 2/ }).click();
+    await expect(answer.getByRole("link", { name: /^Open deal: Meera approved Reel 2/ })).toHaveAttribute("href", "/deals/deal-expo");
     await noOverflow(page);
+    await noAxeViolations(page);
   });
 });

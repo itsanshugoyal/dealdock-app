@@ -41,7 +41,7 @@ export function NextStepButton({ deal, item, size = "sm" }: { deal: DealDto; ite
   if (!step) return null;
   const move = async () => {
     setBusy(true);
-    await toastAction(() => appStore.updateDeliverable(deal.id, item.id, { status: step.status }), {
+    await toastAction(() => appStore.updateDeliverable(deal.id, item.id, step.status === "approved" ? { status: step.status, approvedVia: "chat" } : { status: step.status }), {
       success: `${deliverableName(item.label)}: ${deliverableStageText({ ...item, status: step.status }).toLowerCase()}.`,
       fallback: "That didn't save. Try again.",
     });
@@ -159,7 +159,7 @@ function DeliverableSheet({ deal, item, onClose }: { deal: DealDto; item: DealDe
   const save = async () => {
     setBusy(true);
     const saved = await toastAction(() => appStore.updateDeliverable(deal.id, item.id, {
-      ...(form.stage !== stage ? { status: STAGE_STATUS[form.stage] } : {}),
+      ...(form.stage !== stage ? { status: STAGE_STATUS[form.stage], ...(STAGE_STATUS[form.stage] === "approved" ? { approvedVia: "chat" as const } : {}) } : {}),
       draftDueAt: endOfDay(form.draftDueAt, timezone),
       goLiveAt: endOfDay(form.goLiveAt, timezone),
       revisionsUsed: form.revisionsUsed === "" ? null : Math.max(0, Math.min(50, Math.round(Number(form.revisionsUsed)) || 0)),
@@ -186,7 +186,7 @@ function DeliverableSheet({ deal, item, onClose }: { deal: DealDto; item: DealDe
   );
 }
 
-const EMPTY_BRIEF: DealBriefTerms = { mustInclude: [], hashtags: [], mentions: [], links: [], promoCode: null, avoid: [], productShipped: false, productReceived: false, checked: [] };
+export const EMPTY_BRIEF: DealBriefTerms = { mustInclude: [], hashtags: [], mentions: [], links: [], promoCode: null, avoid: [], productShipped: false, productReceived: false, checked: [] };
 
 /** Disclosure tags: the ASCI item "#ad or #collab at the start" covers them, so the brief's hashtag row leaves them out. */
 const DISCLOSURE_TAG = /^#(ad|ads|collab|sponsored|paidpartnership|partnership)$/i;
@@ -270,7 +270,7 @@ export function BriefChecklist({ deal }: { deal: DealDto }) {
 const lines = (text: string) => text.split(/\n|,(?![^\s])|\s{2,}/).map((line) => line.trim()).filter(Boolean);
 const words = (text: string) => text.split(/[\s,]+/).map((word) => word.trim()).filter(Boolean);
 
-function BriefSheet({ deal, brief, onClose }: { deal: DealDto; brief: DealBriefTerms; onClose: () => void }) {
+export function BriefSheet({ deal, brief, onClose }: { deal: DealDto; brief: DealBriefTerms; onClose: () => void }) {
   const [form, setForm] = useState({
     mustInclude: brief.mustInclude.join("\n"), hashtags: brief.hashtags.join(" "), mentions: brief.mentions.join(" "), links: brief.links.join("\n"),
     promoCode: brief.promoCode ?? "", avoid: brief.avoid.join("\n"), productShipped: brief.productShipped, productReceived: brief.productReceived,

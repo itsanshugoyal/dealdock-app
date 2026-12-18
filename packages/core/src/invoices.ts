@@ -291,6 +291,66 @@ export function invoiceRevenueMinor(invoice: { taxMinor: number }, payment: { re
   return payment.receivedMinor + (payment.tdsMinor ?? 0) - invoice.taxMinor;
 }
 
+/**
+ * The fee part of a payment that doesn't close its invoice: its gross (what arrived plus TDS) in
+ * proportion to the invoice's fee share, rounded down. The payment that closes the invoice takes
+ * what is left (closingRevenueMinor), so the parts add up to the subtotal exactly.
+ */
+export function partRevenueMinor(grossMinor: number, invoice: { subtotalMinor: number; totalMinor: number }): number {
+  if (!Number.isSafeInteger(grossMinor) || grossMinor < 0) throw new RangeError(`minor units must be a non-negative integer, got ${grossMinor}`);
+  if (invoice.totalMinor <= 0) return 0;
+  return Number((BigInt(grossMinor) * BigInt(invoice.subtotalMinor)) / BigInt(invoice.totalMinor));
+}
+
+/** The fee part of the payment that closes an invoice: everything paid, less its tax and what earlier parts already counted. Never negative. */
+export function closingRevenueMinor(allGrossMinor: number, taxMinor: number, priorRevenueMinor: number): number {
+  return Math.max(0, allGrossMinor - taxMinor - priorRevenueMinor);
+}
+
+export interface InvoicePaymentPlan {
+  receivedMinor: number;
+  tdsMinor: number | null;
+  /** What arrived plus TDS. */
+  grossMinor: number;
+  /** What the invoice had left to pay before this payment. */
+  remainingMinor: number;
+  /** True when this payment closes the invoice (anything but "Only part arrived" that falls short). */
+  closes: boolean;
+  /** The fee part of this payment. */
+  revenueMinor: number;
+}
+
+const wholeMinor = (value: number, field: string): number => {
+  if (!Number.isSafeInteger(value) || value < 0) throw new DomainError(`${field}_must_be_a_non_negative_safe_integer`, 400);
+  return value;
+};
+
+/**
+ * What one payment on an invoice records, shared by the API and the demo store. Received defaults
+ * to what is left less TDS. `close: false` with a payment short of what is left is "Only part
+ * arrived" (the invoice stays open, the part counts its share of the fee); any other payment closes
+ * the invoice and counts what is left of the fee, so the payments add up to the subtotal exactly.
+ * `prior` are the invoice's earlier payments.
+ */
+export function planInvoicePayment(
+  invoice: { totalMinor: number; subtotalMinor: number; taxMinor: number },
+  prior: ReadonlyArray<{ receivedMinor: number; tdsMinor: number | null; revenueMinor: number }>,
+  input: { receivedMinor?: number; tdsMinor?: number; close?: boolean },
+): InvoicePaymentPlan {
+  const priorGross = prior.reduce((sum, part) => sum + part.receivedMinor + (part.tdsMinor ?? 0), 0);
+  const priorRevenue = prior.reduce((sum, part) => sum + part.revenueMinor, 0);
+  const remainingMinor = Math.max(0, invoice.totalMinor - priorGross);
+  const tdsMinor = input.tdsMinor === undefined ? null : wholeMinor(input.tdsMinor, "tdsMinor");
+  const receivedMinor = input.receivedMinor === undefined ? Math.max(0, remainingMinor - (tdsMinor ?? 0)) : wholeMinor(input.receivedMinor, "receivedMinor");
+  const grossMinor = receivedMinor + (tdsMinor ?? 0);
+  if (grossMinor <= 0) throw new DomainError("payment_must_be_positive", 400);
+  const closes = !(input.close === false && grossMinor < remainingMinor);
+  const revenueMinor = closes ? closingRevenueMinor(priorGross + grossMinor, invoice.taxMinor, priorRevenue) : partRevenueMinor(grossMinor, invoice);
+  // A Revenue entry is always more than nothing (a CHECK in SQL): a payment below its own tax share isn't one.
+  if (revenueMinor <= 0) throw new DomainError("payment_too_small", 400);
+  return { receivedMinor, tdsMinor, grossMinor, remainingMinor, closes, revenueMinor };
+}
+
 // ── Numbering ──────────────────────────────────────────────────────────────
 
 /** The year an invoice number counts in, on the issuer's calendar: India's financial year (April–March, "2026-27"), else the calendar year. */

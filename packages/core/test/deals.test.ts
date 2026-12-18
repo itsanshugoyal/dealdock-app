@@ -83,6 +83,52 @@ describe("dealOwedMinor", () => {
     expect(dealOwedMinor({ amountMinor: 60_000_00, invoices: [invoice("issued", 18_000_00, 21_240_00)] })).toBe(21_240_00 + 42_000_00);
     // A void invoice no longer counts; nothing invoiced means the fee less payments.
     expect(dealOwedMinor({ amountMinor: 60_000_00, invoices: [invoice("void", 60_000_00, 70_800_00)] })).toBe(60_000_00);
+    // Only part of an issued invoice arrived: what is left is owed.
+    const part = { status: "issued", subtotalMinor: 60_000_00, totalMinor: 70_800_00, paidGrossMinor: 30_000_00 } as never;
+    expect(dealOwedMinor({ amountMinor: 60_000_00, invoices: [part] })).toBe(40_800_00);
   });
 });
 
+describe("terms the Deals redesign adds", () => {
+  it("keeps older deals reading exactly as stored", () => {
+    const terms = normalizeDealTerms({ usage: "Organic only" });
+    for (const key of ["revisionsUnlimited", "usageFeeMinor", "contactName", "resultsDueDays", "collabWith"]) expect(terms).not.toHaveProperty(key);
+  });
+
+  it("no limit on revisions drops the count, and picking a number turns it off again", () => {
+    const unlimited = normalizeDealTerms({ revisionsIncluded: 2, revisionsUnlimited: true });
+    expect(unlimited).toMatchObject({ revisionsIncluded: null, revisionsUnlimited: true });
+    // A later patch that only says nothing keeps it; one that sets a number replaces it.
+    expect(normalizeDealTerms({ notes: "x" }, unlimited)).toMatchObject({ revisionsIncluded: null, revisionsUnlimited: true });
+    const two = normalizeDealTerms({ revisionsIncluded: 2 }, unlimited);
+    expect(two.revisionsIncluded).toBe(2);
+    expect(two).not.toHaveProperty("revisionsUnlimited");
+    // Not agreed is neither: both unset.
+    expect(normalizeDealTerms({ revisionsIncluded: null, revisionsUnlimited: false }, unlimited)).toMatchObject({ revisionsIncluded: null });
+    expect(normalizeDealTerms({ revisionsIncluded: null, revisionsUnlimited: false }, unlimited)).not.toHaveProperty("revisionsUnlimited");
+  });
+
+  it("records a usage fee in whole paise, never negative or fractional", () => {
+    expect(normalizeDealTerms({ usage: "Paid ads, 3 months", usageFeeMinor: 1_500_000 }).usageFeeMinor).toBe(1_500_000);
+    expect(normalizeDealTerms({ usageFeeMinor: 0 }).usageFeeMinor).toBe(0);
+    expect(normalizeDealTerms({ usageFeeMinor: null }, normalizeDealTerms({ usageFeeMinor: 5 })).usageFeeMinor).toBeNull();
+    expect(() => normalizeDealTerms({ usageFeeMinor: -1 })).toThrow();
+    expect(() => normalizeDealTerms({ usageFeeMinor: 10.5 })).toThrow();
+  });
+
+  it("trims the contact and the collab handle, and bounds results days to 0-60", () => {
+    expect(normalizeDealTerms({ contactName: "  Riya ", collabWith: " @punerunexpo " })).toMatchObject({ contactName: "Riya", collabWith: "@punerunexpo" });
+    expect(normalizeDealTerms({ contactName: "  " }).contactName).toBeNull();
+    expect(() => normalizeDealTerms({ contactName: "x".repeat(61) })).toThrow();
+    expect(normalizeDealTerms({ resultsDueDays: 3 }).resultsDueDays).toBe(3);
+    expect(normalizeDealTerms({ resultsDueDays: 0 }).resultsDueDays).toBe(0);
+    expect(() => normalizeDealTerms({ resultsDueDays: 61 })).toThrow();
+    expect(() => normalizeDealTerms({ resultsDueDays: 1.5 })).toThrow();
+  });
+
+  it("keeps a piece's own ticks to the brief items DealDock knows, once each", () => {
+    const terms = normalizeDealTerms({ deliverables: [{ id: "d1", label: "Reel 1", dueAt: null, done: false, checked: ["hashtags", "hashtags", "promo_code", "made_up"], approvedVia: "chat", approvedAt: "2026-12-12T10:00:00Z" }] });
+    expect(terms.deliverables[0]).toMatchObject({ checked: ["hashtags", "promo_code"], approvedVia: "chat", approvedAt: "2026-12-12T10:00:00Z" });
+    expect(() => normalizeDealTerms({ deliverables: [{ id: "d1", label: "Reel 1", dueAt: null, done: false, approvedVia: "carrier_pigeon" }] })).toThrow();
+  });
+});

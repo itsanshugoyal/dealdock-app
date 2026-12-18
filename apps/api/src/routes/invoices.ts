@@ -19,6 +19,7 @@ import {
   getInvoiceForDelivery,
   listDealInvoices,
   markInvoicePaid,
+  markInvoiceReminded,
   upsertBillingProfile,
   voidInvoice,
 } from "@dealdock/db";
@@ -39,7 +40,10 @@ const CreateBody = z.object({
   billTo: InvoicePartySchema,
   notes: z.string().trim().max(500).nullish().transform((value) => value || null),
 });
-const PaidBody = z.object({ receivedMinor: Minor.optional(), tdsMinor: Minor.optional(), paidAt: When.optional(), idempotencyKey: IdempotencyKey });
+/** `close: false` is "Only part arrived": a payment short of what is left keeps the invoice open. */
+const PaidBody = z.object({ receivedMinor: Minor.optional(), tdsMinor: Minor.optional(), paidAt: When.optional(), idempotencyKey: IdempotencyKey, close: z.boolean().optional() });
+/** A private reason for withdrawing the invoice: trimmed, at most 300 characters. */
+const VoidBody = z.object({ reason: z.string().trim().max(300).nullish() }).strict();
 
 export async function invoiceRoutes(app: FastifyInstance) {
   // Every route here (billing details, invoices, the signed PDF) is the Invoices feature; scoped to this plugin.
@@ -86,12 +90,22 @@ export async function invoiceRoutes(app: FastifyInstance) {
     return invoice satisfies InvoiceDto;
   });
 
-  app.post("/invoices/:id/void", write, async (req) => {
+  app.post("/invoices/:id/void", write, async (req, reply) => {
     const { id } = req.params as { id: string };
-    return (await voidInvoice(req.auth!.orgId, id, req.auth!.seatId)) satisfies InvoiceDto;
+    const parsed = VoidBody.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", detail: parsed.error.flatten() });
+    return (await voidInvoice(req.auth!.orgId, id, req.auth!.seatId, parsed.data)) satisfies InvoiceDto;
   });
 
-  /** One Revenue entry per invoice; the deal is paid once its paid invoices cover the fee. */
+  /** "Mark reminded": the creator sent a reminder themselves. Records when; nothing is sent. 409 invoice_not_open once paid or void. */
+  app.post("/invoices/:id/reminded", write, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = z.object({}).strict().safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
+    return (await markInvoiceReminded(req.auth!.orgId, id, req.auth!.seatId)) satisfies InvoiceDto;
+  });
+
+  /** One payment, one Revenue entry; the invoice closes once paid (or with Close it anyway), the deal once its paid invoices cover the fee. */
   app.post("/invoices/:id/paid", write, async (req, reply) => {
     const { id } = req.params as { id: string };
     const parsed = PaidBody.safeParse(req.body);

@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Check, ChevronRight, Copy, ExternalLink, Link2, MessageSquareText, RefreshCw } from "lucide-react";
+import { Check, Copy, ExternalLink, Link2, MessageSquareText, RefreshCw } from "lucide-react";
 import {
-  approvalSignal, brandAnswers, deliverableStatus, extraRevisionNote, isContentDeliverable, isDelivered, reviewMessage, reviewState,
+  approvalSignal, deliverableStatus, extraRevisionNote, isContentDeliverable, isDelivered, reviewMessage, reviewState,
   type DealDeliverable, type DealDto, type PublicReviewDto, type ReviewLinkDto,
 } from "@dealdock/core";
 import { dealWith, deliverableName } from "../lib/deals";
 import { agoText, formatDate, pluralize } from "../lib/format";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, IS_DEMO_MODE, useFeature, useMoneyContext } from "../lib/use-demo";
-import { Group, HeroCard, Logo, Tag } from "./kit";
+import { HeroCard, Logo, Tag } from "./kit";
 import { Button, buttonClasses } from "./ui/button";
 import { Skeleton } from "./ui/feedback";
 import { TextArea, TextField } from "./ui/field";
@@ -50,7 +50,7 @@ export function openReviewFor(deals: DealDto[], now: number): { deal: DealDto; i
   return best;
 }
 
-async function copyText(text: string, done: string) {
+export async function copyText(text: string, done: string) {
   if (!navigator.clipboard) { toast("Couldn't copy it. Select the text and copy it yourself.", { tone: "error" }); return; }
   await navigator.clipboard.writeText(text).then(() => toast(done, { tone: "success" }), () => toast("Couldn't copy it. Select the text and copy it yourself.", { tone: "error" }));
 }
@@ -114,7 +114,7 @@ export function ReviewLine({ deal, item, now }: { deal: DealDto; item: DealDeliv
 }
 
 /** Make the link: where the draft is, and a note for the brand. Then the words to send with it. */
-function ReviewSheet({ deal, item, round, onClose }: { deal: DealDto; item: DealDeliverable; round: number; onClose: () => void }) {
+export function ReviewSheet({ deal, item, round, onClose }: { deal: DealDto; item: DealDeliverable; round: number; onClose: () => void }) {
   const [draftUrl, setDraftUrl] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -201,7 +201,7 @@ export function ApprovalSuggestion({ deals, lastInbound }: { deals: DealDto[]; l
     setBusy(true);
     const used = (item.revisionsUsed ?? 0) + 1;
     await toastAction(
-      () => appStore.updateDeliverable(deal.id, item.id, signal === "approved" ? { status: "approved" } : { status: "drafting", revisionsUsed: used }),
+      () => appStore.updateDeliverable(deal.id, item.id, signal === "approved" ? { status: "approved", approvedVia: "chat" } : { status: "drafting", revisionsUsed: used }),
       { success: signal === "approved" ? `${name}: ready to post.` : `${name}: back to make, revision ${used} counted.`, fallback: "That didn't save. Try again." },
     );
     setBusy(false);
@@ -218,45 +218,6 @@ export function ApprovalSuggestion({ deals, lastInbound }: { deals: DealDto[]; l
         <Button size="sm" variant="ghost" onClick={() => setDismissed(lastInbound.id)}>Not now</Button>
       </div>
     </section>
-  );
-}
-
-// The deal page's address (deal-work.tsx imports this file, so it isn't imported from there).
-const dealHref = (dealId: string) => `/deals/${encodeURIComponent(dealId)}`;
-
-/** Today: what brands answered this week that still needs the creator. Hidden while the flag is off or nothing's waiting. */
-export function BrandAnswers({ deals, now, creatorOf }: { deals: DealDto[]; now: number; creatorOf: (igAccountId: string) => string | null | undefined }) {
-  const on = useFeature("brandReview");
-  const { locale, timezone } = useMoneyContext();
-  if (!on) return null;
-  const answers = brandAnswers(deals, now);
-  if (answers.length === 0) return null;
-  return (
-    <Group id="brand-answers" title={<>Brands answered <span className="ml-1 text-ink-3">{answers.length}</span></>} description="Approvals and change requests from your approval links.">
-      <ul className="divide-y divide-hairline">
-        {answers.slice(0, 5).map(({ deal, item, link }) => {
-          const name = deliverableName(item.label);
-          const creator = creatorOf(deal.igAccountId);
-          return (
-            <li key={link.id}>
-              <Link href={dealHref(deal.id)} className="flex items-center gap-3 px-4 py-3 hover:bg-inset">
-                <Avatar handle={deal.counterpartyHandle} name={deal.counterpartyName} size={40} />
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-[15px] font-semibold leading-5 text-ink">
-                    <bdi>{link.decidedBy ?? dealWith(deal)}</bdi> {link.status === "approved" ? <>approved the {name}</> : <>asked for changes to the {name}</>}
-                  </span>
-                  <span className="block truncate text-caption text-ink-2">
-                    {creator ? <>@{creator} · </> : null}{link.status === "approved" ? "Ready to post" : <>“{link.decisionNote}”</>} · {agoText(Date.parse(link.decidedAt!), now, locale, timezone)}
-                  </span>
-                </span>
-                <span className={buttonClasses({ variant: "secondary", size: "sm", className: "shrink-0 max-sm:hidden" })}>{link.status === "approved" ? "Open deal" : "See the note"}<ChevronRight aria-hidden size={16} /></span>
-                <ChevronRight aria-hidden size={18} className="shrink-0 text-ink-3 sm:hidden" />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </Group>
   );
 }
 

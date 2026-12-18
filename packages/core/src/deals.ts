@@ -17,6 +17,11 @@ export const OPEN_DEAL_STAGES = ["agreed", "invoiced"] as const satisfies readon
 
 const DAY_MS = 86_400_000;
 
+/** How a brand's approval arrived: through the review link, or marked by hand after a chat, a call or an email. */
+export const APPROVED_VIA = ["link", "chat", "call", "email"] as const;
+/** The ways a creator can mark an approval by hand (the link records itself). */
+export const APPROVED_BY_HAND = ["chat", "call", "email"] as const;
+
 const When = z.string().datetime({ offset: true });
 const Count = z.number().int().nonnegative().safe().nullable();
 
@@ -47,6 +52,10 @@ export const DealDeliverableSchema = z.object({
   draftDueAt: When.nullable().optional(),
   goLiveAt: When.nullable().optional(),
   revisionsUsed: z.number().int().min(0).max(50).nullable().optional(),
+  // How the brand's approval arrived, and when; brief items ticked for this piece.
+  approvedVia: z.enum(APPROVED_VIA).nullable().optional(),
+  approvedAt: When.nullable().optional(),
+  checked: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
 });
 
 const BriefLine = z.string().trim().min(1).max(160);
@@ -70,6 +79,13 @@ export const DealTermsSchema = z.object({
   exclusivity: z.string().trim().max(200).nullable(),
   exclusivityEndsAt: When.nullable(),
   revisionsIncluded: z.number().int().min(0).max(20).nullable(),
+  // "No limit" is its own value, apart from "not agreed" (both unset).
+  revisionsUnlimited: z.boolean().optional(),
+  // Paise: recorded with the usage rights, not added to the deal's fee.
+  usageFeeMinor: z.number().int().nonnegative().safe().nullable().optional(),
+  contactName: z.string().trim().max(60).nullable().optional(),
+  resultsDueDays: z.number().int().min(0).max(60).nullable().optional(),
+  collabWith: z.string().trim().max(60).nullable().optional(),
   advancePercent: z.number().int().min(0).max(100).nullable(),
   paymentDays: z.number().int().min(0).max(365).nullable(),
   notes: z.string().trim().max(500).nullable(),
@@ -123,13 +139,25 @@ export function normalizeDealTerms(input: unknown, base: DealTerms = EMPTY_DEAL_
     value === undefined ? fallback : value === null || value.trim() === "" ? null : value.trim();
   // A base saved before a field existed lacks it: missing means empty.
   const keep = <T>(value: T | undefined, fallback: T | undefined, empty: T): T => (value === undefined ? (fallback ?? empty) : value);
+  // "No limit" forces the count to null; picking a number turns it off again.
+  const unlimited = patch.revisionsUnlimited ?? (patch.revisionsIncluded !== undefined && patch.revisionsIncluded !== null ? false : base.revisionsUnlimited === true);
+  const revisionsIncluded = unlimited ? null : patch.revisionsIncluded === undefined ? base.revisionsIncluded : patch.revisionsIncluded;
+  // Kept only when set, so older deals read back exactly as they were stored.
+  const extras = {
+    ...(unlimited ? { revisionsUnlimited: true } : {}),
+    ...pick("usageFeeMinor", patch.usageFeeMinor, base.usageFeeMinor),
+    ...pick("contactName", patch.contactName === undefined ? undefined : text(patch.contactName, null), base.contactName),
+    ...pick("resultsDueDays", patch.resultsDueDays, base.resultsDueDays),
+    ...pick("collabWith", patch.collabWith === undefined ? undefined : text(patch.collabWith, null), base.collabWith),
+  };
   return {
-    deliverables: patch.deliverables ?? base.deliverables,
+    deliverables: (patch.deliverables ?? base.deliverables).map(normalizeDeliverable),
     usage: text(patch.usage, base.usage),
     usageEndsAt: keep(patch.usageEndsAt, base.usageEndsAt, null),
     exclusivity: text(patch.exclusivity, base.exclusivity),
     exclusivityEndsAt: keep(patch.exclusivityEndsAt, base.exclusivityEndsAt, null),
-    revisionsIncluded: patch.revisionsIncluded === undefined ? base.revisionsIncluded : patch.revisionsIncluded,
+    revisionsIncluded,
+    ...extras,
     advancePercent: patch.advancePercent === undefined ? base.advancePercent : patch.advancePercent,
     paymentDays: patch.paymentDays === undefined ? base.paymentDays : patch.paymentDays,
     notes: text(patch.notes, base.notes),
@@ -137,6 +165,18 @@ export function normalizeDealTerms(input: unknown, base: DealTerms = EMPTY_DEAL_
     // Kept only when set, so older deals read back exactly as they were stored.
     ...(patch.brief !== undefined ? { brief: patch.brief && normalizeBrief(patch.brief) } : base.brief !== undefined ? { brief: base.brief } : {}),
   };
+}
+
+/** A field kept only once it is set: the patch's value, else the stored one, else absent. */
+function pick<K extends string, T>(key: K, value: T | undefined, stored: T | undefined): { [P in K]?: T } {
+  const kept = value === undefined ? stored : value;
+  return (kept === undefined ? {} : { [key]: kept }) as { [P in K]?: T };
+}
+
+/** A piece's ticks keep only the brief items DealDock knows, once each. */
+function normalizeDeliverable(item: DealDeliverable): DealDeliverable {
+  if (!item.checked) return item;
+  return { ...item, checked: [...new Set(item.checked)].filter((id) => BRIEF_ITEM_IDS.includes(id as BriefItemId)) };
 }
 
 /** Tidy a brief: hashtags start with #, mentions with @, no repeats, and only known ticks. */
@@ -217,14 +257,14 @@ export function byDealUrgency(a: Pick<DealDto, "dueAt" | "agreedAt">, b: Pick<De
 }
 
 /**
- * What the other side still owes on a deal: its unpaid invoices in full (tax included, as the
- * brand pays them), plus any part of the fee not invoiced yet. Before any invoice: the fee less
- * what was already paid. Void invoices don't count.
+ * What the other side still owes on a deal: its unpaid invoices (tax included, as the brand pays
+ * them) less any part that already arrived, plus any part of the fee not invoiced yet. Before any
+ * invoice: the fee less what was already paid. Void invoices don't count.
  */
 export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | "invoices">): number {
   const invoices = (deal.invoices ?? []).filter((invoice) => invoice.status !== "void");
   if (invoices.length === 0) return Math.max(0, deal.amountMinor - (deal.paidMinor ?? 0));
-  const unpaid = invoices.filter((invoice) => invoice.status === "issued").reduce((sum, invoice) => sum + invoice.totalMinor, 0);
+  const unpaid = invoices.filter((invoice) => invoice.status === "issued").reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - (invoice.paidGrossMinor ?? 0)), 0);
   const invoiced = invoices.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
   return unpaid + Math.max(0, deal.amountMinor - invoiced);
 }

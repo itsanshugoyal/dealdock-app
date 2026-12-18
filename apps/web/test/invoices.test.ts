@@ -26,7 +26,7 @@ function invoice(patch: Partial<InvoiceDto> = {}): InvoiceDto {
     currencyCode: "INR", supplier: { ...DEMO_BILLING, timezone: ZONE, locale: "en-IN" }, billTo: { name: "Brand Pvt Ltd", addressLines: [], city: null, state: "27", country: "IN", taxNumber: null },
     lines: [{ description: "1 reel + 2 stories", sacCode: "998361", quantity: 1, amountMinor: 60_000_00 }], subtotalMinor: 60_000_00,
     taxes: [{ kind: "igst", label: "IGST 18%", ratePercent: 18, amountMinor: 10_800_00 }], taxMinor: 10_800_00, totalMinor: 70_800_00, supplyType: "domestic", placeOfSupply: "29",
-    declaration: null, notes: null, paidAt: null, receivedMinor: null, tdsMinor: null, voidedAt: null, createdAt: iso(NOW - DAY), updatedAt: iso(NOW - DAY), ...patch,
+    declaration: null, notes: null, paidAt: null, receivedMinor: null, tdsMinor: null, voidedAt: null, voidReason: null, lastRemindedAt: null, payments: [], paidGrossMinor: 0, createdAt: iso(NOW - DAY), updatedAt: iso(NOW - DAY), ...patch,
   };
 }
 
@@ -88,8 +88,9 @@ describe("invoices on a deal card", () => {
     expect(counterpartyOf("   ")).toBeNull();
     expect(dealWith(deal({ threadId: null, counterpartyHandle: "Zenith Sports", counterpartyName: "Zenith Sports" }))).toBe("Zenith Sports");
     expect(dealWith(deal({ threadId: null, counterpartyHandle: "zenith.run", counterpartyName: null }))).toBe("zenith.run");
-    // A conversation's deal keeps its handle, as everywhere else.
-    expect(dealWith(deal({ counterpartyName: "Kesar & Clay", counterpartyHandle: "kesarandclay" }))).toBe("@kesarandclay");
+    // A conversation's deal shows the brand's name when it has one, and the handle when it has none.
+    expect(dealWith(deal({ counterpartyName: "Kesar & Clay", counterpartyHandle: "kesarandclay" }))).toBe("Kesar & Clay");
+    expect(dealWith(deal({ counterpartyName: null, counterpartyHandle: "kesarandclay" }))).toBe("@kesarandclay");
     expect(whoFrom("Zenith Sports", false)).toBe("Zenith Sports");
     expect(whoFrom("zenith.run", false)).toBe("zenith.run");
     expect(whoFrom("brand", true)).toBe("@brand");
@@ -140,16 +141,17 @@ describe("demo invoices", () => {
     expect(tealeaf.invoices![0]).toMatchObject({ kind: "full", status: "issued", subtotalMinor: 60_000_00, totalMinor: 70_800_00, taxes: [{ label: "IGST 18%" }] });
     expect(invoiceStatus(tealeaf.invoices![0]!, Date.now()).text).toBe("Overdue");
     const expo = deals.find((item) => item.id === "deal-expo")!;
-    expect(expo).toMatchObject({ threadId: null, channel: null, stage: "invoiced", paidMinor: 24_000_00 });
+    // Agreed on a call, then linked to Riya's conversation (Inbox guide 08 · A7).
+    expect(expo).toMatchObject({ threadId: "t-expo", channel: "instagram", stage: "invoiced", paidMinor: 24_000_00 });
     expect(expo.invoices!.map((item) => [item.kind, item.status, item.totalMinor])).toEqual([["advance", "paid", 28_320_00], ["balance", "issued", 66_080_00]]);
     // Its payment is in Revenue net of GST, with TDS counted, and belongs to its creator.
     // The ledger keys months in the workspace's timezone; a UTC month would miss a payment made just after midnight IST on the 1st.
     const paidMonth = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_TIMEZONE, year: "numeric", month: "2-digit" }).format(new Date(expo.invoices![0]!.paidAt!)).slice(0, 7);
     const all = await demoStore.loadLedger(paidMonth, "ig-demo-diya");
-    expect(all?.entries.find((entry) => entry.dealId === "deal-expo")).toMatchObject({ threadId: null, amountMinor: 24_000_00, note: expect.stringMatching(/· DM-/) });
+    expect(all?.entries.find((entry) => entry.dealId === "deal-expo")).toMatchObject({ threadId: "t-expo", amountMinor: 24_000_00, note: expect.stringMatching(/· DM-/) });
     // Owed is what the brand pays: the open balance invoice in full, GST included (₹56,000 + 18%).
     expect(owedTotals([expo], Date.now()).owedMinor).toBe(66_080_00);
-    expect(all?.entries.find((entry) => entry.dealId === "deal-expo")?.channel).toBeNull();
+    expect(all?.entries.find((entry) => entry.dealId === "deal-expo")?.channel).toBe("instagram");
     // Your data counts what the API counts: deals, their invoices, billing details and inboxes.
     expect(await demoStore.loadDataSummary()).toMatchObject({ deals: deals.length, invoices: 3, billingProfiles: 1, emailInboxes: [{ address: "collabs@diyamehra.example", status: "active" }] });
     const billing = await demoStore.loadBillingProfile();
@@ -306,5 +308,71 @@ describe("API store invoices", () => {
 
     // A 400 keeps the API's field errors for the form.
     await expect(store.saveBillingProfile({ ...DEMO_BILLING, invoicePrefix: "D M" })).rejects.toMatchObject({ status: 400, detail: { fieldErrors: { invoicePrefix: ["Use letters and digits only"] } } });
+  });
+});
+
+describe("demo part payments, reasons and reminders", { timeout: 20_000 }, () => {
+  it("takes a part, then the rest, and Revenue counts the fee exactly once", async () => {
+    await demoStore.init();
+    const tealeaf = (await demoStore.loadDeals({ status: "all" }))!.find((item) => item.id === "deal-tealeaf")!;
+    const open = tealeaf.invoices![0]!;
+    const ledgerBefore = demoStore.getSnapshot().ledger.length;
+    // Only part arrived: ₹30,000 of ₹70,800. The invoice stays open and the deal stays owed.
+    const part = await demoStore.markInvoicePaid(open.id, { receivedMinor: 30_000_00, tdsMinor: 0, close: false, idempotencyKey: "part-1" });
+    expect(part.invoice).toMatchObject({ status: "issued", paidGrossMinor: 30_000_00, payments: [{ receivedMinor: 30_000_00, revenueMinor: 25_42_372 }] });
+    expect(part.payment).toMatchObject({ revenueMinor: 25_42_372 });
+    expect(part.deal.stage).toBe("invoiced");
+    expect(demoStore.getSnapshot().ledger).toHaveLength(ledgerBefore + 1);
+    // A retry with the same key returns the same payment and records nothing more.
+    expect((await demoStore.markInvoicePaid(open.id, { receivedMinor: 30_000_00, tdsMinor: 0, close: false, idempotencyKey: "part-1" })).payment.id).toBe(part.payment.id);
+    expect(demoStore.getSnapshot().ledger).toHaveLength(ledgerBefore + 1);
+    // Money that has arrived can't be voided away.
+    await expect(demoStore.voidInvoice(open.id, { reason: "Wrong brand" })).rejects.toMatchObject({ status: 409, code: "invoice_has_payments" });
+    // The rest closes it; the two revenues add up to the fee.
+    const rest = await demoStore.markInvoicePaid(open.id, { idempotencyKey: "part-2" });
+    expect(rest.invoice).toMatchObject({ status: "paid", receivedMinor: 70_800_00, paidGrossMinor: 70_800_00 });
+    expect(rest.invoice.payments.map((item) => item.revenueMinor)).toEqual([25_42_372, 34_57_628]);
+    expect(rest.deal.stage).toBe("paid");
+    const entries = demoStore.getSnapshot().ledger.filter((item) => item.invoiceId === open.id);
+    expect(entries.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(60_000_00);
+    // Undoing the second payment reopens the invoice with the first still counted.
+    await demoStore.deleteLedger(rest.payment.ledgerEntryId);
+    const reopened = (await demoStore.loadDeals({ status: "all" }))!.find((item) => item.id === "deal-tealeaf")!;
+    expect(reopened.stage).toBe("invoiced");
+    expect(reopened.invoices![0]).toMatchObject({ status: "issued", paidAt: null, receivedMinor: null, paidGrossMinor: 30_000_00 });
+    expect(reopened.invoices![0]!.payments).toHaveLength(1);
+    // And the first, so the demo is as it was.
+    await demoStore.deleteLedger(part.payment.ledgerEntryId);
+    expect((await demoStore.loadDeals({ status: "all" }))!.find((item) => item.id === "deal-tealeaf")!.invoices![0]).toMatchObject({ status: "issued", payments: [], paidGrossMinor: 0 });
+    expect(demoStore.getSnapshot().ledger).toHaveLength(ledgerBefore);
+  });
+
+  it("refuses a payment smaller than the GST, and a part that is not positive", async () => {
+    await demoStore.init();
+    const open = (await demoStore.loadDeals({ status: "all" }))!.find((item) => item.id === "deal-tealeaf")!.invoices![0]!;
+    await expect(demoStore.markInvoicePaid(open.id, { receivedMinor: 0, tdsMinor: 0, close: false, idempotencyKey: "zero-part" })).rejects.toMatchObject({ status: 400 });
+    await expect(demoStore.markInvoicePaid(open.id, { receivedMinor: 1_00, tdsMinor: 0, close: true, idempotencyKey: "tiny-close" })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("keeps a private reason with a void and with a cancel, and a reminder date, and clears the reason on reopen", async () => {
+    await demoStore.init();
+    const founders = await demoStore.createDeal({ igAccountId: "ig-demo-diya", counterpartyHandle: "Reason Co", counterpartyName: "Reason Co", title: "One reel", dealType: "brand", amountMinor: 20_000_00, idempotencyKey: "reasons-deal-1" });
+    const billTo = { name: "Reason Co Pvt Ltd", addressLines: [], city: "Mumbai", state: "27", country: "IN", taxNumber: null };
+    const invoice = await demoStore.createInvoice(founders.id, { kind: "full", billTo, dueAt: iso(Date.now() + DAY) });
+    expect(invoice).toMatchObject({ voidReason: null, lastRemindedAt: null, payments: [], paidGrossMinor: 0 });
+    const reminded = await demoStore.markInvoiceReminded(invoice.id);
+    expect(Date.parse(reminded.lastRemindedAt!)).toBeLessThanOrEqual(Date.now());
+    await expect(demoStore.voidInvoice(invoice.id, { reason: "x".repeat(301) })).rejects.toMatchObject({ status: 400 });
+    const voided = await demoStore.voidInvoice(invoice.id, { reason: "  Brand asked for a new PO  " });
+    expect(voided).toMatchObject({ status: "void", voidReason: "Brand asked for a new PO" });
+    await expect(demoStore.markInvoiceReminded(invoice.id)).rejects.toMatchObject({ status: 409, code: "invoice_not_open" });
+
+    await expect(demoStore.updateDeal(founders.id, { cancelReason: "They went quiet" })).rejects.toMatchObject({ status: 400 });
+    const cancelled = await demoStore.updateDeal(founders.id, { stage: "cancelled", cancelReason: " They went quiet " });
+    expect(cancelled).toMatchObject({ stage: "cancelled", cancelReason: "They went quiet", cancelledAt: expect.any(String) });
+    const reopened = await demoStore.updateDeal(founders.id, { stage: "agreed" });
+    expect(reopened).toMatchObject({ stage: "agreed", cancelReason: null, cancelledAt: null });
+    const actions = ((await demoStore.loadAudit(500)) ?? []).map((row) => row.action);
+    expect(actions).toEqual(expect.arrayContaining(["deal.cancelled", "invoice.reminded"]));
   });
 });

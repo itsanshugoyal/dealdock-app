@@ -567,7 +567,8 @@ model LedgerEntry {
   // Set when the money comes from recording a deal's payment. A deal can have
   // several (an advance and a balance), one per invoice.
   dealId   String?
-  invoiceId String? @unique
+  // An invoice can hold several payments (a part, then the rest), one entry each.
+  invoiceId String?
   // The creator account the money counts for (an email inbox's owner, never
   // the inbox) and who paid, stored so an entry needs no conversation.
   igAccountId        String
@@ -583,12 +584,14 @@ model LedgerEntry {
   createdBy Seat?  @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
   deal      Deal?  @relation(fields: [dealId], references: [id], onDelete: SetNull)
   invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  invoicePayment InvoicePayment?
   // Deletion reaches an entry without a conversation through its account.
   igAccount IgAccount @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
 
   @@index([orgId, closedAt]) // monthly rollups
   @@unique([orgId, idempotencyKey])
   @@index([dealId])
+  @@index([invoiceId])
   @@index([orgId, igAccountId, closedAt]) // per-creator totals (Roster, creator-scoped Revenue)
 }
 
@@ -616,6 +619,9 @@ model Deal {
   usageHandledAt   DateTime?
   // The creator pitched this brand again, or dismissed the renewal prompt.
   renewalHandledAt DateTime?
+  // Why a deal was cancelled, private to the workspace; cleared when it is reopened.
+  cancelReason String?
+  cancelledAt  DateTime?
   idempotencyKey  String
   createdBySeatId String?
   deletedAt DateTime?
@@ -634,6 +640,7 @@ model Deal {
   invoices    Invoice[]
   reviews     DeliverableReview[]
   postSuggestions PostSuggestion[]
+  notes       DealNote[]
   // Deletion reaches a deal without a conversation (and its invoices) through its account.
   igAccount   IgAccount    @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
 
@@ -712,6 +719,10 @@ model Invoice {
   receivedMinor BigInt? // what actually arrived
   tdsMinor      BigInt? // tax the payer withheld (India TDS)
   voidedAt DateTime?
+  // Why it was withdrawn, private to the workspace.
+  voidReason String?
+  // When the creator marked that they sent a reminder themselves. DealDock sends nothing.
+  lastRemindedAt DateTime?
   createdBySeatId String?
 
   createdAt DateTime @default(now())
@@ -719,11 +730,57 @@ model Invoice {
 
   deal        Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
   createdBy   Seat?        @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
-  ledgerEntry LedgerEntry?
+  ledgerEntries LedgerEntry[]
+  payments    InvoicePayment[]
   drafts      Draft[]
 
   @@unique([orgId, number])
   @@index([orgId, dealId])
+}
+
+/**
+ * One payment on an invoice: what arrived, the TDS held and the day. An invoice
+ * is paid once its payments cover its total; "Only part arrived" leaves it open.
+ * Each payment owns one Revenue (ledger) entry, so deleting that entry undoes it.
+ */
+model InvoicePayment {
+  id              String   @id @default(cuid())
+  orgId           String
+  invoiceId       String
+  dealId          String
+  paidAt          DateTime
+  receivedMinor   BigInt
+  tdsMinor        BigInt?
+  // The fee part of this payment, as its ledger entry counts it.
+  revenueMinor    BigInt
+  ledgerEntryId   String   @unique
+  idempotencyKey  String
+  createdBySeatId String?
+  createdAt       DateTime @default(now())
+
+  invoice     Invoice     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  ledgerEntry LedgerEntry @relation(fields: [ledgerEntryId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, idempotencyKey])
+  @@index([invoiceId])
+}
+
+/** A dated note in a deal's History: what the creator learned, and when. Private to the workspace. */
+model DealNote {
+  id              String    @id @default(cuid())
+  orgId           String
+  dealId          String
+  body            String
+  idempotencyKey  String
+  createdBySeatId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, dealId, createdAt])
 }
 
 // ── Brand review: a private link where a brand approves a draft (flag brandReview) ──

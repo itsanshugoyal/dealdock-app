@@ -1,43 +1,104 @@
 "use client";
 
 import Link from "next/link";
-import { use } from "react";
-import { useState } from "react";
-import { ArrowLeft, ChartNoAxesCombined, ChevronRight, Handshake, MessagesSquare } from "lucide-react";
-import { dealProgress } from "@dealdock/core";
-import { dealWith, dueWords } from "../../../lib/deals";
-import { dealMoney } from "../../../lib/deal-work";
-import { atHandle } from "../../../lib/format";
+import { Suspense, use, useCallback, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Handshake } from "lucide-react";
+import { dealPill, taxPercentOf, type PieceTab } from "@dealdock/core";
+import { pieceAndTabFromSearch, dealPosition, searchFor } from "../../../lib/deal-page";
+import { moneyFactOf, type MoneyWordsContext } from "../../../lib/deal-words";
 import { useMinuteClock } from "../../../lib/keyboard";
-import { appStore, useApp, useDeals, useFeature, useMoneyContext } from "../../../lib/use-demo";
-import { BriefChecklist, DeliverableCard } from "../../../components/deal-work";
-import { DealCards, ProofSheet } from "../../../components/deals";
-import { PaymentHintLine } from "../../../components/detection";
-import { MoneyValue } from "../../../components/ui/money-value";
-import { LargeTitle } from "../../../components/kit";
+import { appStore, useApp, useBillingProfile, useCan, useDeals, useFeature, useMoneyContext, usePaymentHints } from "../../../lib/use-demo";
+import { CancelDealDialog } from "../../../components/deal/cancel-deal-dialog";
+import { DealCard } from "../../../components/deal/deal-card";
+import { FoldedBar, useScrolledPast } from "../../../components/deal/folded-bar";
+import { MoneySection } from "../../../components/deal/money-section";
+import type { MarkPaid } from "../../../components/deal/mark-paid-dialog";
+import { ReminderSheet } from "../../../components/deal/reminder-sheet";
+import { DetailsCard } from "../../../components/deal/details-card";
+import { DockyNoticed } from "../../../components/deal/docky-noticed";
+import { HistoryCard } from "../../../components/deal/history-card";
+import { NextUp } from "../../../components/deal/next-up";
+import { Pieces } from "../../../components/deal/pieces";
+import { TermsSection } from "../../../components/deal/terms-section";
+import { DealSheet } from "../../../components/deals";
 import { buttonClasses } from "../../../components/ui/button-classes";
 import { EmptyState, ErrorState, Skeleton } from "../../../components/ui/feedback";
+import { ConfirmDialog } from "../../../components/ui/sheet";
+import { toastAction } from "../../../components/ui/toast";
+import { dealWith } from "../../../lib/deals";
 import NotFound from "../../not-found";
 
-/** One deal (flag dealsWorkspace): its deliverables, the brief to tick before posting, and its money and terms. */
+/** The page's loading state: the real layout in skeletons, so nothing jumps when the deal arrives. */
+function DealSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading the deal" className="mx-auto w-full max-w-[1200px] px-4 pt-6 md:px-8">
+      <Skeleton className="h-6 w-40 rounded-lg" />
+      <Skeleton className="mt-4 h-[260px] rounded-card" />
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="flex flex-col gap-6"><Skeleton className="h-40 rounded-card" /><Skeleton className="h-96 rounded-card" /></div>
+        <div className="flex flex-col gap-6"><Skeleton className="h-48 rounded-card" /><Skeleton className="h-64 rounded-card" /></div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One deal (flag dealsWorkspace), as the design guide's sheet 06 draws it: the deal card, Next up, the pieces with their
+ * tabs, then the money, what was agreed, and in the side column what Docky noticed, the details and the history.
+ * `?piece=&tab=` says which piece and tab are open; changing either updates the address.
+ */
 export default function DealPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const dealId = decodeURIComponent(id);
+  return (
+    <Suspense fallback={<DealSkeleton />}>
+      <DealView dealId={decodeURIComponent(id)} />
+    </Suspense>
+  );
+}
+
+function DealView({ dealId }: { dealId: string }) {
   const enabled = useFeature("dealsWorkspace");
+  const invoicesOn = useFeature("invoices");
+  const brandReview = useFeature("brandReview");
+  const paymentDetection = useFeature("paymentDetection");
   const { state, settings } = useApp();
   const deals = useDeals("all", undefined);
+  const hints = usePaymentHints(paymentDetection);
   const now = useMinuteClock() || Date.now();
-  const { locale, timezone } = useMoneyContext();
-  const [proofing, setProofing] = useState(false);
+  const { money, timezone, locale } = useMoneyContext();
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const card = useRef<HTMLElement>(null);
+  const folded = useScrolledPast(card);
+  const [editing, setEditing] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const canBilling = useCan("manage_settings");
+  const deal = deals.data?.find((item) => item.id === dealId) ?? null;
+  const billing = useBillingProfile(deal?.igAccountId, Boolean(deal) && canBilling !== false);
+  const taxPercent = taxPercentOf(billing.data?.profile ?? null);
+  const [reminding, setReminding] = useState<string | null>(null);
+  const [marking, setMarking] = useState<MarkPaid | null>(null);
 
-  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
+  const flags = { invoices: invoicesOn, brandReview };
+  const open = deal ? pieceAndTabFromSearch(search, deal, now, flags) : { pieceId: null, tab: "post" as PieceTab };
+  const select = useCallback((pieceId: string, tab?: PieceTab) => {
+    if (!deal) return;
+    const next = pieceAndTabFromSearch(new URLSearchParams({ piece: pieceId, ...(tab ? { tab } : {}) }), deal, now, flags);
+    router.replace(`${pathname}${searchFor(next.pieceId, next.tab)}`, { scroll: false });
+    // `flags` is rebuilt each render from the two values below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deal, now, router, pathname, invoicesOn, brandReview]);
+
+  if (state === "idle" || state === "loading") return <DealSkeleton />;
   if (!enabled) return <NotFound />;
   if (deals.status === "error" && !deals.data) {
     return <ErrorState as="h1" thing="this deal" reason={deals.error} onRetry={() => void appStore.loadDeals({ status: "all" })} className="min-h-[60dvh] justify-center" />;
   }
-  if (!deals.data) return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-64 rounded-card" /></div>;
-
-  const deal = deals.data.find((item) => item.id === dealId);
+  if (!deals.data) return <DealSkeleton />;
   if (!deal) {
     return (
       <EmptyState
@@ -52,57 +113,61 @@ export default function DealPage({ params }: { params: Promise<{ id: string }> }
   }
 
   const accounts = settings.data?.accounts ?? [];
-  const creator = accounts.length > 1 ? accounts.find((item) => item.id === deal.igAccountId)?.handle : null;
-  const { delivered, total } = dealProgress(deal);
-  const money = dealMoney(deal);
-  const anyDelivered = deal.terms.deliverables.some((item) => item.done || item.postUrl || item.status === "posted" || item.status === "results");
-  const withLink = deal.terms.deliverables.filter((item) => item.postUrl).length;
+  const creator = accounts.length > 1 ? accounts.find((item) => item.id === deal.igAccountId)?.handle ?? null : null;
+  const ctx: MoneyWordsContext = { now, timeZone: timezone, money, locale };
+  const fact = moneyFactOf(deal, now, taxPercent);
+  const pill = dealPill(deal, now);
+  const position = dealPosition(deals.data, deal.id);
+  const hint = paymentDetection ? hints.data?.find((entry) => entry.dealId === deal.id) : undefined;
+  const remindingInvoice = reminding ? (deal.invoices ?? []).find((invoice) => invoice.id === reminding) ?? null : null;
+  const jump = (target: string) => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  const remove = async () => {
+    setBusy(true);
+    const done = await toastAction(() => appStore.deleteDeal(deal.id), { success: "Deal deleted.", fallback: "That didn't save. Try again." });
+    setBusy(false);
+    if (done) router.push("/deals");
+  };
+
   return (
-    <div className="mx-auto w-full max-w-[1200px] pb-12">
-      <div className="px-4 pt-4 md:px-8 md:pt-6">
-        <Link href="/deals" className="inline-flex items-center gap-1.5 text-label font-semibold text-ink-2 hover:text-ink"><ArrowLeft aria-hidden size={16} />Deals</Link>
-      </div>
-      <LargeTitle
-        className="pt-3 md:pt-4"
-        eyebrow={creator ? atHandle(creator) : undefined}
-        title={<bdi>{dealWith(deal)}</bdi>}
-        subtitle={deal.title}
-        accessory={deal.threadId ? <Link href={`/thread/${encodeURIComponent(deal.threadId)}`} className={buttonClasses({ variant: "secondary", size: "sm" })}><MessagesSquare aria-hidden size={16} />Conversation</Link> : undefined}
-      />
-      {/* The money first: the fee, what came in and what's still owed. */}
-      <p data-testid="deal-money" className="-mt-2 mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 px-4 text-[14px] text-ink-2 md:px-8">
-        <span><MoneyValue minor={deal.amountMinor} mode="exact" kind="neutral" className="font-semibold text-ink" /> fee</span>
-        {money.receivedMinor > 0 && <><span aria-hidden>·</span><span><MoneyValue minor={money.receivedMinor} mode="exact" kind="confirmed" className="font-semibold" /> received</span></>}
-        {money.owedMinor > 0 && <><span aria-hidden>·</span><span><MoneyValue minor={money.owedMinor} mode="exact" kind="neutral" className="font-semibold text-ink" /> {money.nextDueAt ? <>due {dueWords(money.nextDueAt, now, locale, timezone)}{money.withTax && <span className="text-ink-3"> (incl. GST)</span>}</> : "still to invoice"}</span></>}
-        {money.owedMinor === 0 && deal.stage === "paid" && <><span aria-hidden>·</span><span className="font-semibold text-recovered">Paid in full</span></>}
-      </p>
-      {/* Large screens: the work on the left, the money beside it. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 px-4 md:px-8 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="flex min-w-0 flex-col gap-6">
-        <section aria-labelledby="deliverables-heading" className="rounded-card bg-surface px-4 py-4 shadow-card md:px-5">
-          <h2 id="deliverables-heading" className="text-[17px] font-semibold text-ink">Deliverables</h2>
-          <p className="text-caption text-ink-3">{total ? `${delivered} of ${total} delivered. Only your deal changes: nothing is sent to the brand.` : "This deal lists no deliverables. Add them with Edit deal below."}</p>
-          {total > 0 && <ul className="mt-3 flex flex-col gap-2">{deal.terms.deliverables.map((item) => <DeliverableCard key={item.id} deal={deal} item={item} now={now} />)}</ul>}
-          {anyDelivered && (
-            <button type="button" onClick={() => setProofing(true)} className="dd-press mt-2 flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-inset">
-              <ChartNoAxesCombined aria-hidden size={18} className="shrink-0 text-ink-3" />
-              <span className="min-w-0 flex-1 text-[14px] font-medium text-ink">Post links and results</span>
-              <span className="shrink-0 text-caption text-ink-3">{withLink} of {total} linked</span>
-              <ChevronRight aria-hidden size={16} className="shrink-0 text-ink-3" />
-            </button>
-          )}
-        </section>
-        <BriefChecklist deal={deal} />
-        </div>
-        <div className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-6">
-        <PaymentHintLine deal={deal} now={now} />
-        <section aria-labelledby="money-heading">
-          <h2 id="money-heading" className="mb-2 px-1 text-heading text-ink">Money and terms</h2>
-          <DealCards deals={[deal]} now={now} moneyOnly />
-        </section>
+    <div className="mx-auto w-full max-w-[1200px] pb-32 md:pb-16">
+      <FoldedBar deal={deal} pill={pill} fact={fact} ctx={ctx} visible={folded} onJump={jump} />
+      <div className="mt-5 flex flex-col gap-8 px-4 md:px-8">
+        <DealCard
+          ref={card}
+          deal={deal}
+          pill={pill}
+          fact={fact}
+          ctx={ctx}
+          creator={creator}
+          position={position}
+          looksPaid={Boolean(hint)}
+          onOpenDeal={(target) => router.push(`/deals/${encodeURIComponent(target)}`)}
+          onOpenPiece={(pieceId) => { select(pieceId); jump("pieces"); }}
+          onEdit={() => setEditing(true)}
+          onCancel={() => setCancelling(true)}
+          onDelete={() => setDeleting(true)}
+        />
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-8">
+            <div className="order-2 min-w-0 empty:hidden lg:order-none"><NextUp deal={deal} now={now} ctx={ctx} taxPercent={taxPercent} onOpenPiece={(pieceId, tab) => { select(pieceId, tab); jump("pieces"); }} onReminder={(invoiceId) => setReminding(invoiceId ?? deal.invoices?.find((invoice) => invoice.status === "issued")?.id ?? null)} /></div>
+            <div className="order-3 min-w-0 empty:hidden lg:order-none"><Pieces deal={deal} now={now} ctx={ctx} taxPercent={taxPercent} pieceId={open.pieceId} tab={open.tab} onSelect={(pieceId) => select(pieceId)} onTab={(tab) => router.replace(`${pathname}${searchFor(open.pieceId, tab)}`, { scroll: false })} onAddPiece={() => setEditing(true)} /></div>
+            <div className="order-4 min-w-0 empty:hidden lg:order-none"><MoneySection deal={deal} fact={fact} ctx={ctx} taxPercent={taxPercent} hint={hint} onReminder={(invoice) => setReminding(invoice.id)} marking={marking} onMarkPaid={setMarking} onCloseMarkPaid={() => setMarking(null)} /></div>
+            <div className="order-5 min-w-0 empty:hidden lg:order-none"><TermsSection deal={deal} ctx={ctx} taxPercent={taxPercent} onEditDeal={() => setEditing(true)} /></div>
+          </div>
+          <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
+            <div className="order-1 min-w-0 empty:hidden lg:order-none"><DockyNoticed deal={deal} now={now} ctx={ctx} onMarkPaid={setMarking} /></div>
+            <div className="order-6 min-w-0 empty:hidden lg:order-none"><DetailsCard deal={deal} ctx={ctx} creator={creator} /></div>
+            <div className="order-7 min-w-0 empty:hidden lg:order-none"><HistoryCard deal={deal} now={now} ctx={ctx} /></div>
+          </div>
         </div>
       </div>
-      <ProofSheet deal={proofing ? deal : null} onClose={() => setProofing(false)} />
+      <DealSheet open={editing} deal={deal} onClose={() => setEditing(false)} />
+      <CancelDealDialog deal={cancelling ? deal : null} onClose={() => setCancelling(false)} />
+      <ConfirmDialog open={deleting} onClose={() => setDeleting(false)} title="Delete this deal?" confirmLabel="Delete deal" cancelLabel="Keep it" destructive busy={busy} busyLabel="Deleting…" onConfirm={() => void remove()}>
+        DealDock forgets <bdi>{deal.title}</bdi>. Nothing is sent to <bdi>{dealWith(deal)}</bdi>.
+      </ConfirmDialog>
+      <ReminderSheet deal={remindingInvoice ? deal : null} invoice={remindingInvoice} ctx={ctx} onClose={() => setReminding(null)} />
     </div>
   );
 }

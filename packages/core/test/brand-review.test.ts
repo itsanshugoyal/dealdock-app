@@ -34,6 +34,9 @@ describe("a brand review link", () => {
     expect(revisionAfterChanges(0, 2)).toEqual({ used: 1, extra: false });
     expect(revisionAfterChanges(2, 2)).toEqual({ used: 3, extra: true });
     expect(revisionAfterChanges(null, null)).toEqual({ used: 1, extra: false });
+    // No limit: never an extra round, however many are used.
+    expect(revisionAfterChanges(5, null, true)).toEqual({ used: 6, extra: false });
+    expect(revisionAfterChanges(5, 2, true)).toEqual({ used: 6, extra: false });
   });
 
   it("words the message the creator sends with it", () => {

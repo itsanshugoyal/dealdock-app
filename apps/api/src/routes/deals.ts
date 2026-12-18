@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { DEAL_TYPES, DELIVERABLE_STATUSES, DealBriefSchema, DealTermsPatchSchema, isStoryDeliverable, withStatus, type DealDto, type DealSuggestion, type DealsResponse } from "@dealdock/core";
+import { APPROVED_BY_HAND, BRIEF_ITEM_IDS, DEAL_TYPES, DELIVERABLE_STATUSES, DealBriefSchema, DealTermsPatchSchema, isStoryDeliverable, withStatus, type DealDto, type DealSuggestion, type DealsResponse } from "@dealdock/core";
 import { createPipeline } from "@dealdock/ai";
 import {
   createDeal, deleteDeal, getConnectedAccount, getCreatorContext, getDeal, getDealConversation, isIgnoredHandle, listDeals, markDealPaid, setUsageHandled, updateDeal, updateDeliverable,
@@ -57,7 +57,10 @@ const PatchBody = z
     terms: DealTermsPatchSchema.optional(),
     dueAt: When.nullable().optional(),
     stage: z.enum(["agreed", "invoiced", "cancelled"]).optional(),
+    /** A private reason, only when cancelling. */
+    cancelReason: z.string().trim().max(300).nullish(),
   })
+  .refine((body) => body.cancelReason === undefined || body.stage === "cancelled", { message: "a reason goes with cancelling", path: ["cancelReason"] })
   .refine((body) => Object.values(body).some((value) => value !== undefined), "nothing to update");
 const PaidBody = Paid.extend({ idempotencyKey: IdempotencyKey });
 const UsageHandledBody = z.object({ handled: z.boolean() });
@@ -68,9 +71,15 @@ const DeliverableBody = z
     draftDueAt: When.nullable().optional(),
     goLiveAt: When.nullable().optional(),
     revisionsUsed: z.number().int().min(0).max(50).nullable().optional(),
+    /** How an approval marked by hand arrived; the review link records its own. Required with status approved. */
+    approvedVia: z.enum(APPROVED_BY_HAND).optional(),
+    /** Brief items ticked for this piece. */
+    checked: z.array(z.enum(BRIEF_ITEM_IDS)).max(BRIEF_ITEM_IDS.length).optional(),
   })
   .strict()
-  .refine((body) => Object.values(body).some((value) => value !== undefined), "nothing to update");
+  .refine((body) => Object.values(body).some((value) => value !== undefined), "nothing to update")
+  .refine((body) => body.status !== "approved" || body.approvedVia !== undefined, { message: "say how the approval arrived: chat, call or email", path: ["approvedVia"] })
+  .refine((body) => body.approvedVia === undefined || body.status === "approved", { message: "approvedVia goes with status approved", path: ["approvedVia"] });
 
 export async function dealRoutes(app: FastifyInstance) {
   const write = { preHandler: [requireAuth, requireWritable, requirePermission("close")] };
@@ -164,14 +173,17 @@ export async function dealRoutes(app: FastifyInstance) {
     const parsed = DeliverableBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", detail: parsed.error.flatten() });
     const { orgId, seatId } = req.auth!;
-    const { status, ...dates } = parsed.data;
+    const { status, approvedVia, ...dates } = parsed.data;
     let patch: Parameters<typeof updateDeliverable>[4] = dates;
     if (status) {
       const deal = await getDeal(orgId, id);
       const item = deal?.terms.deliverables.find((entry) => entry.id === deliverableId);
       if (!deal || !item) return reply.code(404).send({ error: "not_found" });
-      const moved = withStatus(item, status, new Date());
-      patch = { ...dates, status: moved.status, done: moved.done, ...(moved.postedAt !== item.postedAt ? { postedAt: moved.postedAt } : {}) };
+      const now = new Date();
+      const moved = withStatus(item, status, now);
+      // How it was approved is kept once it is; moving back before approved clears it.
+      const approval = approvedVia ? { approvedVia, approvedAt: now.toISOString() } : DELIVERABLE_STATUSES.indexOf(status) < DELIVERABLE_STATUSES.indexOf("approved") ? { approvedVia: null, approvedAt: null } : {};
+      patch = { ...dates, ...approval, status: moved.status, done: moved.done, ...(moved.postedAt !== item.postedAt ? { postedAt: moved.postedAt } : {}) };
     }
     return (await updateDeliverable(orgId, id, seatId, deliverableId, patch)) satisfies DealDto;
   });

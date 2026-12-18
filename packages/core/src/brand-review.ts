@@ -87,10 +87,10 @@ export function reviewState(link: Pick<ReviewLinkDto, "status" | "expiresAt">, n
   return link.status === "open" && Date.parse(link.expiresAt) <= now ? "expired" : link.status;
 }
 
-/** The revision a change request uses, and whether it is past what the deal includes. */
-export function revisionAfterChanges(revisionsUsed: number | null | undefined, revisionsIncluded: number | null): { used: number; extra: boolean } {
+/** The revision a change request uses, and whether it is past what the deal includes. Never extra when the deal has no limit. */
+export function revisionAfterChanges(revisionsUsed: number | null | undefined, revisionsIncluded: number | null, unlimited = false): { used: number; extra: boolean } {
   const used = (revisionsUsed ?? 0) + 1;
-  return { used, extra: revisionsIncluded !== null && used > revisionsIncluded };
+  return { used, extra: !unlimited && revisionsIncluded !== null && used > revisionsIncluded };
 }
 
 /** The words the creator sends with the link, in their own reply. */

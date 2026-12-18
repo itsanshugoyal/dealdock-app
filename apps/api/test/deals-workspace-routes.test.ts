@@ -45,7 +45,7 @@ describe("deals workspace routes", () => {
   it("move a deliverable along, marking it done and dated once it's posted", async () => {
     vi.stubEnv("FEATURE_DEALS_WORKSPACE_ENABLED", "true");
     expect((await patchItem({ status: "approval", goLiveAt: "2026-12-20T12:00:00.000Z" })).statusCode).toBe(200);
-    expect(db.updateDeliverable).toHaveBeenLastCalledWith("org_1", "deal_1", "seat_1", "d1", { status: "approval", done: false, goLiveAt: "2026-12-20T12:00:00.000Z" });
+    expect(db.updateDeliverable).toHaveBeenLastCalledWith("org_1", "deal_1", "seat_1", "d1", { status: "approval", done: false, goLiveAt: "2026-12-20T12:00:00.000Z", approvedVia: null, approvedAt: null });
     await patchItem({ status: "posted" });
     expect(db.updateDeliverable).toHaveBeenLastCalledWith("org_1", "deal_1", "seat_1", "d1", expect.objectContaining({ status: "posted", done: true, postedAt: expect.any(String) }));
   });

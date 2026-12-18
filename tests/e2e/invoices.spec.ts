@@ -197,9 +197,10 @@ test.describe("invoices in the demo", () => {
     await page.goto("/ledger");
     const owed = page.locator("#owed");
     await expect(owed.locator("li").filter({ hasText: "Winter blend reel + 2 stories" })).toContainText("Overdue 6 days");
-    await owed.getByRole("button", { name: /^Pune Run Expo/ }).click();
-    const detail = page.getByRole("dialog", { name: "Pune Run Expo" });
-    const card = detail.getByRole("article", { name: "Expo stage session + 2 reels" });
+    // Expo has a conversation, so its owed row opens that conversation, where the deal's card lists its invoices.
+    await owed.getByRole("link", { name: "Pune Run Expo" }).first().click();
+    await expect(page).toHaveURL(/\/thread\/t-expo/);
+    const card = page.getByRole("article", { name: "Expo stage session + 2 reels" });
     const invoices = card.getByRole("list", { name: "Invoices" }).getByRole("button");
     await expect(invoices).toHaveCount(2);
     await expect(invoices.first()).toContainText("Paid");

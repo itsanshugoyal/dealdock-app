@@ -10,6 +10,7 @@ import {
   type InvoiceDto,
   type InvoiceLine,
   type InvoiceParty,
+  type InvoicePaymentDto,
   type InvoiceSupplier,
   type InvoiceTaxLine,
   type PaymentDetails,
@@ -46,6 +47,12 @@ export const INVOICE_SELECT = {
   receivedMinor: true,
   tdsMinor: true,
   voidedAt: true,
+  voidReason: true,
+  lastRemindedAt: true,
+  payments: {
+    select: { id: true, paidAt: true, receivedMinor: true, tdsMinor: true, revenueMinor: true, ledgerEntryId: true },
+    orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+  },
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.InvoiceSelect;
@@ -54,8 +61,20 @@ export type InvoiceRow = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_SELEC
 const iso = (date: Date | null) => (date === null ? null : date.toISOString());
 const minor = (value: bigint | null, field: string) => (value === null ? null : minorUnitsToNumber(value, field));
 
+export function toPaymentDto(row: InvoiceRow["payments"][number]): InvoicePaymentDto {
+  return {
+    id: row.id,
+    paidAt: row.paidAt.toISOString(),
+    receivedMinor: minorUnitsToNumber(row.receivedMinor, "receivedMinor"),
+    tdsMinor: minor(row.tdsMinor, "tdsMinor"),
+    revenueMinor: minorUnitsToNumber(row.revenueMinor, "revenueMinor"),
+    ledgerEntryId: row.ledgerEntryId,
+  };
+}
+
 export function toInvoiceDto(row: InvoiceRow): InvoiceDto {
   const supplier = row.supplier as unknown as InvoiceSupplier;
+  const payments = row.payments.map(toPaymentDto);
   return {
     id: row.id,
     dealId: row.dealId,
@@ -81,6 +100,10 @@ export function toInvoiceDto(row: InvoiceRow): InvoiceDto {
     receivedMinor: minor(row.receivedMinor, "receivedMinor"),
     tdsMinor: minor(row.tdsMinor, "tdsMinor"),
     voidedAt: iso(row.voidedAt),
+    voidReason: row.voidReason,
+    lastRemindedAt: iso(row.lastRemindedAt),
+    payments,
+    paidGrossMinor: payments.reduce((sum, payment) => sum + payment.receivedMinor + (payment.tdsMinor ?? 0), 0),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

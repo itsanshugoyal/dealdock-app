@@ -1,43 +1,121 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { Handshake, Search, X } from "lucide-react";
-import { DEAL_WORK_STAGES, dealWorkStage, dueWithin, isDealOpen, type DealDto, type DealWorkStage } from "@dealdock/core";
-import { matchesDealSearch, stageTotal, talkingThreads } from "../../lib/deals-list";
-import { pluralize } from "../../lib/format";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useMemo, useState } from "react";
+import { ChartNoAxesColumn, Plus, ShieldCheck, Link2 } from "lucide-react";
+import { dealPill, formatMoneyExact, isDealOpen, taxPercentOf, type DealDto } from "@dealdock/core";
+import { comingUp, dealEvents, homeFigures, needsYou, type DealEvent } from "../../lib/deals-home";
+import { talkingThreads } from "../../lib/deals-list";
+import { hintInvoice } from "../../lib/today-finds";
+import { weekdayDate, type MoneyWordsContext } from "../../lib/deal-words";
 import { useMinuteClock } from "../../lib/keyboard";
-import { appStore, useApp, useDeals, useFeature } from "../../lib/use-demo";
-import { DealWorkRow, DueRow } from "../../components/deal-work";
-import { ConversationRow, Group, GroupLink, LargeTitle } from "../../components/kit";
+import { appStore, useApp, useBillingProfile, useCan, useDeals, useFeature, useLedger, useMoneyContext, usePaymentHints, usePostSuggestions } from "../../lib/use-demo";
+import { AllDeals, DEALS_VIEWS, type DealsView } from "../../components/deals-home/all-deals";
+import { ComingUp } from "../../components/deals-home/coming-up";
+import { DockyHome } from "../../components/deals-home/docky-home";
+import { FiguresCard } from "../../components/deals-home/figures-card";
+import { NeedsYou } from "../../components/deals-home/needs-you";
+import { DealSheet } from "../../components/deals";
+import { LargeTitle } from "../../components/kit";
+import { Docky } from "../../components/docky";
+import { Button } from "../../components/ui/button";
 import { buttonClasses } from "../../components/ui/button-classes";
-import { EmptyState, ErrorState, Skeleton } from "../../components/ui/feedback";
-import { MoneyValue } from "../../components/ui/money-value";
+import { ErrorState, Skeleton } from "../../components/ui/feedback";
 import { Select } from "../../components/ui/field";
 import NotFound from "../not-found";
 
-/** Done deals shown before "See all on Revenue". */
-const DONE_SHOWN = 5;
-/** Talking conversations shown before "See all in Inbox". */
-const TALKING_SHOWN = 5;
+const VIEW_IDS = DEALS_VIEWS.map((view) => view.id);
 
-const TOTAL_TEXT = { fees: "in fees", to_invoice: "to invoice", owed: "owed" } as const;
+/** The first run (04 · A): nothing recorded yet, so the figures give way to what a deal here holds. */
+function FirstRun({ onRecord }: { onRecord: () => void }) {
+  const cards = [
+    { icon: Link2, title: "Brand reviews", text: "Send a draft on a private link. They approve it or ask for a change; no account needed." },
+    { icon: ShieldCheck, title: "Before you post", text: "A checklist from their brief and the ad-disclosure rules, ticked off piece by piece." },
+    { icon: ChartNoAxesColumn, title: "Money", text: "Invoices, part payments and TDS in one bar, and what is late." },
+  ];
+  return (
+    <section aria-labelledby="first-run-heading" className="rounded-card bg-surface px-5 py-10 text-center shadow-card md:py-14">
+      <Docky mood="happy" size={104} className="mx-auto" />
+      <h2 id="first-run-heading" className="mt-4 text-[24px] font-bold tracking-[-0.02em] text-ink">Record your first deal</h2>
+      <p className="mx-auto mt-2 max-w-[52ch] text-body text-ink-2">When a brand agrees, record it here. Its pieces, dates, invoices and what was agreed live on one page. Nothing goes to a brand until you send it.</p>
+      <div className="mt-5 flex flex-wrap justify-center gap-2">
+        <Button variant="primary" icon={Plus} onClick={onRecord}>Record a deal</Button>
+        <Link href="/inbox" className={buttonClasses({ variant: "secondary" })}>Start from a conversation</Link>
+      </div>
+      <ul className="mx-auto mt-8 grid max-w-[860px] gap-3 text-left sm:grid-cols-3">
+        {cards.map(({ icon: Icon, title, text }) => (
+          <li key={title} className="rounded-2xl bg-inset px-4 py-4">
+            <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-ink-2"><Icon size={16} /></span>
+            <p className="mt-2.5 text-[15px] font-semibold text-ink">{title}</p>
+            <p className="mt-1 text-[13.5px] text-ink-2">{text}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
-/**
- * Deals (flag dealsWorkspace): what's due this week, the brands still talking,
- * then every other deal grouped by what it waits on, from making the content
- * to the money arriving. A deal due this week shows there, not again below.
- */
-export default function DealsPage() {
+function DealsHome() {
   const enabled = useFeature("dealsWorkspace");
+  const invoicesOn = useFeature("invoices");
+  const brandReview = useFeature("brandReview");
+  const paymentOn = useFeature("paymentDetection");
+  const postOn = useFeature("postDetection");
   const { settings, state, threads } = useApp();
   const deals = useDeals("all", undefined);
+  const ledger = useLedger();
+  const hints = usePaymentHints(paymentOn);
+  const suggestions = usePostSuggestions(postOn);
   const now = useMinuteClock() || Date.now();
-  const [query, setQuery] = useState("");
+  const { money, timezone, locale } = useMoneyContext();
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const canBilling = useCan("manage_settings");
+  const billing = useBillingProfile(undefined, canBilling !== false);
+  const taxPercent = taxPercentOf(billing.data?.profile ?? null);
   const [account, setAccount] = useState("");
+  const [recording, setRecording] = useState(false);
   const accounts = settings.data?.accounts ?? [];
   const roster = accounts.length > 1;
-  const creatorOf = (igAccountId: string) => (roster && !account ? accounts.find((item) => item.id === igAccountId)?.handle ?? null : null);
+  const view: DealsView = (VIEW_IDS as string[]).includes(search.get("view") ?? "") ? (search.get("view") as DealsView) : "list";
+  const setView = useCallback((next: DealsView) => {
+    const params = new URLSearchParams(search.toString());
+    if (next === "list") params.delete("view"); else params.set("view", next);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [pathname, router, search]);
+
+  const ctx: MoneyWordsContext = useMemo(() => ({ now, timeZone: timezone, money, locale }), [now, timezone, money, locale]);
+  const flags = useMemo(() => ({ invoices: invoicesOn, brandReview }), [invoicesOn, brandReview]);
+  const every = useMemo(() => deals.data ?? [], [deals.data]);
+  const mine = useMemo(() => every.filter((deal) => !account || deal.igAccountId === account), [every, account]);
+  const talking = useMemo(() => talkingThreads(threads.filter((thread) => !account || thread.igAccountId === account), every), [threads, account, every]);
+  const creatorOf = useCallback((deal: DealDto) => (roster && !account ? accounts.find((item) => item.id === deal.igAccountId)?.handle ?? null : null), [roster, account, accounts]);
+
+  const looksPaid = useMemo(() => {
+    const ids = new Set<string>();
+    if (!paymentOn) return ids;
+    for (const hint of hints.data ?? []) {
+      const deal = every.find((entry) => entry.id === hint.dealId);
+      const invoice = deal ? hintInvoice(hint, deal) : null;
+      if (invoice) ids.add(invoice.id);
+    }
+    return ids;
+  }, [paymentOn, hints.data, every]);
+  const dockyDeals = useMemo(() => new Set([...(paymentOn ? hints.data ?? [] : []).map((hint) => hint.dealId), ...(postOn ? suggestions.data ?? [] : []).map((suggestion) => suggestion.dealId)]), [paymentOn, postOn, hints.data, suggestions.data]);
+  const formatMoney = useCallback((minor: number) => formatMoneyExact(minor, money), [money]);
+  const events = useMemo(() => dealEvents(mine, { now, timeZone: timezone, money: formatMoney, looksPaid, flags }), [mine, now, timezone, formatMoney, looksPaid, flags]);
+  const nextEventOf = useCallback((deal: DealDto): DealEvent | null => {
+    let best: DealEvent | null = null;
+    for (const event of events) {
+      if (event.dealId !== deal.id || event.past) continue;
+      if (!["results", "live", "deadline", "review_closes", "money_due", "session"].includes(event.kind)) continue;
+      if (!best || Date.parse(event.at) < Date.parse(best.at)) best = event;
+    }
+    return best;
+  }, [events]);
 
   if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
   if (!enabled) return <NotFound />;
@@ -45,95 +123,75 @@ export default function DealsPage() {
     return <ErrorState as="h1" thing="your deals" reason={deals.error} onRetry={() => void appStore.loadDeals({ status: "all" })} className="min-h-[60dvh] justify-center" />;
   }
 
-  const every = deals.data ?? [];
-  const searching = query.trim().length > 0;
-  const all = every.filter((deal) => (!account || deal.igAccountId === account) && matchesDealSearch(deal, query));
-  const due = dueWithin(all, now, 7);
-  const dueDeals = new Set(due.map((entry) => entry.deal.id));
-  const grouped = new Map<DealWorkStage, DealDto[]>();
-  for (const deal of all) {
-    const stage = dealWorkStage(deal);
-    // Shown under This week already; a search lists every match in its group.
-    if (stage && (searching || !dueDeals.has(deal.id))) grouped.set(stage, [...(grouped.get(stage) ?? []), deal]);
-  }
-  const talking = searching ? [] : talkingThreads(threads.filter((thread) => !account || thread.igAccountId === account), every);
-  const open = every.filter(isDealOpen).length;
+  const yearPrefix = new Intl.DateTimeFormat("en-CA", { year: "numeric", timeZone: timezone }).format(new Date(now));
+  const earnedThisYear = (ledger.data?.months ?? []).filter((entry) => entry.month.startsWith(yearPrefix)).reduce((sum, entry) => sum + entry.totalMinor, 0);
+  const figures = homeFigures(mine, ledger.data?.entries ?? [], talking.length, now, timezone, taxPercent, locale);
+  const couldBe = (() => {
+    const min = talking.reduce((sum, thread) => sum + (thread.estValueMinMinor ?? 0), 0);
+    const max = talking.reduce((sum, thread) => sum + (thread.estValueMaxMinor ?? thread.estValueMinMinor ?? 0), 0);
+    return min + max > 0 ? { minMinor: min, maxMinor: Math.max(min, max) } : null;
+  })();
+  const needs = needsYou(mine, now, flags);
+  const days = comingUp(events, now, timezone, 14);
+  const active = mine.filter(isDealOpen).length;
+  const paid = mine.filter((deal) => dealPill(deal, now) === "paid").length;
+  const firstRun = deals.data !== undefined && every.length === 0;
+  const dayLabel = (day: { at: string }) => {
+    const parts = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", timeZone: timezone }).formatToParts(new Date(day.at));
+    return { weekday: parts.find((part) => part.type === "weekday")?.value ?? "", date: parts.find((part) => part.type === "day")?.value ?? "", long: weekdayDate(day.at, locale, timezone) };
+  };
+  const nextDated = days.length === 0 ? (events.find((event) => !event.past && ["results", "live", "deadline", "money_due", "session"].includes(event.kind)) ?? null) : null;
+  const quietLine = nextDated ? `Next: ${nextDated.label} · ${nextDated.brand}, ${weekdayDate(nextDated.at, locale, timezone)}.` : null;
 
   return (
     <div className="mx-auto w-full max-w-[1200px] pb-12">
-      <LargeTitle title="Deals" subtitle={deals.data ? `${open} in progress · ${dueWithin(every, now, 7).length} due this week` : undefined} />
-      <div className="flex flex-col gap-7 px-4 md:px-8">
+      <LargeTitle
+        title="Deals"
+        subtitle={deals.data ? (firstRun ? "Nothing goes to a brand until you send it." : `${active} active · ${paid} paid · nothing goes to a brand until you send it`) : undefined}
+        accessory={(
+          <>
+            {roster && (
+              <div className="hidden w-52 sm:block">
+                <Select label="Deals for" hideLabel value={account} onChange={(event) => setAccount(event.target.value)}>
+                  <option value="">All creators</option>
+                  {accounts.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}
+                </Select>
+              </div>
+            )}
+            <Button variant="primary" icon={Plus} onClick={() => setRecording(true)}>Record a deal</Button>
+          </>
+        )}
+      />
+      <div className="flex flex-col gap-5 px-4 md:gap-6 md:px-8">
         {!deals.data ? (
           <Skeleton className="h-48 rounded-card" />
-        ) : every.length === 0 && talking.length === 0 ? (
-          <EmptyState
-            icon={Handshake}
-            title="No deals yet."
-            description="When a brand agrees, record the deal from the conversation. Its deliverables, dates and brief show up here."
-            action={<Link href="/inbox" className={buttonClasses({ variant: "primary" })}>Open inbox</Link>}
-          />
+        ) : firstRun ? (
+          <FirstRun onRecord={() => setRecording(true)} />
         ) : (
           <>
-            <div className="flex flex-col gap-3 md:flex-row md:items-end">
-              <label className="relative block min-w-0 flex-1">
-                <span className="sr-only">Search deals</span>
-                <Search aria-hidden size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" />
-                <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search brands, deliverables, invoice numbers" className="dd-input h-10 pl-10 pr-10" />
-                {query && (
-                  <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ink-3 after:absolute after:-inset-2 hover:bg-fill">
-                    <X aria-hidden size={15} />
-                  </button>
-                )}
-              </label>
-              {roster && (
-                <div className="w-full md:w-60 md:shrink-0">
-                  <Select label="Deals for" hideLabel value={account} onChange={(event) => setAccount(event.target.value)}>
-                    <option value="">All creators</option>
-                    {accounts.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}
-                  </Select>
-                </div>
-              )}
+            <FiguresCard figures={figures} deals={mine} ctx={ctx} couldBe={couldBe} />
+            <div className="grid gap-5 md:gap-6 lg:grid-cols-3 [&>[data-testid=docky-home]]:order-first lg:[&>[data-testid=docky-home]]:order-none">
+              <NeedsYou rows={needs} ctx={ctx} taxPercent={taxPercent} nextLine={quietLine} />
+              <DockyHome deals={mine} now={now} ctx={ctx} />
+              <ComingUp days={days} label={dayLabel} calendarHref="?view=calendar" nextLine={quietLine} />
             </div>
-
-            {searching && all.length === 0 ? (
-              <p role="status" className="rounded-card bg-surface px-5 py-8 text-center text-body text-ink-2 shadow-card">No deals match &ldquo;{query.trim()}&rdquo;.</p>
-            ) : (
-              <>
-                {!searching && (
-                  <Group id="this-week" title="This week" description={due.length ? `${due.length} ${pluralize(due.length, "thing")} due in the next 7 days, late ones first.` : undefined}>
-                    {due.length > 0
-                      ? <ul className="divide-y divide-hairline">{due.map((entry) => <DueRow key={`${entry.deal.id}-${entry.item.id}`} entry={entry} now={now} creator={creatorOf(entry.deal.igAccountId)} />)}</ul>
-                      : <p className="px-4 py-3.5 text-[14px] text-ink-2">Nothing due in the next 7 days.</p>}
-                  </Group>
-                )}
-                {talking.length > 0 && (
-                  <Group id="talking" title={<>Talking <span className="ml-1 text-ink-3">{talking.length}</span></>} description="Money conversations with no deal recorded yet."
-                    action={talking.length > TALKING_SHOWN ? <GroupLink href="/inbox">See all in Inbox</GroupLink> : undefined}>
-                    <ul className="divide-y divide-hairline">
-                      {talking.slice(0, TALKING_SHOWN).map((thread) => (
-                        <li key={thread.id}><ConversationRow thread={thread} href={`/thread/${thread.id}`} now={now} creator={roster && !account ? accounts.find((item) => item.id === thread.igAccountId)?.handle ?? null : null} /></li>
-                      ))}
-                    </ul>
-                  </Group>
-                )}
-                {DEAL_WORK_STAGES.map(({ id, label }) => {
-                  const rows = grouped.get(id) ?? [];
-                  if (rows.length === 0) return null;
-                  const shown = id === "done" && !searching ? rows.slice(0, DONE_SHOWN) : rows;
-                  const total = stageTotal(id, rows);
-                  return (
-                    <Group key={id} id={`stage-${id}`} title={<>{label} <span className="ml-1 text-ink-3">{rows.length}</span></>}
-                      description={total && total.minor > 0 ? <><MoneyValue minor={total.minor} mode="exact" kind="neutral" className="font-semibold text-ink-2" /> {TOTAL_TEXT[total.kind]}</> : undefined}
-                      action={id === "done" && !searching && rows.length > DONE_SHOWN ? <Link href="/ledger" className="text-label font-semibold text-ink-2 hover:text-ink">See all on Revenue</Link> : undefined}>
-                      <ul className="divide-y divide-hairline">{shown.map((deal) => <DealWorkRow key={deal.id} deal={deal} now={now} creator={creatorOf(deal.igAccountId)} />)}</ul>
-                    </Group>
-                  );
-                })}
-              </>
-            )}
+            <AllDeals deals={mine} view={view} onView={setView} ctx={ctx} taxPercent={taxPercent} flags={flags} events={events} nextEventOf={nextEventOf} creatorOf={creatorOf} dockyDeals={dockyDeals} earnedThisYearMinor={earnedThisYear} talkingCount={talking.length} now={now} />
           </>
         )}
       </div>
+      <DealSheet open={recording} onClose={() => setRecording(false)} creators={accounts.map((item) => ({ id: item.id, handle: item.handle }))} igAccountId={account || undefined} />
     </div>
+  );
+}
+
+/**
+ * Deals (flag dealsWorkspace, sheets 01 to 04): the four figures, what needs you, what Docky noticed and what is coming
+ * up, then every deal as a list, a board of pieces or a calendar. Nothing here sends anything to a brand.
+ */
+export default function DealsPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>}>
+      <DealsHome />
+    </Suspense>
   );
 }

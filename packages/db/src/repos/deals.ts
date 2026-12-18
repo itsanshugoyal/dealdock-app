@@ -15,6 +15,7 @@ import {
   isDealOpen,
   isFeatureEnabled,
   normalizeDealTerms,
+  planInvoicePayment,
   renewalsDue,
   DELIVERABLE_STATUSES,
   REVIEW_LINK_DAYS,
@@ -54,6 +55,7 @@ import {
   type InvoiceDto,
   type InvoicePaidRequest,
   type InvoicePaidResponse,
+  type InvoiceVoidRequest,
   type RenewalDto,
 } from "@dealdock/core";
 import { prisma } from "../client";
@@ -61,7 +63,7 @@ import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
 import { creatorAccountOf, requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
 import { minorUnitsToNumber, requireMinorUnits } from "../money";
-import { INVOICE_SELECT, lockIssuerProfile, nextNumberOf, supplierOf, toInvoiceDto, type InvoiceRow } from "../invoice-rows";
+import { INVOICE_SELECT, lockIssuerProfile, nextNumberOf, supplierOf, toInvoiceDto, toPaymentDto, type InvoiceRow } from "../invoice-rows";
 import { REVIEW_SELECT, toReviewDto } from "../review-rows";
 
 /**
@@ -92,6 +94,8 @@ const DEAL_SELECT = {
   tdsMinor: true,
   usageHandledAt: true,
   renewalHandledAt: true,
+  cancelReason: true,
+  cancelledAt: true,
   idempotencyKey: true,
   createdAt: true,
   updatedAt: true,
@@ -149,6 +153,8 @@ function toDealDto(row: DealRow): DealDto {
     paidMinor: row.ledgerEntries.reduce((sum, entry) => sum + minorUnitsToNumber(entry.amountMinor), 0),
     usageHandledAt: iso(row.usageHandledAt),
     renewalHandledAt: iso(row.renewalHandledAt),
+    cancelReason: row.cancelReason,
+    cancelledAt: iso(row.cancelledAt),
     // Brand review (flag brandReview): the approval links, for the deliverables and the reply composer.
     ...(isFeatureEnabled("brandReview") ? { reviews: row.reviews.map(toReviewDto) } : {}),
   };
@@ -252,7 +258,7 @@ async function recordRevenue(
   payment: Payment,
   idempotencyKey: string,
   invoice?: { id: string; number: string },
-) {
+): Promise<string> {
   const created = await tx.ledgerEntry.createMany({
     data: [{
       orgId,
@@ -282,6 +288,7 @@ async function recordRevenue(
     entityId: entry.id,
     detail: { amountMinor: minorUnitsToNumber(payment.revenueMinor), dealType: deal.dealType, dealId: deal.id, ...(invoice ? { invoiceId: invoice.id } : {}) },
   });
+  return entry.id;
 }
 
 /** Open deals by urgency (most overdue first), or every deal newest agreed first. Deleted ones never show. */
@@ -459,7 +466,13 @@ export async function updateDeal(orgId: OrgId, dealId: string, seatId: string, i
     const current = normalizeDealTerms(deal.terms);
     const terms = input.terms === undefined ? undefined : termsOf(input.terms, current);
     const dueAt = input.dueAt === undefined ? deal.dueAt : input.dueAt === null ? null : new Date(input.dueAt);
-    const stage = stageChange({ stage: deal.stage, dueAt }, input.stage, (terms ?? current).paymentDays, new Date());
+    const now = new Date();
+    const stage = stageChange({ stage: deal.stage, dueAt }, input.stage, (terms ?? current).paymentDays, now);
+    // A private reason goes with cancelling and nothing else; reopening clears it.
+    if (input.cancelReason !== undefined && input.stage !== "cancelled") throw new DomainError("cancel_reason_needs_cancelled_stage", 400);
+    const cancelReason = input.cancelReason === undefined ? undefined : cleanReason(input.cancelReason);
+    const cancelling = stage.stage === "cancelled";
+    const reopening = deal.stage === "cancelled" && stage.stage !== undefined && stage.stage !== "cancelled";
     const moneyChanged = (amountMinor !== undefined && amountMinor !== deal.amountMinor) || (input.dealType !== undefined && input.dealType !== deal.dealType);
     if (moneyChanged && !isDealOpen({ stage: stage.stage ?? deal.stage })) throw new DomainError("deal_not_open", 409);
     // Invoices bill shares of this fee: void them before changing it.
@@ -480,16 +493,19 @@ export async function updateDeal(orgId: OrgId, dealId: string, seatId: string, i
         ...(terms ? { terms: terms as unknown as Prisma.InputJsonValue } : {}),
         ...(input.dueAt !== undefined ? { dueAt } : {}),
         ...stage,
+        ...(cancelling ? { cancelledAt: now, cancelReason: cancelReason ?? null } : {}),
+        ...(!cancelling && cancelReason !== undefined && deal.stage === "cancelled" ? { cancelReason } : {}),
+        ...(reopening ? { cancelledAt: null, cancelReason: null } : {}),
       },
       select: DEAL_SELECT,
     });
     await writeAudit(tx, {
       orgId,
       seatId,
-      action: "deal.updated",
+      action: cancelling ? "deal.cancelled" : "deal.updated",
       entityType: "deal",
       entityId: deal.id,
-      detail: { fields: Object.keys(input), from: deal.stage, to: updated.stage },
+      detail: cancelling ? { from: deal.stage, ...(cancelReason ? { reason: cancelReason } : {}) } : { fields: Object.keys(input), from: deal.stage, to: updated.stage },
     });
     return toDealDto(updated);
   });
@@ -595,7 +611,7 @@ export async function updateDeliverable(
   dealId: string,
   seatId: string,
   deliverableId: string,
-  patch: Partial<Pick<DealDeliverable, "postUrl" | "postedAt" | "metrics" | "metricsAt" | "status" | "done" | "draftDueAt" | "goLiveAt" | "revisionsUsed">>,
+  patch: Partial<Pick<DealDeliverable, "postUrl" | "postedAt" | "metrics" | "metricsAt" | "status" | "done" | "draftDueAt" | "goLiveAt" | "revisionsUsed" | "approvedVia" | "approvedAt" | "checked">>,
 ): Promise<DealDto> {
   await requireSeatInOrg(orgId, seatId);
   return prisma.$transaction(async (tx) => {
@@ -604,7 +620,16 @@ export async function updateDeliverable(
     if (!current.deliverables.some((item) => item.id === deliverableId)) throw new DomainError("deliverable not on deal", 404);
     const terms = termsOf({ deliverables: current.deliverables.map((item) => (item.id === deliverableId ? { ...item, ...patch } : item)) }, current);
     const updated = await tx.deal.update({ where: { id: deal.id }, data: { terms: terms as unknown as Prisma.InputJsonValue }, select: DEAL_SELECT });
-    await writeAudit(tx, { orgId, seatId, action: "deal.updated", entityType: "deal", entityId: deal.id, detail: { fields: ["terms.deliverables"], deliverableId } });
+    // What History says about the piece: its name, and where it went when the status moved.
+    const item = current.deliverables.find((entry) => entry.id === deliverableId)!;
+    await writeAudit(tx, {
+      orgId,
+      seatId,
+      action: "deal.updated",
+      entityType: "deal",
+      entityId: deal.id,
+      detail: { fields: ["terms.deliverables"], deliverableId, label: item.label, ...(patch.status ? { status: patch.status } : {}), ...(patch.approvedVia ? { approvedVia: patch.approvedVia } : {}) },
+    });
     return toDealDto(updated);
   });
 }
@@ -753,27 +778,55 @@ async function lockInvoice(tx: Prisma.TransactionClient, orgId: OrgId, invoiceId
   return { deal, invoice: deal.invoices.find((invoice) => invoice.id === invoiceId)! };
 }
 
-/** Withdraw an unpaid invoice. Its number stays used; a due date the deal took from it moves on. Voiding twice is a no-op. */
-export async function voidInvoice(orgId: OrgId, invoiceId: string, seatId: string): Promise<InvoiceDto> {
+/** A private reason (void or cancel): trimmed, at most 300 characters, null when blank. */
+export function cleanReason(value: string | null | undefined): string | null {
+  const reason = value?.trim() ?? "";
+  if (reason.length > 300) throw new DomainError("reason_too_long", 400);
+  return reason || null;
+}
+
+/**
+ * Withdraw an unpaid invoice, with an optional private reason. Its number stays used; a due date the
+ * deal took from it moves on. Voiding twice is a no-op. An invoice with a part payment is undone first.
+ */
+export async function voidInvoice(orgId: OrgId, invoiceId: string, seatId: string, input: InvoiceVoidRequest = {}): Promise<InvoiceDto> {
   await requireSeatInOrg(orgId, seatId);
+  const reason = cleanReason(input.reason);
   return prisma.$transaction(async (tx) => {
     const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
     if (invoice.status === "void") return toInvoiceDto(invoice);
     // A paid invoice's money stands until its Revenue entry is deleted.
     if (invoice.status === "paid") throw new DomainError("invoice_already_paid", 409);
-    const voided = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "void", voidedAt: new Date() }, select: INVOICE_SELECT });
+    if (invoice.payments.length > 0) throw new DomainError("invoice_has_payments", 409);
+    const voided = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "void", voidedAt: new Date(), voidReason: reason }, select: INVOICE_SELECT });
     const dueAt = dueAfter(deal, invoice);
     if (dueAt !== undefined) await tx.deal.update({ where: { id: deal.id }, data: { dueAt } });
-    await writeAudit(tx, { orgId, seatId, action: "invoice.voided", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, number: invoice.number } });
+    await writeAudit(tx, { orgId, seatId, action: "invoice.voided", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, number: invoice.number, ...(reason ? { reason } : {}) } });
     return toInvoiceDto(voided);
   });
 }
 
 /**
- * Record one invoice's payment and its Revenue entry (what arrived plus TDS,
- * less the GST/VAT it collected). The deal is paid once its paid invoices
- * cover the fee; until then it stays open. A retry with the same key returns
- * the same result.
+ * "Mark reminded": the creator sent a payment reminder themselves, outside DealDock (nothing is sent
+ * from here). Records when, on an invoice that is still open.
+ */
+export async function markInvoiceReminded(orgId: OrgId, invoiceId: string, seatId: string): Promise<InvoiceDto> {
+  await requireSeatInOrg(orgId, seatId);
+  return prisma.$transaction(async (tx) => {
+    const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
+    if (invoice.status !== "issued") throw new DomainError("invoice_not_open", 409);
+    const reminded = await tx.invoice.update({ where: { id: invoice.id }, data: { lastRemindedAt: new Date() }, select: INVOICE_SELECT });
+    await writeAudit(tx, { orgId, seatId, action: "invoice.reminded", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, number: invoice.number } });
+    return toInvoiceDto(reminded);
+  });
+}
+
+/**
+ * Record one payment on an invoice and its Revenue entry. An invoice can hold several: "Only part arrived"
+ * (close false, short of what is left) leaves it open; any other payment closes it. A part counts its
+ * share of the fee; the closing payment counts what is left, so an invoice's payments add up to its fee
+ * share exactly. The deal is paid once its paid invoices cover the fee. A retry with the same key
+ * returns the same result.
  */
 export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: string, input: InvoicePaidRequest): Promise<InvoicePaidResponse> {
   await requireSeatInOrg(orgId, seatId);
@@ -781,34 +834,72 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
   return prisma.$transaction(async (tx) => {
     const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
     const ledgerKey = `${deal.idempotencyKey}:invoice:${invoice.id}:${input.idempotencyKey}`;
-    const payment = paymentOf(minorUnitsToNumber(invoice.totalMinor), input, invoice.paidAt ?? new Date(), minorUnitsToNumber(invoice.taxMinor));
-    const values = {
-      paidAt: payment.paidAt,
-      receivedMinor: BigInt(payment.receivedMinor),
-      tdsMinor: payment.tdsMinor === null ? null : BigInt(payment.tdsMinor),
-    };
-    if (invoice.status === "paid") {
-      const entry = await tx.ledgerEntry.findFirst({ where: { orgId, invoiceId: invoice.id }, select: { idempotencyKey: true } });
-      if (entry?.idempotencyKey !== ledgerKey) throw new DomainError("invoice_already_paid", 409);
-      if (invoice.paidAt?.getTime() !== values.paidAt.getTime() || invoice.receivedMinor !== values.receivedMinor || invoice.tdsMinor !== values.tdsMinor) {
-        throw new DomainError("invoice_idempotency_key_conflict", 409);
-      }
-      return { invoice: toInvoiceDto(invoice), deal: toDealDto(deal) };
+    const retry = await tx.invoicePayment.findUnique({
+      where: { orgId_idempotencyKey: { orgId, idempotencyKey: ledgerKey } },
+      select: { id: true, paidAt: true, receivedMinor: true, tdsMinor: true },
+    });
+    if (!retry) {
+      if (invoice.status === "paid") throw new DomainError("invoice_already_paid", 409);
+      if (invoice.status === "void") throw new DomainError("invoice_void", 409);
+      if (!isDealOpen(deal)) throw new DomainError("deal_not_open", 409);
     }
-    if (invoice.status === "void") throw new DomainError("invoice_void", 409);
-    if (!isDealOpen(deal)) throw new DomainError("deal_not_open", 409);
+    const others = invoice.payments.filter((part) => part.id !== retry?.id);
+    const plan = planInvoicePayment(
+      { totalMinor: minorUnitsToNumber(invoice.totalMinor), subtotalMinor: minorUnitsToNumber(invoice.subtotalMinor), taxMinor: minorUnitsToNumber(invoice.taxMinor) },
+      others.map((part) => ({ receivedMinor: minorUnitsToNumber(part.receivedMinor), tdsMinor: part.tdsMinor === null ? null : minorUnitsToNumber(part.tdsMinor), revenueMinor: minorUnitsToNumber(part.revenueMinor) })),
+      input,
+    );
+    const { receivedMinor, tdsMinor } = plan;
+    // A retry is measured against the stored payment date, so a defaulted paidAt matches.
+    const paidAt = input.paidAt === undefined ? (retry?.paidAt ?? new Date()) : new Date(input.paidAt);
 
-    const paid = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "paid", ...values }, select: INVOICE_SELECT });
+    if (retry) {
+      const same = retry.paidAt.getTime() === paidAt.getTime() && retry.receivedMinor === BigInt(receivedMinor) && retry.tdsMinor === (tdsMinor === null ? null : BigInt(tdsMinor));
+      if (!same) throw new DomainError("invoice_idempotency_key_conflict", 409);
+      return { invoice: toInvoiceDto(invoice), deal: toDealDto(deal), payment: toPaymentDto(invoice.payments.find((part) => part.id === retry.id)!) };
+    }
+
+    const { closes, revenueMinor: revenue, grossMinor: paidGross } = plan;
+    const priorGross = others.reduce((sum, part) => sum + minorUnitsToNumber(part.receivedMinor) + (part.tdsMinor === null ? 0 : minorUnitsToNumber(part.tdsMinor)), 0);
+    const payment: Payment = { paidAt, receivedMinor, tdsMinor, revenueMinor: requireMinorUnits(revenue, "revenueMinor") };
+
+    const ledgerEntryId = await recordRevenue(tx, orgId, seatId, deal, payment, ledgerKey, { id: invoice.id, number: invoice.number });
+    const created = await tx.invoicePayment.create({
+      data: {
+        orgId,
+        invoiceId: invoice.id,
+        dealId: deal.id,
+        paidAt,
+        receivedMinor: BigInt(receivedMinor),
+        tdsMinor: tdsMinor === null ? null : BigInt(tdsMinor),
+        revenueMinor: payment.revenueMinor,
+        ledgerEntryId,
+        idempotencyKey: ledgerKey,
+        createdBySeatId: seatId,
+      },
+      select: { id: true, paidAt: true, receivedMinor: true, tdsMinor: true, revenueMinor: true, ledgerEntryId: true },
+    });
+    const allReceived = others.reduce((sum, part) => sum + minorUnitsToNumber(part.receivedMinor), 0) + receivedMinor;
+    const anyTds = tdsMinor !== null || others.some((part) => part.tdsMinor !== null);
+    const allTds = others.reduce((sum, part) => sum + (part.tdsMinor === null ? 0 : minorUnitsToNumber(part.tdsMinor)), 0) + (tdsMinor ?? 0);
+    const paid = await tx.invoice.update({
+      where: { id: invoice.id },
+      data: closes ? { status: "paid", paidAt, receivedMinor: BigInt(allReceived), tdsMinor: anyTds ? BigInt(allTds) : null } : { updatedAt: new Date() },
+      select: INVOICE_SELECT,
+    });
     await writeAudit(tx, {
       orgId,
       seatId,
-      action: "invoice.paid",
+      action: closes ? "invoice.paid" : "invoice.part_paid",
       entityType: "invoice",
       entityId: invoice.id,
-      detail: { dealId: deal.id, number: invoice.number, receivedMinor: payment.receivedMinor, tdsMinor: payment.tdsMinor, revenueMinor: minorUnitsToNumber(payment.revenueMinor) },
+      detail: { dealId: deal.id, number: invoice.number, receivedMinor, tdsMinor, revenueMinor: revenue, paidGrossMinor: priorGross + paidGross },
     });
-    await recordRevenue(tx, orgId, seatId, deal, payment, ledgerKey, { id: invoice.id, number: invoice.number });
 
+    if (!closes) {
+      const touched = await tx.deal.update({ where: { id: deal.id }, data: { updatedAt: new Date() }, select: DEAL_SELECT });
+      return { invoice: toInvoiceDto(paid), deal: toDealDto(touched), payment: toPaymentDto(created) };
+    }
     const invoiced = invoicePayments(deal.invoices.map((row) => (row.id === paid.id ? paid : row)));
     const covered = invoiced.subtotalMinor >= minorUnitsToNumber(deal.amountMinor);
     const dueAt = covered ? undefined : dueAfter(deal, invoice);
@@ -817,7 +908,7 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
           where: { id: deal.id },
           data: {
             stage: "paid",
-            paidAt: payment.paidAt,
+            paidAt,
             receivedMinor: BigInt(invoiced.receivedMinor),
             tdsMinor: invoiced.tdsMinor === null ? null : BigInt(invoiced.tdsMinor),
           },
@@ -834,7 +925,7 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
         detail: { receivedMinor: invoiced.receivedMinor, tdsMinor: invoiced.tdsMinor, invoiceId: invoice.id },
       });
     }
-    return { invoice: toInvoiceDto(paid), deal: toDealDto(settled) };
+    return { invoice: toInvoiceDto(paid), deal: toDealDto(settled), payment: toPaymentDto(created) };
   });
 }
 
@@ -990,9 +1081,9 @@ export async function decideReview(token: string, decision: ReviewDecision, now 
     const status = deliverableStatus(item);
     let next = item;
     if (decision.decision === "approved") {
-      if (statusRank(status) < statusRank("approved")) next = withStatus(item, "approved", now);
+      if (statusRank(status) < statusRank("approved")) next = { ...withStatus(item, "approved", now), approvedVia: "link", approvedAt: now.toISOString() };
     } else {
-      const { used } = revisionAfterChanges(item.revisionsUsed, current.revisionsIncluded);
+      const { used } = revisionAfterChanges(item.revisionsUsed, current.revisionsIncluded, current.revisionsUnlimited === true);
       next = { ...(statusRank(status) <= statusRank("approval") ? withStatus(item, "drafting", now) : item), revisionsUsed: used };
     }
     const terms = termsOf({ deliverables: current.deliverables.map((entry) => (entry.id === item.id ? next : entry)) }, current);
@@ -1155,6 +1246,18 @@ export async function dismissPostSuggestion(orgId: OrgId, seatId: string, sugges
   });
 }
 
+/** Undo of "Not this": the post is asked about again, if it was dismissed and nothing else has answered it. */
+export async function restorePostSuggestion(orgId: OrgId, seatId: string, suggestionId: string): Promise<void> {
+  await requireSeatInOrg(orgId, seatId);
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.postSuggestion.findFirst({ where: { id: suggestionId, orgId }, select: { status: true, dealId: true, deliverableId: true, mediaId: true } });
+    if (!row) throw new DomainError("post suggestion not found", 404);
+    if (row.status !== "dismissed") return;
+    await tx.postSuggestion.update({ where: { id: suggestionId }, data: { status: "suggested", decidedAt: null, decidedBySeatId: null } });
+    await writeAudit(tx, { orgId, seatId, action: "post.restored", entityType: "deal", entityId: row.dealId, detail: { deliverableId: row.deliverableId, mediaId: row.mediaId } });
+  });
+}
+
 // ── Payment detection (flag paymentDetection) ────────────────────────────
 
 /** Words a payment message uses, to narrow the read before the rules run. */
@@ -1189,7 +1292,7 @@ export async function listPaymentHints(orgId: OrgId, now = new Date()): Promise<
     if (!found || hinted.has(found.deal.id)) continue;
     hinted.add(found.deal.id);
     hints.push({
-      id: message.id, dealId: found.deal.id, invoiceId: found.invoiceId, threadId: message.threadId, sameThread: message.threadId === found.deal.threadId,
+      id: message.id, dealId: found.deal.id, invoiceId: found.invoiceId, tdsMinor: found.tdsMinor, threadId: message.threadId, sameThread: message.threadId === found.deal.threadId,
       amountMinor: found.signal.amountMinor, currencyCode: found.signal.currencyCode, excerpt: found.signal.excerpt, at: message.sentAt.toISOString(),
     });
   }
@@ -1205,6 +1308,18 @@ export async function dismissPaymentHint(orgId: OrgId, seatId: string, messageId
     if (message.paymentHintDismissedAt) return;
     await tx.message.update({ where: { id: messageId }, data: { paymentHintDismissedAt: now } });
     await writeAudit(tx, { orgId, seatId, action: "payment_hint.dismissed", entityType: "message", entityId: messageId, detail: { threadId: message.threadId } });
+  });
+}
+
+/** Undo of "Not a payment": the message is read for a payment again. 404 when it isn't this org's. */
+export async function restorePaymentHint(orgId: OrgId, seatId: string, messageId: string): Promise<void> {
+  await requireSeatInOrg(orgId, seatId);
+  await prisma.$transaction(async (tx) => {
+    const message = await tx.message.findFirst({ where: { id: messageId, orgId }, select: { threadId: true, paymentHintDismissedAt: true } });
+    if (!message) throw new DomainError("message not found", 404);
+    if (!message.paymentHintDismissedAt) return;
+    await tx.message.update({ where: { id: messageId }, data: { paymentHintDismissedAt: null } });
+    await writeAudit(tx, { orgId, seatId, action: "payment_hint.restored", entityType: "message", entityId: messageId, detail: { threadId: message.threadId } });
   });
 }
 
