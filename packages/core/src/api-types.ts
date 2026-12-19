@@ -883,7 +883,7 @@ export type DraftPurpose = "recap" | "payment_reminder" | "invoice" | "usage_ren
 /** "full" bills the whole fee; "advance" the agreed upfront share; "balance" what is left. */
 export type InvoiceKind = "full" | "advance" | "balance";
 /** issued → paid; void withdraws it. Numbers are never reused. */
-export type InvoiceStatus = "issued" | "paid" | "void";
+export type InvoiceStatus = "draft" | "issued" | "paid" | "void";
 /**
  * How tax applies: "domestic" (GST within India, or VAT), "export_lut" (India
  * export without IGST under a Letter of Undertaking), "export_tax" (India
@@ -989,7 +989,8 @@ export interface InvoiceDto {
   id: string;
   dealId: string;
   kind: InvoiceKind;
-  number: string;
+  /** Null while a draft: a number is given only on issue, so the series never has a gap. */
+  number: string | null;
   status: InvoiceStatus;
   /** "Tax invoice" (GST within India), "Export invoice" or "Invoice". */
   title: string;
@@ -1018,6 +1019,11 @@ export interface InvoiceDto {
   voidReason: string | null;
   /** When the creator marked that they sent a reminder themselves (DealDock sends none). */
   lastRemindedAt: string | null;
+  /** When the invoice link went out (a sent message, or Mark as sent); null until then. */
+  sentAt: string | null;
+  /** Reminders recorded so far, and how the last one went (sent from the conversation, or copied). */
+  remindCount: number;
+  lastRemindedVia: "sent" | "copied" | null;
   /** What arrived against it, oldest first: an invoice can hold several (a part, then the rest). */
   payments: InvoicePaymentDto[];
   /** What it has been paid so far: received plus TDS across its payments. */
@@ -1044,6 +1050,8 @@ export interface InvoiceCreateRequest {
   dueAt?: string;
   billTo: InvoiceParty;
   notes?: string | null;
+  /** Save as draft: no number until it is issued (POST /invoices/:id/issue). */
+  draft?: boolean;
 }
 
 /** GET /deals/:id/invoices */

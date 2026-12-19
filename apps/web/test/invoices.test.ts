@@ -26,7 +26,7 @@ function invoice(patch: Partial<InvoiceDto> = {}): InvoiceDto {
     currencyCode: "INR", supplier: { ...DEMO_BILLING, timezone: ZONE, locale: "en-IN" }, billTo: { name: "Brand Pvt Ltd", addressLines: [], city: null, state: "27", country: "IN", taxNumber: null },
     lines: [{ description: "1 reel + 2 stories", sacCode: "998361", quantity: 1, amountMinor: 60_000_00 }], subtotalMinor: 60_000_00,
     taxes: [{ kind: "igst", label: "IGST 18%", ratePercent: 18, amountMinor: 10_800_00 }], taxMinor: 10_800_00, totalMinor: 70_800_00, supplyType: "domestic", placeOfSupply: "29",
-    declaration: null, notes: null, paidAt: null, receivedMinor: null, tdsMinor: null, voidedAt: null, voidReason: null, lastRemindedAt: null, payments: [], paidGrossMinor: 0, createdAt: iso(NOW - DAY), updatedAt: iso(NOW - DAY), ...patch,
+    declaration: null, notes: null, paidAt: null, receivedMinor: null, tdsMinor: null, voidedAt: null, voidReason: null, lastRemindedAt: null, sentAt: iso(NOW - DAY), remindCount: 0, lastRemindedVia: null, payments: [], paidGrossMinor: 0, createdAt: iso(NOW - DAY), updatedAt: iso(NOW - DAY), ...patch,
   };
 }
 

@@ -130,6 +130,7 @@ enum InvoiceKind {
 
 // A voided invoice keeps its number: numbers are never reused.
 enum InvoiceStatus {
+  draft
   issued
   paid
   void
@@ -699,7 +700,8 @@ model Invoice {
   orgId    String
   dealId   String
   kind     InvoiceKind
-  number   String
+  // Null while a draft: the number is given on issue, so an abandoned draft leaves no gap.
+  number   String?
   issuedAt DateTime      @default(now())
   dueAt    DateTime
   // The deal's currency, frozen at write time (ADR-9).
@@ -723,6 +725,11 @@ model Invoice {
   voidReason String?
   // When the creator marked that they sent a reminder themselves. DealDock sends nothing.
   lastRemindedAt DateTime?
+  // When the invoice link went out (a sent message, or Mark as sent).
+  sentAt          DateTime?
+  // Reminders recorded, and how the last one went out.
+  remindCount     Int          @default(0)
+  lastRemindedVia ReminderVia?
   createdBySeatId String?
 
   createdAt DateTime @default(now())
@@ -743,6 +750,12 @@ model Invoice {
  * is paid once its payments cover its total; "Only part arrived" leaves it open.
  * Each payment owns one Revenue (ledger) entry, so deleting that entry undoes it.
  */
+/** How a payment reminder went: drafted in the conversation and sent there, or copied to send elsewhere. */
+enum ReminderVia {
+  sent
+  copied
+}
+
 model InvoicePayment {
   id              String   @id @default(cuid())
   orgId           String

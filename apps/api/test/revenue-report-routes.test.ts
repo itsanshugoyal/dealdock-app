@@ -20,7 +20,7 @@ app.log.level = "silent";
 
 const report: RevenueReportDto = {
   from: "2026-04", to: "2027-03", currencyCode: "INR", fiscalYearStartMonth: 4, earnedMinor: 10_000_000, saleCount: 2,
-  byMonth: [], byType: { brand: 10_000_000 }, byBrand: [], tax: { invoicedMinor: 0, taxChargedMinor: 0, invoiceCount: 0, tdsMinor: 0, tdsCount: 0 },
+  byMonth: [], byType: { brand: 10_000_000 }, byBrand: [], tax: { invoicedMinor: 0, taxChargedMinor: 0, invoiceCount: 0, tdsMinor: 0, tdsCount: 0 }, invoices: [], gifts: [],
 };
 const on = () => vi.stubEnv("FEATURE_REVENUE_REPORTS_ENABLED", "true");
 
@@ -28,8 +28,8 @@ beforeEach(() => {
   vi.mocked(db.getRevenueReport).mockReset().mockResolvedValue(report);
   vi.mocked(db.revenueReportLines).mockReset().mockResolvedValue([{
     // 01:30 on 1 December in Kolkata: the CSV's date is the workspace's day, like its month.
-    closedAt: new Date("2026-11-30T20:00:00.000Z"), date: "2026-12-01", month: "2026-12", handle: "punerunexpo", channel: "instagram", dealType: "brand", amountMinor: 6_608_000,
-    currencyCode: "INR", tdsMinor: 560_000, daysToPay: 32, invoiceNumber: "DM-2026-27-003", invoiceTaxMinor: 1_008_000, note: "=SUM(A1)",
+    closedAt: new Date("2026-11-30T20:00:00.000Z"), date: "2026-12-01", month: "2026-12", handle: "punerunexpo", name: "=Pune Run Expo", igAccountId: "ig_1", dealTitle: "Expo stage session", creatorHandle: "riya",
+    channel: "instagram", dealType: "brand", amountMinor: 5_600_000, currencyCode: "INR", tdsMinor: 560_000, daysToPay: 32, invoiceNumber: "DM-2026-27-003", invoiceTaxMinor: 1_008_000, invoiceTotalMinor: 6_608_000, note: "=SUM(A1)",
   }]);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -65,9 +65,13 @@ describe("Revenue's year and tax view", () => {
     on();
     const res = await app.inject({ method: "GET", url: "/ledger/report.csv?from=2026-04&to=2027-03" });
     expect(res.statusCode).toBe(200);
-    expect(res.headers["content-disposition"]).toBe("attachment; filename=dealdock-revenue-2026-04-to-2027-03.csv");
+    expect(res.headers["content-disposition"]).toBe("attachment; filename=dealdock-revenue-fy-2026-27.csv");
     const [header, line] = res.body.split("\n");
-    expect(header).toBe("date,month,handle,deal_type,amount_minor,currency,tds_minor,invoice_number,invoice_tax_minor,days_to_pay,note");
-    expect(line).toBe('"2026-12-01","2026-12","\'@punerunexpo","brand","6608000","INR","560000","DM-2026-27-003","1008000","32","\'=SUM(A1)"');
+    expect(header).toBe("date,brand_or_client,creator,type,for,invoice,fee_inr,gst_inr,invoice_total_inr,tds_inr");
+    expect(line).toBe('"2026-12-01","\'=Pune Run Expo","riya","brand","Expo stage session","DM-2026-27-003","56000.00","10080.00","66080.00","5600.00"');
+    const quarter = await app.inject({ method: "GET", url: "/ledger/report.csv?from=2026-10&to=2026-12" });
+    expect(quarter.headers["content-disposition"]).toBe("attachment; filename=dealdock-revenue-q3-2026-27.csv");
+    const months = await app.inject({ method: "GET", url: "/ledger/report.csv?from=2026-07&to=2026-12" });
+    expect(months.headers["content-disposition"]).toBe("attachment; filename=dealdock-revenue-2026-07-to-2026-12.csv");
   });
 });

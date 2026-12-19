@@ -720,7 +720,7 @@ export function dealFacts(input: DraftInput): DealFacts | null {
     title: quoteDm(deal.title, 120),
     deliverables: items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? null),
     amount: formatMoneyExact(invoice?.totalMinor ?? (purpose === "payment_reminder" ? dueMinor : deal.amountMinor), money),
-    invoice: invoice ? { number: quoteDm(invoice.number, 40), kind: invoice.kind, taxed: invoice.taxMinor > 0 } : null,
+    invoice: invoice ? { number: quoteDm(invoice.number ?? "", 40), kind: invoice.kind, taxed: invoice.taxMinor > 0 } : null,
     usage: text(usage),
     exclusivity: text(exclusivity),
     revisions: revisions === null ? null : revisions === 0 ? "no revisions" : `${revisions} round${revisions === 1 ? "" : "s"} of revisions`,

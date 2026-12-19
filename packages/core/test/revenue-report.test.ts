@@ -72,12 +72,12 @@ describe("the revenue report", () => {
 
     expect(report).toMatchObject({ from: "2026-10", to: "2026-12", currencyCode: "INR", fiscalYearStartMonth: 4, earnedMinor: 10_000_000, saleCount: 4 });
     expect(report.byMonth).toEqual([
-      { month: "2026-10", earnedMinor: 2_400_000, saleCount: 1 },
-      { month: "2026-11", earnedMinor: 2_000_000, saleCount: 2 },
-      { month: "2026-12", earnedMinor: 5_600_000, saleCount: 1 },
+      { month: "2026-10", earnedMinor: 2_400_000, saleCount: 1, invoicedMinor: 2_000_000, taxChargedMinor: 360_000, tdsMinor: 240_000 },
+      { month: "2026-11", earnedMinor: 2_000_000, saleCount: 2, invoicedMinor: 0, taxChargedMinor: 0, tdsMinor: 0 },
+      { month: "2026-12", earnedMinor: 5_600_000, saleCount: 1, invoicedMinor: 5_600_000, taxChargedMinor: 1_008_000, tdsMinor: 560_000 },
     ]);
     expect(report.byType).toEqual({ brand: 9_500_000, coaching: 500_000 });
-    expect(report.byBrand[0]).toEqual({ handle: "punerunexpo", channel: "instagram", earnedMinor: 8_000_000, saleCount: 2, avgDaysToPay: 35 });
+    expect(report.byBrand[0]).toEqual({ handle: "punerunexpo", name: null, channel: "instagram", dealType: "brand", earnedMinor: 8_000_000, saleCount: 2, avgDaysToPay: 35 });
     expect(report.byBrand.map((brand) => brand.handle)).toEqual(["punerunexpo", "lumen@lumenskin.in", "coach"]);
     expect(report.byBrand[1]!.avgDaysToPay).toBeNull();
     expect(report.tax).toEqual({ invoicedMinor: 7_600_000, taxChargedMinor: 1_368_000, invoiceCount: 2, tdsMinor: 800_000, tdsCount: 2 });

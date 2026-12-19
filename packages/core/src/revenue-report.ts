@@ -6,7 +6,7 @@
  * build the same report from their own rows.
  */
 
-import type { Channel, DealType } from "./api-types";
+import type { Channel, DealType, InvoiceStatus } from "./api-types";
 
 /** "YYYY-MM", inclusive at both ends. */
 export interface ReportRange {
@@ -110,7 +110,11 @@ export function rangeLabel(range: ReportRange, startMonth: number): string | nul
 
 export interface RevenueBrandRow {
   handle: string;
+  /** The deal's counterpartyName, when one of its sales has a deal; the screen falls back to the handle. */
+  name: string | null;
   channel: Channel | null;
+  /** The type it earned most from. */
+  dealType: DealType;
   earnedMinor: number;
   saleCount: number;
   /** Average days from the invoice (or the deal, without one) to the money, over payments that had one. */
@@ -137,17 +141,58 @@ export interface RevenueReportDto {
   earnedMinor: number;
   saleCount: number;
   /** Every month of the range, empty ones included, oldest first. */
-  byMonth: Array<{ month: string; earnedMinor: number; saleCount: number }>;
+  byMonth: RevenueMonthRow[];
   byType: Partial<Record<DealType, number>>;
   /** Biggest first. */
   byBrand: RevenueBrandRow[];
   tax: RevenueTaxSummary;
+  /** Invoices issued in the range (drafts and void ones left out), oldest first. */
+  invoices: RevenueInvoiceRow[];
+  /** Gifted deals (no fee) agreed in the range, oldest first: products aren't earned, but the accountant asks. */
+  gifts: RevenueGiftRow[];
+}
+
+export interface RevenueMonthRow {
+  month: string;
+  earnedMinor: number;
+  saleCount: number;
+  /** Invoices issued that month, before tax, and the GST or VAT on them. */
+  invoicedMinor: number;
+  taxChargedMinor: number;
+  /** TDS held from payments that arrived that month. */
+  tdsMinor: number;
+}
+
+export interface RevenueInvoiceRow {
+  id: string;
+  number: string;
+  dealId: string;
+  name: string | null;
+  handle: string;
+  sentAt: string | null;
+  issuedAt: string;
+  dueAt: string;
+  subtotalMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  status: InvoiceStatus;
+  paidAt: string | null;
+}
+
+export interface RevenueGiftRow {
+  dealId: string;
+  name: string | null;
+  handle: string;
+  title: string;
+  agreedAt: string;
 }
 
 /** One confirmed sale, keyed to its org-local month. */
 export interface ReportEntryRow {
   month: string;
   handle: string;
+  /** The deal's counterpartyName; null without a deal. */
+  name?: string | null;
   channel: Channel | null;
   dealType: DealType;
   amountMinor: number;
@@ -157,11 +202,18 @@ export interface ReportEntryRow {
   daysToPay: number | null;
 }
 
-/** One invoice that wasn't voided, keyed to the org-local month it was issued. */
+/** One issued invoice (not a draft, not voided), keyed to the org-local month it was issued. */
 export interface ReportInvoiceRow {
   month: string;
   subtotalMinor: number;
   taxMinor: number;
+  /** The invoice as Year and tax lists it; rows without it count in the totals only. */
+  invoice?: RevenueInvoiceRow;
+}
+
+/** A gifted deal, keyed to the org-local month it was agreed. */
+export interface ReportGiftRow extends RevenueGiftRow {
+  month: string;
 }
 
 function add(total: number, amount: number): number {
@@ -176,7 +228,7 @@ export function daysBetween(from: Date | string, to: Date | string): number {
 }
 
 export function buildRevenueReport(
-  rows: { entries: readonly ReportEntryRow[]; invoices: readonly ReportInvoiceRow[] },
+  rows: { entries: readonly ReportEntryRow[]; invoices: readonly ReportInvoiceRow[]; gifts?: readonly ReportGiftRow[] },
   range: ReportRange,
   currencyCode: string,
 ): RevenueReportDto {
@@ -185,9 +237,9 @@ export function buildRevenueReport(
   const entries = rows.entries.filter((entry) => inRange.has(entry.month));
   const invoices = rows.invoices.filter((invoice) => inRange.has(invoice.month));
 
-  const byMonth = new Map(months.map((month) => [month, { month, earnedMinor: 0, saleCount: 0 }]));
+  const byMonth = new Map<string, RevenueMonthRow>(months.map((month) => [month, { month, earnedMinor: 0, saleCount: 0, invoicedMinor: 0, taxChargedMinor: 0, tdsMinor: 0 }]));
   const byType: Partial<Record<DealType, number>> = {};
-  const brands = new Map<string, RevenueBrandRow & { days: number[] }>();
+  const brands = new Map<string, Omit<RevenueBrandRow, "dealType"> & { days: number[]; types: Partial<Record<DealType, number>> }>();
   let earnedMinor = 0;
   let tdsMinor = 0;
   let tdsCount = 0;
@@ -198,7 +250,9 @@ export function buildRevenueReport(
     month.saleCount += 1;
     byType[entry.dealType] = add(byType[entry.dealType] ?? 0, entry.amountMinor);
     const key = `${entry.channel ?? "other"}:${entry.handle.toLowerCase()}`;
-    const brand = brands.get(key) ?? { handle: entry.handle, channel: entry.channel, earnedMinor: 0, saleCount: 0, avgDaysToPay: null, days: [] };
+    const brand = brands.get(key) ?? { handle: entry.handle, name: null, channel: entry.channel, earnedMinor: 0, saleCount: 0, avgDaysToPay: null, days: [], types: {} };
+    brand.name = brand.name ?? entry.name ?? null;
+    brand.types[entry.dealType] = add(brand.types[entry.dealType] ?? 0, entry.amountMinor);
     brand.earnedMinor = add(brand.earnedMinor, entry.amountMinor);
     brand.saleCount += 1;
     if (entry.daysToPay !== null) brand.days.push(entry.daysToPay);
@@ -206,6 +260,7 @@ export function buildRevenueReport(
     if (entry.tdsMinor !== null && entry.tdsMinor > 0) {
       tdsMinor = add(tdsMinor, entry.tdsMinor);
       tdsCount += 1;
+      month.tdsMinor = add(month.tdsMinor, entry.tdsMinor);
     }
   }
 
@@ -214,7 +269,12 @@ export function buildRevenueReport(
   for (const invoice of invoices) {
     invoicedMinor = add(invoicedMinor, invoice.subtotalMinor);
     taxChargedMinor = add(taxChargedMinor, invoice.taxMinor);
+    const month = byMonth.get(invoice.month)!;
+    month.invoicedMinor = add(month.invoicedMinor, invoice.subtotalMinor);
+    month.taxChargedMinor = add(month.taxChargedMinor, invoice.taxMinor);
   }
+  const topType = (types: Partial<Record<DealType, number>>): DealType =>
+    (Object.entries(types) as Array<[DealType, number]>).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "brand";
 
   return {
     from: range.from,
@@ -226,8 +286,43 @@ export function buildRevenueReport(
     byMonth: [...byMonth.values()],
     byType,
     byBrand: [...brands.values()]
-      .map(({ days, ...brand }) => ({ ...brand, avgDaysToPay: days.length ? Math.round(days.reduce((sum, value) => sum + value, 0) / days.length) : null }))
+      .map(({ days, types, ...brand }) => ({ ...brand, dealType: topType(types), avgDaysToPay: days.length ? Math.round(days.reduce((sum, value) => sum + value, 0) / days.length) : null }))
       .sort((a, b) => b.earnedMinor - a.earnedMinor || a.handle.localeCompare(b.handle)),
     tax: { invoicedMinor, taxChargedMinor, invoiceCount: invoices.length, tdsMinor, tdsCount },
+    invoices: invoices
+      .flatMap((row) => (row.invoice ? [row.invoice] : []))
+      .sort((a, b) => Date.parse(a.issuedAt) - Date.parse(b.issuedAt) || a.number.localeCompare(b.number)),
+    gifts: (rows.gifts ?? [])
+      .filter((gift) => inRange.has(gift.month))
+      .map(({ month: _month, ...gift }) => gift)
+      .sort((a, b) => Date.parse(a.agreedAt) - Date.parse(b.agreedAt)),
   };
+}
+
+// ── Exports (Revenue's one CSV, named for what's on screen) ─────────────
+
+/** Paise to rupees with 2 decimals, by integer maths only ("7500.50", "-12.05"). */
+export function minorToDecimal(minor: number): string {
+  const sign = minor < 0 ? "-" : "";
+  const abs = Math.abs(minor);
+  return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+export const MONTH_CSV_HEADER = "date,brand_or_client,creator,type,for,invoice,fee_inr,tds_inr";
+export const RANGE_CSV_HEADER = "date,brand_or_client,creator,type,for,invoice,fee_inr,gst_inr,invoice_total_inr,tds_inr";
+
+/** "dealdock-revenue-2026-12.csv" */
+export function monthCsvName(month: string | null | undefined): string {
+  return `dealdock-revenue-${month ?? "all"}.csv`;
+}
+
+/** "dealdock-revenue-fy-2026-27.csv", "dealdock-revenue-q3-2026-27.csv", else "dealdock-revenue-2026-07-to-2026-12.csv". */
+export function rangeCsvName(range: ReportRange, startMonth: number): string {
+  const label = rangeLabel(range, startMonth);
+  const year = fiscalYearStart(range.from, startMonth);
+  const first = Number(year.slice(0, 4));
+  const fy = startMonth === 1 ? String(first) : `${first}-${String((first + 1) % 100).padStart(2, "0")}`;
+  if (label?.startsWith("Q")) return `dealdock-revenue-${label.slice(0, 2).toLowerCase()}-${fy}.csv`;
+  if (label) return `dealdock-revenue-fy-${fy}.csv`;
+  return `dealdock-revenue-${range.from}-to-${range.to}.csv`;
 }

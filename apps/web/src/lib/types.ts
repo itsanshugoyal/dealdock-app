@@ -218,6 +218,14 @@ export interface DemoLedgerEntry {
   dealId?: string;
   /** The invoice this payment settled (demo store): deleting the entry reopens it, as the API does. */
   invoiceId?: string;
+  /** Revenue redesign (GET /ledger): the deal's brand or client name and title, the invoice it settled, the TDS held, and days to pay. Null without a deal. */
+  counterpartyName?: string | null;
+  dealTitle?: string | null;
+  invoiceNumber?: string | null;
+  tdsMinor?: number | null;
+  daysToPay?: number | null;
+  /** The creator account the money counts for. */
+  igAccountId?: string;
 }
 
 export interface DashboardView {
@@ -484,7 +492,8 @@ export interface AppStoreApi {
 
   // Ledger, insights, goal
   loadLedger(month?: string, igAccountId?: string): Promise<LedgerView | null>;
-  updateLedger(entryId: string, body: Partial<Pick<DemoLedgerEntry, "amountMinor" | "dealType" | "note">>): Promise<unknown>;
+  /** closedOn: "YYYY-MM-DD", the day the money arrived (stored at 12:00 org time); never in the future. */
+  updateLedger(entryId: string, body: Partial<Pick<DemoLedgerEntry, "amountMinor" | "dealType" | "note">> & { closedOn?: string }): Promise<unknown>;
   deleteLedger(entryId: string): Promise<unknown>;
   download(path: string, fallbackName: string): Promise<void>;
   loadInsights(months?: number): Promise<Insights | null>;
@@ -536,8 +545,14 @@ export interface AppStoreApi {
   /** Withdraws an unpaid invoice, with an optional private reason. */
   voidInvoice(invoiceId: string, request?: InvoiceVoidRequest): Promise<InvoiceDto>;
   markInvoicePaid(invoiceId: string, request: InvoicePaidRequest): Promise<InvoicePaidResponse>;
-  /** "Mark reminded": the creator sent a payment reminder themselves. Records when; nothing is sent. */
-  markInvoiceReminded(invoiceId: string): Promise<InvoiceDto>;
+  /** "I reminded them" (sent) or Copy reminder (copied): records when and how; nothing is sent. */
+  markInvoiceReminded(invoiceId: string, via?: "sent" | "copied"): Promise<InvoiceDto>;
+  /** A draft takes the next number now. */
+  issueInvoice(invoiceId: string): Promise<InvoiceDto>;
+  /** Throws away a draft (it never had a number). */
+  deleteDraftInvoice(invoiceId: string): Promise<void>;
+  /** Mark as sent: the creator sent the invoice themselves. */
+  markInvoiceSent(invoiceId: string): Promise<InvoiceDto>;
 
   // A deal's History and the dated notes in it (flag dealsWorkspace)
   loadDealHistory(dealId: string): Promise<DealHistoryEntry[] | null>;

@@ -9,6 +9,8 @@ vi.mock("@dealdock/db", async (importOriginal) => ({
   getInvoice: vi.fn(async () => null),
   listDealInvoices: vi.fn(async () => []),
   getDashboard: vi.fn(async () => ({ org: { currencyCode: "INR", locale: "en-IN", name: "Studio" } })),
+  issueInvoice: vi.fn(),
+  markInvoiceReminded: vi.fn(),
 }));
 vi.mock("../src/auth", () => ({
   requireAuth: async (req: { auth?: unknown }) => {
@@ -28,6 +30,10 @@ const INVOICE_REQUESTS = [
   { method: "GET", url: "/invoices/inv_1/pdf" },
   { method: "POST", url: "/invoices/inv_1/void" },
   { method: "POST", url: "/invoices/inv_1/paid", payload: {} },
+  { method: "POST", url: "/invoices/inv_1/issue" },
+  { method: "DELETE", url: "/invoices/inv_1" },
+  { method: "POST", url: "/invoices/inv_1/sent" },
+  { method: "POST", url: "/invoices/inv_1/reminded", payload: { via: "copied" } },
   { method: "GET", url: "/media/invoices/inv_1/INV-1.pdf?exp=1&sig=x" },
 ] as const;
 
@@ -42,6 +48,15 @@ describe("FEATURE_INVOICES_ENABLED", () => {
       expect([response.statusCode, response.json()], request.url).toEqual([404, { error: "feature_disabled" }]);
     }
     expect(db.listDealInvoices).not.toHaveBeenCalled();
+    expect(db.issueInvoice).not.toHaveBeenCalled();
+  });
+
+  it("records a copied reminder with its way, and refuses any other", async () => {
+    vi.mocked(db.markInvoiceReminded).mockResolvedValueOnce({ id: "inv_1", remindCount: 1, lastRemindedVia: "copied" } as never);
+    const copied = await app.inject({ method: "POST", url: "/invoices/inv_1/reminded", payload: { via: "copied" } });
+    expect([copied.statusCode, copied.json()]).toEqual([200, { id: "inv_1", remindCount: 1, lastRemindedVia: "copied" }]);
+    expect(db.markInvoiceReminded).toHaveBeenCalledWith("org_1", "inv_1", "seat_1", "copied");
+    expect((await app.inject({ method: "POST", url: "/invoices/inv_1/reminded", payload: { via: "fax" } })).statusCode).toBe(400);
   });
 
   it("refuses an invoice cover note while off", async () => {

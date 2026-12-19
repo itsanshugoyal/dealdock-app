@@ -25,6 +25,7 @@ export * from "./post-match";
 export * from "./payment-signal";
 export * from "./approval-signal";
 export * from "./revenue-report";
+export * from "./revenue-rules";
 export * from "./sender-check";
 export * from "./offer-scope";
 export * from "./invoices";

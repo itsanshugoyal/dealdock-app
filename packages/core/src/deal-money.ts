@@ -41,7 +41,8 @@ const sum = (values: Iterable<number>) => {
 };
 
 export function dealMoneyFact(deal: DealDto, now: number, taxPercent: number): DealMoneyFact {
-  const live = liveInvoices(deal);
+  // A draft isn't invoiced yet: its share of the fee stays "not invoiced".
+  const live = liveInvoices(deal).filter((invoice) => invoice.status !== "draft");
   const voidedMinor = sum((deal.invoices ?? []).filter((invoice) => invoice.status === "void").map((invoice) => invoice.totalMinor));
   const revenueMinor = deal.paidMinor ?? 0;
   const base = { revenueMinor, voidedMinor };

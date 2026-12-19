@@ -91,6 +91,8 @@
   --dd-hero-brand: #FF8A4C;
   --dd-on-hero-accent: #04130D;
   --dd-hero-alert: #FF9AA0;
+  /* Money that's late, on the dark band (Revenue 03 · C): amber, never red. Same in light and dark (the band is always dark). */
+  --dd-hero-waiting: #F5B544;
   --dd-hero-alert-tint: rgba(255, 107, 114, 0.15);
   --dd-hero-cool: #6EA8FF;
   /* Elevation */
@@ -343,6 +345,7 @@
   --color-hero-brand: var(--dd-hero-brand);
   --color-on-hero-accent: var(--dd-on-hero-accent);
   --color-hero-alert: var(--dd-hero-alert);
+  --color-hero-waiting: var(--dd-hero-waiting);
   --color-hero-alert-tint: var(--dd-hero-alert-tint);
   --color-label-brand: var(--dd-label-brand);
   --color-label-brand-tint: var(--dd-label-brand-tint);
@@ -757,6 +760,20 @@
 @keyframes dd-row-in { from { opacity: 0; transform: translateY(-10px); max-height: 0; } to { opacity: 1; transform: none; max-height: 12rem; } }
 @keyframes dd-row-tint { from { background-color: var(--dd-brand-tint); } to { background-color: transparent; } }
 .dd-fade-in { animation: dd-fade-in var(--dd-dur-fade) var(--ease-dd-standard) both; }
+/* Revenue (10 · E): bars and the goal bar grow on first load only; month, tab and creator changes cross-fade; a paid row holds pale green, then folds. */
+@keyframes dd-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes dd-grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes dd-xfade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dd-fold { from { opacity: 1; max-height: 6rem; } to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } }
+.dd-grow-x { transform-origin: left; animation: dd-grow-x 520ms var(--ease-dd-out) both; }
+.dd-grow-y { transform-origin: bottom; animation: dd-grow-y 520ms var(--ease-dd-out) both; }
+.dd-xfade { animation: dd-xfade var(--dd-dur-fade) var(--ease-dd-standard) both; }
+.dd-paid-hold { background-color: var(--dd-money-tint); }
+.dd-fold { animation: dd-fold 340ms var(--ease-dd-standard) both; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .dd-grow-x, .dd-grow-y, .dd-xfade { animation: none; }
+  .dd-fold { animation: dd-xfade 140ms reverse both; }
+}
 .dd-row-new { animation: dd-row-in var(--dd-dur-sheet) var(--ease-dd-standard) both; }
 .dd-row-new > a { animation: dd-row-tint 2s var(--ease-dd-standard) both; }
 @media (prefers-reduced-motion: reduce) {

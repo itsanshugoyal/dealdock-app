@@ -1,96 +1,122 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Copy, MessageSquareText, Pencil, Sparkles } from "lucide-react";
-import Link from "next/link";
+import { Copy, MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
-import type { DealDto, InvoiceDto } from "@dealdock/core";
-import { reminderText, weekdayDate, type MoneyWordsContext, type ReminderTone } from "../../lib/deal-words";
+import { formatMoneyExact, reminderTone, type DealDto, type InvoiceDto } from "@dealdock/core";
+import { daysFrom, reminderText, type MoneyWordsContext, type ReminderTone } from "../../lib/deal-words";
 import { dealWith } from "../../lib/deals";
-import { formatMoneyExact } from "@dealdock/core";
 import { appStore } from "../../lib/use-demo";
-import { copyText } from "../brand-review";
 import { useLast } from "../sheet-parts";
-import { Button, buttonClasses } from "../ui/button";
+import { Button } from "../ui/button";
 import { cx } from "../ui/cx";
 import { TextArea } from "../ui/field";
+import { Menu } from "../ui/menu";
 import { Sheet } from "../ui/sheet";
-import { toastAction } from "../ui/toast";
+import { toast, toastAction } from "../ui/toast";
+
+const TONES: ReadonlyArray<{ id: ReminderTone; label: string; words: string }> = [
+  { id: "gentle", label: "Gentle", words: "gentle" },
+  { id: "firm", label: "Firm", words: "firm" },
+  { id: "final", label: "Final", words: "final" },
+];
+
+/** The words Docky's draft is steered by, per tone (sent as the draft's instruction). */
+export const REMINDER_INSTRUCTION: Record<ReminderTone, string> = {
+  gentle: "Gentle: a warm, short nudge.",
+  firm: "Firm: say how many days late it is and ask when it'll be paid.",
+  final: "Final: say how many days late it is and ask for payment within a week.",
+};
 
 /**
- * Draft a reminder (09 · D4): the words, in a friendly or a firm tone, to edit and copy. "Mark reminded" notes that the
- * person reminded them; DealDock never sends it, and with a conversation the person pastes it there as a draft they send.
+ * Remind (08 · C). The tone follows the days late (Gentle, Firm, Final) and can be changed. Nothing sends from here:
+ * "Draft in conversation" writes the reminder as a draft in the brand's thread, where the person edits and sends it;
+ * "Copy reminder" copies it for a chat or email outside DealDock. ⋯ → "I reminded them" notes a reminder sent elsewhere.
  */
 export function ReminderSheet({ deal, invoice, ctx, onClose }: { deal: DealDto | null; invoice: InvoiceDto | null; ctx: MoneyWordsContext; onClose: () => void }) {
   const shownDeal = useLast(deal);
   const shownInvoice = useLast(invoice);
-  const [tone, setTone] = useState<ReminderTone>("friendly");
-  const [editing, setEditing] = useState(false);
+  const [tone, setTone] = useState<ReminderTone>("gentle");
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const router = useRouter();
   const open = Boolean(deal && invoice);
+  // Calendar days in the workspace time zone, as the Owed row counts them.
+  const daysLate = shownInvoice ? Math.max(0, -daysFrom(shownInvoice.dueAt, ctx.now, ctx.timeZone)) : 0;
   useEffect(() => {
-    if (shownDeal && shownInvoice && open) { setTone("friendly"); setEditing(false); setText(reminderText(shownDeal, shownInvoice, "friendly", ctx)); }
+    if (!shownDeal || !shownInvoice || !open) return;
+    const start = daysLate > 0 ? reminderTone(daysLate) : "gentle";
+    setTone(start);
+    setText(reminderText(shownDeal, shownInvoice, start, ctx));
     // Resets when the sheet opens for an invoice, never under the creator's edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoice?.id, open]);
-  if (!shownDeal || !shownInvoice) return <Sheet open={false} onClose={onClose} title="Draft a reminder"><span /></Sheet>;
+  if (!shownDeal || !shownInvoice) return <Sheet open={false} onClose={onClose} title="Remind"><span /></Sheet>;
   const pick = (next: ReminderTone) => { setTone(next); setText(reminderText(shownDeal, shownInvoice, next, ctx)); };
   const brand = dealWith(shownDeal);
-  const remind = async () => {
-    setBusy(true);
-    const done = await toastAction(() => appStore.markInvoiceReminded(shownInvoice.id), { success: "Marked as reminded.", fallback: "That didn't save. Try again." });
-    setBusy(false);
+  const owed = formatMoneyExact(Math.max(0, shownInvoice.totalMinor - shownInvoice.paidGrossMinor), ctx.money);
+  const threadId = shownDeal.threadId;
+  const copy = async () => {
+    if (!navigator.clipboard) { toast("Couldn't copy. Select the text and copy it yourself.", { tone: "error" }); return; }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      toast("Couldn't copy. Select the text and copy it yourself.", { tone: "error" });
+      return;
+    }
+    toast(`Reminder copied. Paste it to ${brand}.`, { tone: "success" });
+    void appStore.markInvoiceReminded(shownInvoice.id, "copied").catch(() => {});
+    onClose();
+  };
+  const reminded = async () => {
+    const done = await toastAction(() => appStore.markInvoiceReminded(shownInvoice.id, "sent"), { success: `Noted. You reminded ${brand}.`, fallback: "That didn't save. Try again." });
     if (done) onClose();
   };
-  const threadId = shownDeal.threadId;
   // The conversation's own draft route writes the reminder as a draft there; nothing is sent from here.
   const draftInConversation = async () => {
     if (!threadId) return;
     setDrafting(true);
-    const done = await toastAction(() => appStore.generateDraft(threadId, { purpose: "payment_reminder", dealId: shownDeal.id, invoiceId: shownInvoice.id }), { fallback: "Docky couldn't draft that. Try again." });
+    const done = await toastAction(
+      () => appStore.generateDraft(threadId, { purpose: "payment_reminder", dealId: shownDeal.id, invoiceId: shownInvoice.id, instruction: REMINDER_INSTRUCTION[tone] }),
+      { success: `Reminder drafted in ${brand}'s conversation`, fallback: "Docky couldn't draft that. Try again." },
+    );
     setDrafting(false);
     if (done) { onClose(); router.push(`/thread/${encodeURIComponent(threadId)}`); }
   };
-  const late = Date.parse(shownInvoice.dueAt) < ctx.now;
+  const lateWords = daysLate > 0 ? `${daysLate} ${daysLate === 1 ? "day" : "days"} late` : "not due yet";
   return (
     <Sheet
       open={open}
       onClose={onClose}
       title={`Remind ${brand}`}
-      description={<>{shownInvoice.number} · {formatMoneyExact(Math.max(0, shownInvoice.totalMinor - shownInvoice.paidGrossMinor), ctx.money)} · {late ? "was due" : "due"} {weekdayDate(shownInvoice.dueAt, ctx.locale ?? "en-IN", ctx.timeZone)}</>}
+      description={<>{owed} · {shownInvoice.number} · {lateWords}</>}
       footer={(
         <>
-          <Button variant="ghost" loading={busy} onClick={() => void remind()} className="mr-auto">Mark reminded</Button>
-          <Button variant="secondary" icon={Pencil} onClick={() => setEditing((value) => !value)}>{editing ? "Done editing" : "Edit"}</Button>
-          <Button variant="primary" icon={Copy} onClick={() => void copyText(text, "Message copied. Paste it in your reply.")}>Copy message</Button>
+          <span className="mr-auto"><Menu label="More reminder actions" items={[{ label: "I reminded them", onSelect: () => void reminded() }]} /></span>
+          {threadId ? (
+            <>
+              <Button variant="secondary" icon={Copy} onClick={() => void copy()}>Copy reminder</Button>
+              <Button variant="primary" icon={MessageCircle} loading={drafting} loadingLabel="Drafting…" onClick={() => void draftInConversation()}>Draft in conversation</Button>
+            </>
+          ) : (
+            <Button variant="primary" icon={Copy} onClick={() => void copy()}>Copy reminder</Button>
+          )}
         </>
       )}
     >
       <div className="flex flex-col gap-4 pb-1">
-        <div className="flex items-center gap-3">
-          <span className="text-[14px] text-ink-2">Tone</span>
+        <div className="flex flex-wrap items-center gap-2.5">
           <div role="radiogroup" aria-label="Tone" className="inline-flex rounded-xl bg-inset p-1">
-            {(["friendly", "firm"] as const).map((entry) => (
-              <button key={entry} type="button" role="radio" aria-checked={tone === entry} onClick={() => pick(entry)} className={cx("dd-press rounded-lg px-3 py-1.5 text-[14px] font-semibold capitalize", tone === entry ? "bg-surface text-ink shadow-raised" : "text-ink-2 hover:text-ink")}>{entry}</button>
+            {TONES.map((entry) => (
+              <button key={entry.id} type="button" role="radio" aria-checked={tone === entry.id} onClick={() => pick(entry.id)} className={cx("dd-press rounded-lg px-3 py-1.5 text-[14px] font-semibold", tone === entry.id ? "bg-surface text-ink shadow-raised" : "text-ink-2 hover:text-ink")}>{entry.label}</button>
             ))}
           </div>
+          {daysLate > 0 && <span className="text-caption text-ink-3">{lateWords}, so {TONES.find((entry) => entry.id === reminderTone(daysLate))?.words}</span>}
         </div>
-        {editing
-          ? <TextArea label="Message" rows={5} value={text} onChange={(event) => setText(event.target.value)} />
-          : <p data-testid="reminder-message" className="whitespace-pre-wrap rounded-2xl bg-inset px-4 py-3 text-[15px] text-ink">{text}</p>}
-        <p className="flex gap-2 text-caption text-ink-3">
-          <MessageSquareText aria-hidden size={14} className="mt-0.5 shrink-0" />
-          <span>DealDock never sends it. {shownDeal.threadId ? "Paste it in your conversation with them and send it yourself." : `${brand} has no conversation in DealDock, so you paste it in your own chat or email.`}</span>
+        <TextArea label="Reminder" rows={5} value={text} onChange={(event) => setText(event.target.value)} />
+        <p className="text-caption text-ink-3">
+          {threadId ? "You can edit the words here or in the conversation. Nothing is sent until you send it there." : `${brand} has no conversation in DealDock, so you paste it in your own chat or email.`}
         </p>
-        {threadId && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" icon={Sparkles} loading={drafting} onClick={() => void draftInConversation()}>Draft it in the conversation</Button>
-            <Link href={`/thread/${encodeURIComponent(threadId)}`} className={buttonClasses({ variant: "ghost" })}>Open the conversation</Link>
-          </div>
-        )}
       </div>
     </Sheet>
   );

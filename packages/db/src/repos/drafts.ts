@@ -419,7 +419,7 @@ export async function persistSendIntent(
     await lockThread(tx, approved.draft.threadId);
     const intent = await tx.sendIntent.findFirstOrThrow({
       where: { id: input.intentId, orgId },
-      include: { draft: { select: { id: true, threadId: true, body: true, status: true, generationContext: true } } },
+      include: { draft: { select: { id: true, threadId: true, body: true, status: true, generationContext: true, invoiceId: true } } },
     });
     // A claimed draft's body and approved text do not change; re-measure only if they somehow did.
     const edit = intent.draft.body === approved.draft.body && intent.finalText === approved.finalText
@@ -486,6 +486,18 @@ export async function persistSendIntent(
     const job = (intent.draft.generationContext ?? {}) as { purpose?: unknown; dealId?: unknown };
     if (sent.count && job.purpose === "renewal" && typeof job.dealId === "string") {
       await tx.deal.updateMany({ where: { id: job.dealId, orgId, threadId: intent.draft.threadId, renewalHandledAt: null }, data: { renewalHandledAt: input.sentAt } });
+    }
+    // Revenue: an invoice that went out with this message is sent; a payment reminder that went out counts on the deal's oldest open invoice. Records only.
+    if (sent.count && intent.draft.invoiceId) {
+      await tx.invoice.updateMany({ where: { id: intent.draft.invoiceId, orgId, status: "issued", sentAt: null }, data: { sentAt: input.sentAt } });
+    }
+    if (sent.count && job.purpose === "payment_reminder" && typeof job.dealId === "string") {
+      const oldest = await tx.invoice.findFirst({
+        where: { orgId, dealId: job.dealId, status: "issued", deal: { threadId: intent.draft.threadId } },
+        orderBy: [{ issuedAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+      });
+      if (oldest) await tx.invoice.update({ where: { id: oldest.id }, data: { lastRemindedAt: input.sentAt, lastRemindedVia: "sent", remindCount: { increment: 1 } } });
     }
     if (sent.count) {
       await writeAudit(tx, {

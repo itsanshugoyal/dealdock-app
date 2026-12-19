@@ -783,12 +783,14 @@ export class ApiStore implements AppStoreApi {
     const path = `/ledger${query ? `?${query}` : ""}`;
     return this.loadSlice("ledgerView", path, (raw) => toLedgerView(obj(raw), this.snapshot.money.currency));
   }
-  async updateLedger(entryId: string, body: Partial<Pick<DemoLedgerEntry, "amountMinor" | "dealType" | "note">>) {
+  async updateLedger(entryId: string, body: Partial<Pick<DemoLedgerEntry, "amountMinor" | "dealType" | "note">> & { closedOn?: string }) {
     const thisMonth = this.snapshot.ledger.some((entry) => entry.id === entryId);
-    const result = await this.write<{ id: string; amountMinor: number }>(`/ledger/${enc(entryId)}`, jsonInit("PATCH", body));
+    const result = await this.write<{ id: string; amountMinor: number; closedAt?: string }>(`/ledger/${enc(entryId)}`, jsonInit("PATCH", body));
     // Fields left undefined were not sent, so the server kept them.
-    const changes = Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)) as Partial<DemoLedgerEntry>;
-    const update = (entry: DemoLedgerEntry) => (entry.id === entryId ? { ...entry, ...changes, amountMinor: result.amountMinor } : entry);
+    const { closedOn: _closedOn, ...fields } = body;
+    const changes = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Partial<DemoLedgerEntry>;
+    const closedAt = dateMs(result.closedAt);
+    const update = (entry: DemoLedgerEntry) => (entry.id === entryId ? { ...entry, ...changes, amountMinor: result.amountMinor, ...(closedAt !== null ? { closedAt } : {}) } : entry);
     this.patchLedger((entries) => entries.map(update));
     this.patchSlice("ledgerView", (view) => ({ ...view, entries: view.entries.map(update) }));
     // Totals are the server's: the month's dashboard comes back, the ledger view and insights reload.
@@ -979,8 +981,28 @@ export class ApiStore implements AppStoreApi {
     this.refreshHistory(invoice.dealId);
     return invoice;
   }
-  async markInvoiceReminded(invoiceId: string) {
-    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/reminded`, jsonInit("POST", {}));
+  async markInvoiceReminded(invoiceId: string, via: "sent" | "copied" = "sent") {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/reminded`, jsonInit("POST", { via }));
+    const deal = this.applyInvoice(invoice);
+    await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    this.refreshHistory(invoice.dealId);
+    return invoice;
+  }
+  async issueInvoice(invoiceId: string) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/issue`, jsonInit("POST", {}));
+    const deal = this.applyInvoice(invoice);
+    await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    this.refreshHistory(invoice.dealId);
+    return invoice;
+  }
+  async deleteDraftInvoice(invoiceId: string) {
+    const owner = (this.snapshot.deals.data ?? []).find((deal) => deal.invoices?.some((item) => item.id === invoiceId));
+    await this.write<{ deleted: boolean }>(`/invoices/${enc(invoiceId)}`, { method: "DELETE" });
+    if (owner) this.applyDeal({ ...owner, invoices: (owner.invoices ?? []).filter((item) => item.id !== invoiceId) });
+    await this.settle({ thread: owner?.threadId ?? undefined, stale: ["deals"] });
+  }
+  async markInvoiceSent(invoiceId: string) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/sent`, jsonInit("POST", {}));
     const deal = this.applyInvoice(invoice);
     await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
     this.refreshHistory(invoice.dealId);
@@ -1701,6 +1723,14 @@ function toLedgerEntry(raw: unknown): DemoLedgerEntry {
     id: str(item.id), threadId: str(item.threadId) || null, channel: item.channel === "instagram" || item.channel === "email" ? item.channel : null, handle: str(item.handle) || "unknown",
     dealType: dealType(item.dealType),
     amountMinor: num(item.amountMinor) ?? 0, closedAt: dateMs(item.closedAt) ?? Date.now(), note: typeof item.note === "string" ? item.note : undefined,
+    ...(str(item.dealId) ? { dealId: str(item.dealId) } : {}),
+    ...(str(item.invoiceId) ? { invoiceId: str(item.invoiceId) } : {}),
+    counterpartyName: str(item.counterpartyName) || null,
+    dealTitle: str(item.dealTitle) || null,
+    invoiceNumber: str(item.invoiceNumber) || null,
+    tdsMinor: num(item.tdsMinor),
+    daysToPay: num(item.daysToPay),
+    ...(str(item.igAccountId) ? { igAccountId: str(item.igAccountId) } : {}),
   };
 }
 function toLedger(raw: Json): DemoLedgerEntry[] {

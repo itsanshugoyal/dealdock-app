@@ -359,14 +359,15 @@ export const DEMO_EMAIL_INBOX = { id: "email-demo-diya", address: "collabs@diyam
 
 // ── Ledger history (six months, recovered money climbing toward the goal) ──
 
-export interface SeedSale { monthsAgo: number; day: number; handle: string; name: string; dealType: DealType; rupees: number; note?: string }
+export interface SeedSale { monthsAgo: number; day: number; handle: string; name: string; dealType: DealType; rupees: number; note?: string; /** The creator it counts for (default Diya). */ account?: string }
 export const SEED_SALES: SeedSale[] = [
+  // December as the Revenue design guide reads it (with Pune Run Expo's advance, paid on the 3rd): ₹3,25,999 over 7 sales.
   { monthsAgo: 0, day: 3, handle: "glowtonic.in", name: "GlowTonic", dealType: "brand", rupees: 75_000, note: "Launch reel + 2 stories" },
-  { monthsAgo: 0, day: 8, handle: "vikram.trains", name: "Vikram Rao", dealType: "coaching", rupees: 24_000 },
-  { monthsAgo: 0, day: 12, handle: "learnwithtara", name: "Tara Bose", dealType: "course", rupees: 7_999 },
-  { monthsAgo: 0, day: 19, handle: "freshbowl.co", name: "FreshBowl", dealType: "brand", rupees: 120_000, note: "Usage rights for 3 months" },
-  { monthsAgo: 0, day: 24, handle: "ananya.k", name: "Ananya K", dealType: "coaching", rupees: 30_000 },
-  { monthsAgo: 0, day: 27, handle: "stride.collective", name: "Stride Collective", dealType: "other", rupees: 45_000, note: "Corporate workshop" },
+  { monthsAgo: 0, day: 8, handle: "vikram.trains", name: "Vikram Rao", dealType: "coaching", rupees: 24_000, note: "Strength plan, 4 weeks" },
+  { monthsAgo: 0, day: 12, handle: "learnwithtara", name: "Tara Bose", dealType: "course", rupees: 7_999, note: "Run Ready course" },
+  { monthsAgo: 0, day: 16, handle: "freshbowl.co", name: "FreshBowl", dealType: "brand", rupees: 120_000, note: "Usage rights for 3 months", account: "ig-demo-rohan" },
+  { monthsAgo: 0, day: 17, handle: "ananya.k", name: "Ananya K", dealType: "coaching", rupees: 30_000, note: "8-week coaching" },
+  { monthsAgo: 0, day: 18, handle: "stride.collective", name: "Stride Collective", dealType: "other", rupees: 45_000, note: "Corporate workshop" },
   { monthsAgo: 1, day: 4, handle: "monsoonchai", name: "Monsoon Chai Co.", dealType: "brand", rupees: 90_000 },
   { monthsAgo: 1, day: 11, handle: "dev.gains", name: "Dev Malhotra", dealType: "coaching", rupees: 24_000 },
   { monthsAgo: 1, day: 15, handle: "zenpath.yoga", name: "ZenPath", dealType: "brand", rupees: 85_000 },
@@ -700,7 +701,7 @@ export function suggestDealFrom(texts: string[], label: ClassificationLabel | nu
  * invoices with their tax, else the fee less an advance paid) and firms up
  * with how late it is; a cover note names the invoice, never bank details.
  */
-export function dealDraft(purpose: DraftPurpose, deal: DealDto, ctx: MoneyContext, timeZone: string, now: number, invoice?: InvoiceDto, offers: readonly OfferDto[] = []): string {
+export function dealDraft(purpose: DraftPurpose, deal: DealDto, ctx: MoneyContext, timeZone: string, now: number, invoice?: InvoiceDto, offers: readonly OfferDto[] = [], tone?: "gentle" | "firm" | "final"): string {
   const day = (at: string) => new Intl.DateTimeFormat(ctx.locale ?? "en-IN", { day: "numeric", month: "short", timeZone }).format(new Date(at));
   const terms = deal.terms;
   if (purpose === "renewal") {
@@ -737,13 +738,14 @@ export function dealDraft(purpose: DraftPurpose, deal: DealDto, ctx: MoneyContex
   }
   const late = daysOverdue(deal, now);
   const due = deal.dueAt ? day(deal.dueAt) : null;
-  switch (reminderTone(late)) {
+  // The tone Revenue's Remind picked (Gentle, Firm, Final), else the one the days late call for.
+  switch (tone ?? reminderTone(late)) {
     case "gentle":
       return `Heyy! Hope all's well 🙏 A quick nudge on the ${amount} for ${deal.title}${due ? `, due ${due}` : ""}. Could you let me know when it'll go out? ${SIGNOFF}`;
     case "firm":
-      return `Hi! Following up on the ${amount} for ${deal.title}. It was due on ${due} and is now ${late} days late. Could you confirm the payment date this week? ${SIGNOFF}`;
+      return `Hi! Following up on the ${amount} for ${deal.title}.${due ? ` It was due on ${due}${late > 0 ? ` and is now ${late} days late` : ""}.` : ""} Could you confirm the payment date this week? ${SIGNOFF}`;
     default:
-      return `Hi, this is my final reminder about the ${amount} for ${deal.title}, due on ${due} and now ${late} days late. Please clear it within 7 days, or tell me what's holding it up. ${SIGNOFF}`;
+      return `Hi, this is my final reminder about the ${amount} for ${deal.title}${due ? `, due on ${due}${late > 0 ? ` and now ${late} days late` : ""}` : ""}. Please clear it within 7 days, or tell me what's holding it up. ${SIGNOFF}`;
   }
 }
 

@@ -133,12 +133,13 @@ test.describe("invoices in the demo", () => {
     await expect(card.getByRole("button", { name: "Send with a note" })).toBeVisible();
 
     await page.goto("/ledger");
-    const sale = page.locator("#sales li").filter({ hasText: number });
+    const owed = page.getByTestId("owed-row").filter({ hasText: "Founder fitness session" });
+    await expect(owed).toContainText("₹25,000");
+    await expect(owed.getByRole("button", { name: /: The Founders Circle$/ })).toBeVisible();
+    await page.getByRole("tab", { name: /^Sales/ }).click();
+    const sale = page.getByTestId("sale-row").filter({ hasText: number });
     await expect(sale).toContainText("₹25,000");
-    await expect(sale.getByRole("link", { name: "@thefounderscircle.in" })).toBeVisible();
-    const owed = page.locator("#owed li").filter({ hasText: "Founder fitness session" });
-    await expect(owed).toContainText("₹25,000 paid");
-    await expect(owed.getByRole("button", { name: "Mark invoice paid: Founder fitness session" })).toBeVisible();
+    await expect(sale).toContainText("The Founders Circle");
     await noOverflow(page);
     await noAxeViolations(page);
   });
@@ -156,34 +157,26 @@ test.describe("invoices in the demo", () => {
     await sheet.getByRole("button", { name: "Save deal" }).click();
     await expect(sheet).toBeHidden();
 
-    const row = page.locator("#owed li").filter({ hasText: "Zenith Sports" });
+    const row = page.getByTestId("owed-row").filter({ hasText: "Zenith Sports" });
     await expect(row).toContainText("₹40,000");
-    // No conversation to link to: the name opens the deal instead.
+    // No conversation to link to; the row opens Revenue's side sheet, whose next step is Create invoice.
     await expect(row.getByRole("link")).toHaveCount(0);
-    await row.getByRole("button", { name: /^Zenith Sports/ }).click();
-    const detail = page.getByRole("dialog", { name: "Zenith Sports" });
-    const card = detail.getByRole("article", { name: "Launch reel" });
-    await expect(card.getByRole("button", { name: "Create invoice" })).toBeVisible();
-    await card.getByRole("button", { name: "More for Launch reel" }).click();
-    await expect(page.getByRole("menuitem", { name: "Send terms recap" })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: "Mark paid" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await card.getByRole("button", { name: "Create invoice" }).click();
+    await row.getByRole("button", { name: /Zenith Sports/ }).first().click();
+    const detail = page.getByRole("dialog", { name: /Zenith Sports/ });
+    await expect(detail.getByRole("link", { name: "Open conversation" })).toHaveCount(0);
+    await detail.getByRole("button", { name: "Create invoice" }).click();
     const create = page.getByRole("dialog", { name: "Create invoice" });
     await create.getByLabel("Brand's legal name").fill("Zenith Sports Pvt Ltd");
     await create.getByRole("button", { name: "Create invoice" }).click();
     await expect(create).toBeHidden();
-    await expect(detail).toBeVisible();
-    // Instead of a note in a conversation, its PDF is the creator's to share.
-    await expect(card.getByRole("button", { name: "Send with a note" })).toHaveCount(0);
-    await expect(card.getByRole("button", { name: "Mark invoice paid" })).toBeVisible();
+    await expect(row).toContainText(/DM-\d{4}-\d{2}-\d{3}/);
+    // Its PDF is the creator's to share.
     const download = page.waitForEvent("download");
-    await card.getByRole("button", { name: "Download PDF" }).click();
+    await row.getByRole("button", { name: "More for Zenith Sports" }).click();
+    await page.getByRole("menuitem", { name: "Preview invoice" }).click();
     expect((await download).suggestedFilename()).toMatch(/^DM-\d{4}-\d{2}-\d{3}\.pdf$/);
     await noOverflow(page);
     await noAxeViolations(page);
-    await detail.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(detail).toBeHidden();
 
     // Today lists it with the other deals in progress and opens the same sheet.
     await page.goto("/");
@@ -195,10 +188,10 @@ test.describe("invoices in the demo", () => {
   test("seeded invoices preview like their PDF, and voiding asks first", async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/ledger");
-    const owed = page.locator("#owed");
-    await expect(owed.locator("li").filter({ hasText: "Winter blend reel + 2 stories" })).toContainText("Overdue 6 days");
-    // Expo has a conversation, so its owed row opens that conversation, where the deal's card lists its invoices.
-    await owed.getByRole("link", { name: "Pune Run Expo" }).first().click();
+    await expect(page.getByTestId("owed-row").filter({ hasText: "Winter blend reel + 2 stories" })).toContainText(/\d+ days? late/);
+    // Expo has a conversation; its row's ⋯ opens it, where the deal's card lists its invoices.
+    await page.getByTestId("owed-row").filter({ hasText: "Pune Run Expo" }).first().getByRole("button", { name: "More for Pune Run Expo" }).click();
+    await page.getByRole("menuitem", { name: "Open conversation" }).click();
     await expect(page).toHaveURL(/\/thread\/t-expo/);
     const card = page.getByRole("article", { name: "Expo stage session + 2 reels" });
     const invoices = card.getByRole("list", { name: "Invoices" }).getByRole("button");

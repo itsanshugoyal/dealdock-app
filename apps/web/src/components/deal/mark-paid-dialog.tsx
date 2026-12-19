@@ -32,7 +32,7 @@ const fieldText = moneyFieldText;
  * it falls short the person picks "Only part arrived" (the invoice stays open for the rest) or "Close it anyway" (write
  * the rest off). Saving shows the new figures at once and a toast with Undo, which deletes the payment's ledger entry.
  */
-export function MarkPaidDialog({ paying, ctx, onClose }: { paying: MarkPaid | null; ctx: MoneyWordsContext; onClose: () => void }) {
+export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkPaid | null; ctx: MoneyWordsContext; onClose: () => void; /** After it saves, before the toast: Revenue holds the row pale green, then folds it. */ onPaid?: (invoiceId: string) => void }) {
   const shown = useLast(paying);
   const today = dayKey(ctx.now, ctx.timeZone);
   const remaining = shown ? Math.max(0, shown.invoice.totalMinor - shown.invoice.paidGrossMinor) : 0;
@@ -85,9 +85,11 @@ export function MarkPaidDialog({ paying, ctx, onClose }: { paying: MarkPaid | nu
         ...(check.kind === "short" && rest === "part" ? { close: false } : {}),
       });
       onClose();
+      onPaid?.(shown.invoice.id);
       const ledgerEntryId = result.payment.ledgerEntryId;
+      const paidMonth = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: ctx.timeZone }).format(new Date(result.payment.paidAt));
       runUndoable({
-        message: `Marked ${money(gross)} paid · ${dealWith(shown.deal)}`,
+        message: `Marked ${money(gross)} paid · ${money(result.payment.revenueMinor)} is in ${paidMonth}'s revenue`,
         commit: async () => {},
         reverse: () => appStore.deleteLedger(ledgerEntryId),
         onUndo: () => toast("Payment removed. The invoice is open again."),

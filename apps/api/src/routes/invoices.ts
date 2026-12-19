@@ -13,13 +13,16 @@ import {
 } from "@dealdock/core";
 import {
   createInvoice,
+  deleteDraftInvoice,
   getBillingProfile,
   getInvoice,
   getInvoiceDealTerms,
   getInvoiceForDelivery,
+  issueInvoice,
   listDealInvoices,
   markInvoicePaid,
   markInvoiceReminded,
+  markInvoiceSent,
   upsertBillingProfile,
   voidInvoice,
 } from "@dealdock/db";
@@ -39,7 +42,11 @@ const CreateBody = z.object({
   dueAt: When.optional(),
   billTo: InvoicePartySchema,
   notes: z.string().trim().max(500).nullish().transform((value) => value || null),
+  /** Save as draft: no number until it is issued. */
+  draft: z.boolean().optional(),
 });
+/** How the reminder went: sent from the conversation, or copied to send elsewhere. */
+const RemindedBody = z.object({ via: z.enum(["sent", "copied"]).optional() }).strict();
 /** `close: false` is "Only part arrived": a payment short of what is left keeps the invoice open. */
 const PaidBody = z.object({ receivedMinor: Minor.optional(), tdsMinor: Minor.optional(), paidAt: When.optional(), idempotencyKey: IdempotencyKey, close: z.boolean().optional() });
 /** A private reason for withdrawing the invoice: trimmed, at most 300 characters. */
@@ -69,7 +76,7 @@ export async function invoiceRoutes(app: FastifyInstance) {
     return (await upsertBillingProfile(req.auth!.orgId, req.auth!.seatId, query.data.igAccountId, body.data)) satisfies BillingProfileDto;
   });
 
-  /** Issue an invoice for the whole fee, its advance or the balance. */
+  /** Issue an invoice for the whole fee, its advance or the balance; or save it as a draft, with no number. */
   app.post("/deals/:id/invoices", write, async (req, reply) => {
     const { id } = req.params as { id: string };
     const parsed = CreateBody.safeParse(req.body);
@@ -97,12 +104,31 @@ export async function invoiceRoutes(app: FastifyInstance) {
     return (await voidInvoice(req.auth!.orgId, id, req.auth!.seatId, parsed.data)) satisfies InvoiceDto;
   });
 
-  /** "Mark reminded": the creator sent a reminder themselves. Records when; nothing is sent. 409 invoice_not_open once paid or void. */
+  /** "I reminded them" or Copy reminder: records when, how, and one more to the count; nothing is sent. 409 invoice_not_open once paid or void. */
   app.post("/invoices/:id/reminded", write, async (req, reply) => {
     const { id } = req.params as { id: string };
-    const parsed = z.object({}).strict().safeParse(req.body ?? {});
+    const parsed = RemindedBody.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
-    return (await markInvoiceReminded(req.auth!.orgId, id, req.auth!.seatId)) satisfies InvoiceDto;
+    return (await markInvoiceReminded(req.auth!.orgId, id, req.auth!.seatId, parsed.data.via ?? "sent")) satisfies InvoiceDto;
+  });
+
+  /** Finish a draft: it takes the next number now. 409 not_draft otherwise. */
+  app.post("/invoices/:id/issue", write, async (req) => {
+    const { id } = req.params as { id: string };
+    return (await issueInvoice(req.auth!.orgId, id, req.auth!.seatId)) satisfies InvoiceDto;
+  });
+
+  /** Throw away a draft (it never had a number). 409 not_draft otherwise. */
+  app.delete("/invoices/:id", write, async (req) => {
+    const { id } = req.params as { id: string };
+    await deleteDraftInvoice(req.auth!.orgId, id, req.auth!.seatId);
+    return { deleted: true };
+  });
+
+  /** Mark as sent: the creator sent the invoice themselves. Sets sentAt once. 409 not_issued unless issued. */
+  app.post("/invoices/:id/sent", write, async (req) => {
+    const { id } = req.params as { id: string };
+    return (await markInvoiceSent(req.auth!.orgId, id, req.auth!.seatId)) satisfies InvoiceDto;
   });
 
   /** One payment, one Revenue entry; the invoice closes once paid (or with Close it anyway), the deal once its paid invoices cover the fee. */
@@ -118,6 +144,8 @@ export async function invoiceRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const invoice = await getInvoice(req.auth!.orgId, id);
     if (!invoice) return reply.code(404).send({ error: "not_found" });
+    // A draft has no number yet: it isn't printable until it is issued.
+    if (invoice.status === "draft") return reply.code(409).send({ error: "not_issued" });
     return sendPdf(reply, invoice, "private, no-store");
   });
 

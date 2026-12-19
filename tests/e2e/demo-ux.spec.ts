@@ -290,8 +290,10 @@ test.describe("demo product UI regressions", () => {
     await tonight.getByRole("button", { name: "Close: Remind TeaLeaf" }).click();
     await expect(tonight.getByText(/A quick nudge on the ₹70,800/)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "This week" })).toHaveCount(0);
+    // Revenue no longer carries This week (Revenue guide, Pinned 3): its band leads with the month.
     await page.goto("/ledger");
-    await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
+    await expect(page.getByText(/sales? you confirmed/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "This week" })).toHaveCount(0);
     await page.goto("/review");
     await expect(page.getByText("I'm not sure about these. Your answer teaches me.", { exact: false })).toBeVisible();
   });
@@ -357,13 +359,12 @@ test.describe("demo product UI regressions", () => {
       await expect(page.getByTestId("demo-mode")).toBeVisible();
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
       if (route === "/ledger") {
-        await page.getByLabel("Revenue for").selectOption("ig-demo-diya");
+        await page.getByRole("button", { name: /^Revenue for/ }).click();
+        await page.getByRole("menuitemradio", { name: /^@diya/ }).click();
         await expect.poll(() => new URL(page.url()).searchParams.get("account")).toBe("ig-demo-diya");
-        const firstMonth = page.getByRole("tablist", { name: "Month" }).getByRole("tab").first();
-        await firstMonth.click();
-        await expect(firstMonth).toHaveAttribute("aria-selected", "true");
-        await expect(page.getByLabel("Revenue for")).toHaveValue("ig-demo-diya");
-        await expect(page.locator("#sales li").first()).toBeVisible();
+        await page.getByRole("button", { name: "Previous month" }).click();
+        await expect.poll(() => new URL(page.url()).searchParams.get("month")).toMatch(/^\d{4}-\d{2}$/);
+        expect(new URL(page.url()).searchParams.get("account")).toBe("ig-demo-diya");
       }
       await page.screenshot({ path: `.turbo/ui-audit-${device}-${name}.png`, fullPage: true, animations: "disabled" });
     }

@@ -246,7 +246,7 @@ export async function renderInvoicePdf(invoice: InvoiceDto, proof: InvoiceProof 
     y -= 18;
   }
   const meta: Array<[string, string]> = [
-    ["Invoice no.", invoice.number],
+    ["Invoice no.", invoice.number ?? "Draft"],
     ["Date", date(invoice.issuedAt)],
     ["Due", date(invoice.dueAt)],
     ...(invoice.placeOfSupply
@@ -324,7 +324,7 @@ export async function renderInvoicePdf(invoice: InvoiceDto, proof: InvoiceProof 
     rule();
     label("Payment");
     const qr = upi && invoice.totalMinor <= UPI_QR_MAX_MINOR
-      ? QRCode.create(upiPayUrl({ upiId: upi, payeeName: s.legalName, amountMinor: invoice.totalMinor, invoiceNumber: invoice.number }), { errorCorrectionLevel: "M" }).modules
+      ? QRCode.create(upiPayUrl({ upiId: upi, payeeName: s.legalName, amountMinor: invoice.totalMinor, invoiceNumber: invoice.number ?? "" }), { errorCorrectionLevel: "M" }).modules
       : null;
     const qrSize = 84;
     if (qr) room(qrSize + 20);

@@ -278,7 +278,7 @@ export function changeBox(find: ReadyFind, text: FindText, now: number): { title
         title: "Will update",
         money: true,
         rows: [
-          find.invoice ? { label: find.invoice.number, before: "Sent", after: "Paid" } : { label: "Deal", before: "Waiting", after: "Paid" },
+          find.invoice ? { label: find.invoice.number ?? "Invoice", before: "Sent", after: "Paid" } : { label: "Deal", before: "Waiting", after: "Paid" },
           { label: "Owed to you", before: text.money(text.owedMinor), after: text.money(Math.max(0, text.owedMinor - owedDrop)) },
           monthRow(),
         ],

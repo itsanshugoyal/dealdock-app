@@ -264,7 +264,8 @@ export function byDealUrgency(a: Pick<DealDto, "dueAt" | "agreedAt">, b: Pick<De
 export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | "invoices">): number {
   const invoices = (deal.invoices ?? []).filter((invoice) => invoice.status !== "void");
   if (invoices.length === 0) return Math.max(0, deal.amountMinor - (deal.paidMinor ?? 0));
-  const unpaid = invoices.filter((invoice) => invoice.status === "issued").reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - (invoice.paidGrossMinor ?? 0)), 0);
+  // A draft counts as owed at its total, as it will be once issued.
+  const unpaid = invoices.filter((invoice) => invoice.status === "issued" || invoice.status === "draft").reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - (invoice.paidGrossMinor ?? 0)), 0);
   const invoiced = invoices.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
   return unpaid + Math.max(0, deal.amountMinor - invoiced);
 }

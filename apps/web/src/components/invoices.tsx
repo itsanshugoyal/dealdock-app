@@ -6,7 +6,7 @@ import {
   amountInWords, computeInvoice, formatMoneyFixed, INDIAN_STATES, invoiceLineDescription, InvoicePartySchema, invoiceShareMinor, invoiceTitle, isValidGstin, metricsLine,
   type CurrencyCode, type DealDto, type InvoiceDto, type InvoiceKind, type InvoiceParty, type InvoiceProof,
 } from "@dealdock/core";
-import { Ban, Download } from "lucide-react";
+import { Ban, Download, FilePlus2 } from "lucide-react";
 import { countryName, countryOptions, issueErrors, partyForm, partyInput, type PartyForm } from "../lib/billing";
 import { dealWith, endOfDayIso, invoiceDueDefault, invoiceKinds, invoiceStatus, liveInvoices } from "../lib/deals";
 import { dayKey, formatDate } from "../lib/format";
@@ -97,7 +97,7 @@ export function InvoiceSheet({ deal, kind: preset, onClose }: { deal: DealDto | 
     }
   }
 
-  const submit = async () => {
+  const submit = async (draft = false) => {
     if (!deal) return;
     const billTo = partyInput(party);
     const checked = InvoicePartySchema.safeParse(billTo);
@@ -109,8 +109,9 @@ export function InvoiceSheet({ deal, kind: preset, onClose }: { deal: DealDto | 
     setBusy(true);
     setSaveError(null);
     try {
-      const invoice = await appStore.createInvoice(deal.id, { kind, billTo, dueAt: endOfDayIso(due, timezone) ?? undefined, notes: notes.trim() || null });
-      toast(`Invoice ${invoice.number} created.`, { tone: "success" });
+      // A draft has no number yet: it waits in Owed as "Invoice draft" until Finish invoice issues it (08 · D2).
+      const invoice = await appStore.createInvoice(deal.id, { kind, billTo, dueAt: endOfDayIso(due, timezone) ?? undefined, notes: notes.trim() || null, ...(draft ? { draft: true } : {}) });
+      toast(draft ? "Invoice draft saved. Finish it from Revenue when you're ready." : `Invoice ${invoice.number} created · share it from the conversation`, { tone: "success" });
       onClose();
     } catch (failure) {
       setSaveError({ message: errorMessage(failure, "The invoice wasn't created. Try again."), billing: (failure as { code?: unknown }).code === "billing_profile_required" });
@@ -129,7 +130,12 @@ export function InvoiceSheet({ deal, kind: preset, onClose }: { deal: DealDto | 
       description={shown ? <><bdi>{shown.title}</bdi> · <bdi>{dealWith(shown)}</bdi></> : undefined}
       placement="center"
       dirty={!busy && !missing && (JSON.stringify(party) !== start.current || Boolean(notes))}
-      footer={missing ? undefined : <Button variant="money" size="lg" fullWidth loading={busy} loadingLabel="Creating…" disabled={!kinds.length} onClick={() => void submit()}>Create invoice</Button>}
+      footer={missing ? undefined : (
+        <>
+          <Button variant="secondary" size="lg" disabled={busy || !kinds.length} onClick={() => void submit(true)}>Save as draft</Button>
+          <Button variant="primary" size="lg" icon={FilePlus2} loading={busy} loadingLabel="Creating…" disabled={!kinds.length} onClick={() => void submit()}>Create invoice</Button>
+        </>
+      )}
     >
       {missing ? (
         <div className="flex flex-col items-start gap-3 py-2">
@@ -288,7 +294,7 @@ export function InvoiceDocument({ invoice, proof = null }: { invoice: InvoiceDto
     s.udyamNumber ? `Udyam: ${s.udyamNumber}` : null,
   ].filter(Boolean);
   const meta: Array<[string, string]> = [
-    ["Invoice no.", invoice.number],
+    ["Invoice no.", invoice.number ?? "Draft"],
     ["Date", date(invoice.issuedAt)],
     ["Due", date(invoice.dueAt)],
     ...(invoice.placeOfSupply ? [["Place of supply", invoice.placeOfSupply === "96" ? "Outside India" : `${INDIAN_STATES[invoice.placeOfSupply] ?? invoice.placeOfSupply} (${invoice.placeOfSupply})`] as [string, string]] : []),

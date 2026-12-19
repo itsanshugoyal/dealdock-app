@@ -230,20 +230,20 @@ import { reminderText } from "../src/lib/deal-words";
 describe("the reminder to copy", () => {
   const deal = expo();
   const open = { number: "DM-2026-27-003", totalMinor: 6_608_000, paidGrossMinor: 0, dueAt: ist("2026-12-30") };
-  it("is friendly by default and names the invoice, the amount owed and the due date", () => {
-    const text = reminderText(deal, open, "friendly", ctx);
+  it("is gentle and names the invoice, the amount owed and the due date", () => {
+    const text = reminderText(deal, open, "gentle", ctx);
     expect(text).toContain("DM-2026-27-003");
     expect(text).toContain("₹66,080");
     expect(text).toContain("is due on");
     expect(text).not.toMatch(/never|DealDock/i);
   });
-  it("turns firm and past tense once the due date has passed", () => {
+  it("turns firm and past tense once the due date has passed, with the days late", () => {
     const text = reminderText(deal, { ...open, dueAt: ist("2026-12-01") }, "firm", ctx);
     expect(text).toContain("was due on");
-    expect(text).toContain("I haven't received it yet");
+    expect(text).toMatch(/is now \d+ days late/);
   });
   it("asks only for what is still owed after a part payment", () => {
-    expect(reminderText(deal, { ...open, paidGrossMinor: 3_000_000 }, "friendly", ctx)).toContain("₹36,080");
+    expect(reminderText(deal, { ...open, paidGrossMinor: 3_000_000 }, "gentle", ctx)).toContain("₹36,080");
   });
 });
 

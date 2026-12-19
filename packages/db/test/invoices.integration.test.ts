@@ -126,6 +126,35 @@ describe.runIf(enabled)("invoices", () => {
     expect(await prisma.auditLog.count({ where: { orgId: org, action: { in: ["invoice.created", "invoice.paid", "invoice.voided"] } } })).toBe(5);
   });
 
+  it("numbers a draft only when it is issued, in the order issued, so the series has no gap (Revenue RF5)", async () => {
+    const { org, seatId, igAccountId, deal, nonce } = await setup("drafts-a");
+    await db.upsertBillingProfile(org, seatId, undefined, profile);
+    const other = (suffix: string) => db.createDeal(org, { seatId, igAccountId, counterpartyHandle: `brand-${suffix}`, title: `Reel ${suffix}`, dealType: "brand", amountMinor: 6_000_000, idempotencyKey: `${nonce}-deal-${suffix}` });
+    const [tea, nomad] = [await other("tea"), await other("nomad")];
+    const saved = [
+      await db.createInvoice(org, deal.id, seatId, { kind: "full", billTo: glow, draft: true }),
+      await db.createInvoice(org, tea.id, seatId, { kind: "full", billTo: glow, draft: true }),
+      await db.createInvoice(org, nomad.id, seatId, { kind: "full", billTo: glow, draft: true }),
+    ];
+    expect(saved.map((invoice) => [invoice.number, invoice.status, invoice.sentAt])).toEqual([[null, "draft", null], [null, "draft", null], [null, "draft", null]]);
+    // A draft leaves its deal agreed, and a draft thrown away consumed no number.
+    expect((await db.getDeal(org, deal.id))?.stage).toBe("agreed");
+    await db.deleteDraftInvoice(org, saved[2]!.id, seatId);
+    // Issued in the opposite order to how they were saved: numbered in the order issued.
+    const second = await db.issueInvoice(org, saved[1]!.id, seatId);
+    const first = await db.issueInvoice(org, saved[0]!.id, seatId);
+    expect(second.number).toMatch(/^RIYA-\d{4}-\d{2}-001$/);
+    expect(first.number).toMatch(/^RIYA-\d{4}-\d{2}-002$/);
+    expect((await db.getDeal(org, deal.id))?.stage).toBe("invoiced");
+    const later = await db.createInvoice(org, nomad.id, seatId, { kind: "full", billTo: glow });
+    expect(later.number).toMatch(/^RIYA-\d{4}-\d{2}-003$/);
+    await expect(db.issueInvoice(org, first.id, seatId)).rejects.toMatchObject({ status: 409 });
+    await expect(db.deleteDraftInvoice(org, first.id, seatId)).rejects.toMatchObject({ status: 409 });
+    // Mark as sent once; a copied reminder counts.
+    expect((await db.markInvoiceSent(org, first.id, seatId)).sentAt).not.toBeNull();
+    expect(await db.markInvoiceReminded(org, first.id, seatId, "copied")).toMatchObject({ remindCount: 1, lastRemindedVia: "copied" });
+  });
+
   it("exports under a LUT without tax, and keeps every invoice inside its org", async () => {
     const a = await setup("invoices-b");
     const foreign = await setup("invoices-foreign");

@@ -376,7 +376,8 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
           <p className="inline-flex items-center gap-1.5 text-caption text-ink-3"><Lock aria-hidden size={12} />Saved to DealDock only</p>
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-            <Button variant="primary" loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>{editing ? "Save" : "Save deal"}</Button>
+            {/* 08 · E: emerald when it records money that arrived, ink when it is owed. */}
+            <Button variant={!editing && form.paid ? "money" : "primary"} loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>{editing ? "Save" : "Save deal"}</Button>
           </div>
         </div>
       )}

@@ -454,17 +454,21 @@ export function markPaidCheck(invoice: Pick<InvoiceDto, "totalMinor" | "paidGros
   return { kind: "over", text: `${rupees(gross - remaining, ctx)} more than the invoice asks`, overMinor: gross - remaining, remainingMinor: remaining };
 }
 
-export type ReminderTone = "friendly" | "firm";
+export type ReminderTone = "gentle" | "firm" | "final";
 
-/** The payment reminder to copy (09 · D4): written for the person to send, never sent by DealDock. */
+/** The payment reminder (08 · C): written for the person to send, never sent by DealDock. It names the invoice, the amount and the due date. */
 export function reminderText(deal: DealDto, invoice: Pick<InvoiceDto, "number" | "totalMinor" | "paidGrossMinor" | "dueAt">, tone: ReminderTone, ctx: MoneyWordsContext): string {
   const locale = ctx.locale ?? "en-IN";
   const who = contactNameOf(deal);
   const owed = rupees(Math.max(0, invoice.totalMinor - invoice.paidGrossMinor), ctx);
   const due = weekdayDate(invoice.dueAt, locale, ctx.timeZone);
+  const daysLate = Math.max(0, Math.floor((ctx.now - Date.parse(invoice.dueAt)) / 86_400_000));
   const late = Date.parse(invoice.dueAt) < ctx.now;
   const hello = `Hi${who ? ` ${who}` : ""}`;
-  return tone === "friendly"
-    ? `${hello}, hope you're well! A quick nudge on invoice ${invoice.number} for ${owed}, which ${late ? "was" : "is"} due on ${due}. Let me know if you need anything from my side. Thank you!`
-    : `${hello}, invoice ${invoice.number} for ${owed} ${late ? "was" : "is"} due on ${due}${late ? " and I haven't received it yet" : ""}. Please confirm the payment status, or the date I can expect it. Thanks.`;
+  const number = invoice.number ?? "";
+  const lateWords = daysLate > 0 ? ` and is now ${daysLate} ${daysLate === 1 ? "day" : "days"} late` : "";
+  if (tone === "gentle") return `${hello}! A quick nudge on invoice ${number} for ${owed}, which ${late ? "was" : "is"} due on ${due}. Thanks so much!`;
+  if (tone === "firm") return `${hello}, invoice ${number} for ${owed} ${late ? "was" : "is"} due on ${due}${lateWords}. Could you share when it'll be paid?`;
+  const by = weekdayDate(new Date(ctx.now + 7 * 86_400_000).toISOString(), locale, ctx.timeZone);
+  return `${hello}, invoice ${number} for ${owed} ${late ? "was" : "is"} due on ${due}${lateWords}. Please clear it by ${by}, or let me know what's holding it up.`;
 }

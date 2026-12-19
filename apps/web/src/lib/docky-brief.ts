@@ -85,7 +85,7 @@ export function dockyBrief(input: {
   const remind = ({ deal, invoice, owedMinor, daysLate }: LatePayment): BriefItem => ({
     id: "overdue", tone: "waiting", href: "/ledger#owed", cta: "Remind", title: `Remind ${deal.counterpartyName?.trim() || atHandle(deal.counterpartyHandle)}`,
     detail: invoice ? `invoice ${invoice.number}` : "payment asked for on the deal", amountMinor: owedMinor, daysLate, dealId: deal.id,
-    ...(invoice ? { invoiceId: invoice.id, invoiceNumber: invoice.number } : {}), ...(deal.threadId ? { threadId: deal.threadId } : {}),
+    ...(invoice ? { invoiceId: invoice.id, invoiceNumber: invoice.number ?? undefined } : {}), ...(deal.threadId ? { threadId: deal.threadId } : {}),
   });
   if (late[0]) items.push(remind(late[0]));
   const todo = input.dealTodo;

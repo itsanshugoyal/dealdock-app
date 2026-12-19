@@ -51,10 +51,11 @@ test.describe("deals in the demo", () => {
     await noOverflow(page);
 
     await page.goto("/ledger");
-    const owed = page.locator("#owed");
-    // Revenue names the deal by the brand, as Today and the deal page do.
-    await expect(owed.getByRole("link", { name: "Kesar & Clay", exact: true })).toBeVisible();
-    await owed.getByRole("button", { name: "Mark paid: 2 reels + 3 stories" }).click();
+    // Revenue names the deal by the brand, as Today and the deal page do. Not invoiced yet, so Mark paid waits in ⋯.
+    const kesar = page.getByTestId("owed-row").filter({ hasText: "Kesar & Clay" });
+    await expect(kesar).toBeVisible();
+    await kesar.getByRole("button", { name: "More for Kesar & Clay" }).click();
+    await page.getByRole("menuitem", { name: "Mark paid… without an invoice" }).click();
     const paid = page.getByRole("dialog", { name: "Mark paid" });
     const received = paid.getByLabel("Received (₹)");
     await expect(received).toHaveValue("120000");
@@ -64,8 +65,9 @@ test.describe("deals in the demo", () => {
     await expect(paid.getByText("Adds ₹1,20,000 to your revenue.")).toBeVisible();
     await paid.getByRole("button", { name: "Mark paid", exact: true }).click();
     await expect(paid).toBeHidden();
-    await expect(owed.getByRole("link", { name: "Kesar & Clay", exact: true })).toHaveCount(0);
-    const sale = page.locator("#sales li").filter({ has: page.getByRole("link", { name: "@kesarandclay", exact: true }) });
+    await expect(kesar).toHaveCount(0);
+    await page.getByRole("tab", { name: /^Sales/ }).click();
+    const sale = page.getByTestId("sale-row").filter({ hasText: "Kesar & Clay" });
     await expect(sale).toContainText("₹1,20,000");
     await noOverflow(page);
     await noAxeViolations(page);
@@ -74,9 +76,13 @@ test.describe("deals in the demo", () => {
   test("an overdue deal's Remind puts a payment reminder in the composer", async ({ page }) => {
     test.setTimeout(90_000);
     await page.goto("/ledger");
-    const owed = page.locator("#owed");
-    await expect(owed.getByText("Overdue 6 days", { exact: true })).toBeVisible();
-    await owed.getByRole("link", { name: /^Remind TeaLeaf/ }).click();
+    const tea = page.getByTestId("owed-row").filter({ hasText: "TeaLeaf" });
+    await expect(tea).toContainText(/\d+ days? late/);
+    // Remind drafts the reminder in TeaLeaf's conversation; nothing sends from Revenue.
+    await tea.getByRole("button", { name: /^Remind: TeaLeaf/ }).click();
+    const remind = page.getByRole("dialog", { name: "Remind TeaLeaf" });
+    await expect(remind.getByRole("radiogroup", { name: "Tone" })).toBeVisible();
+    await remind.getByRole("button", { name: "Draft in conversation" }).click();
     await expect(page.getByRole("heading", { level: 1, name: /TeaLeaf/ })).toBeVisible();
     // The reminder is drafted once; the address drops ?remind= so a reload doesn't write another.
     await expect.poll(() => new URL(page.url()).searchParams.has("remind")).toBe(false);

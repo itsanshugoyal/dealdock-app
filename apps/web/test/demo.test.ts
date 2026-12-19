@@ -138,7 +138,8 @@ describe("demo creator ledger", () => {
     await demoStore.closeDeal("t-saffron", 22222, "brand", { idempotencyKey: "scoped-sale-test" });
     const rohan = await demoStore.loadLedger(undefined, "ig-demo-rohan");
     const diya = await demoStore.loadLedger(undefined, "ig-demo-diya");
-    expect(rohan?.totalMinor).toBe(22222);
+    // Rohan already has FreshBowl's ₹1,20,000 this month (Revenue guide 03 · B: one creator).
+    expect(rohan?.totalMinor).toBe(120_000_00 + 22222);
     expect(rohan?.entries.map((entry) => entry.threadId)).toContain("t-saffron");
     expect(diya?.entries.map((entry) => entry.threadId)).not.toContain("t-saffron");
     const roster = await demoStore.loadRoster();
@@ -162,7 +163,7 @@ describe("the demo world the Deals design guide shows", () => {
     await demoStore.init();
     const expo = (await demoStore.loadDeals({ status: "all" }))!.find((item) => item.id === "deal-expo")!;
     expect(expo.terms.deliverables.map((piece) => [piece.label, piece.status])).toEqual([["Stage session", "posted"], ["Reel 1", "posted"], ["Reel 2", "approval"]]);
-    expect(expo.invoices!.map((invoice) => [invoice.number.slice(-3), invoice.kind, invoice.status, invoice.totalMinor])).toEqual([["002", "advance", "paid", 28_320_00], ["003", "balance", "issued", 66_080_00]]);
+    expect(expo.invoices!.map((invoice) => [(invoice.number ?? "").slice(-3), invoice.kind, invoice.status, invoice.totalMinor])).toEqual([["002", "advance", "paid", 28_320_00], ["003", "balance", "issued", 66_080_00]]);
     expect(expo.invoices![0]!.payments).toHaveLength(1);
     const reel2 = expo.reviews!.filter((link) => link.deliverableId === "d2");
     expect(reel2.map((link) => [link.round, link.status, link.decidedBy])).toEqual([[1, "changes", "Riya Shah"], [2, "open", null]]);

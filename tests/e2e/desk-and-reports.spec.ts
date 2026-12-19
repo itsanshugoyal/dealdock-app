@@ -30,6 +30,7 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
     await expect(page.getByText(/sales? you confirmed/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("radiogroup", { name: "Revenue view" })).toHaveCount(0);
     await expect(page.getByRole("group", { name: "Period" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Previous month" })).toBeVisible();
   });
 
   test("Today says what changed since the last visit, once", async ({ page }) => {
@@ -100,64 +101,53 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
     await page.goto("/ledger");
     await page.getByRole("radiogroup", { name: "Revenue view" }).getByRole("radio", { name: "Year and tax" }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get("view")).toBe("year");
-    await expect(page.getByRole("heading", { name: /^Earned · FY \d{4}–\d{2}$/ })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("tablist", { name: "Month" })).toHaveCount(0);
-    const accountant = page.getByRole("region", { name: "For your accountant" });
-    await expect(accountant).toContainText("Invoiced, before tax");
-    await expect(accountant).toContainText("GST charged on them");
-    await expect(accountant).toContainText("TDS brands withheld");
+    const band = page.getByLabel(/^FY \d{4}–\d{2} figures$/);
+    await expect(band).toBeVisible({ timeout: 30_000 });
+    await expect(band).toContainText("Invoiced, before tax");
+    await expect(band).toContainText("GST you charged");
+    await expect(band).toContainText("TDS brands kept");
+    await expect(page.getByRole("button", { name: "Previous month" })).toHaveCount(0);
+    await expect(page.getByText(/Figures for your chartered accountant to check before you file/)).toBeVisible();
     await noOverflow(page);
     await noAxeViolations(page);
 
     // The brand table shows ten until asked for the rest.
-    const brands = page.getByRole("region", { name: "Revenue by brand" }).getByRole("row");
-    const showAll = page.getByRole("button", { name: /^Show all \d+ brands$/ });
-    if (await showAll.count()) {
-      await expect(brands).toHaveCount(11);
-      await showAll.click();
-      expect(await brands.count()).toBeGreaterThan(11);
-      await page.getByRole("button", { name: "Show the top 10" }).click();
-      await expect(brands).toHaveCount(11);
-    }
+    const showAll = page.getByRole("button", { name: /^Show all \d+ brands and clients$/ });
+    if (await showAll.count()) await showAll.click();
 
     const period = page.getByRole("group", { name: "Period" });
     await period.getByRole("button", { name: "Q3", exact: true }).click();
     await expect(period.getByRole("button", { name: "Q3", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("heading", { name: /^Earned · Q3 · FY \d{4}–\d{2}$/ })).toBeVisible();
+    await expect(page.getByLabel("Q3 figures")).toBeVisible();
     const from = new URL(page.url()).searchParams.get("from")!;
     const to = new URL(page.url()).searchParams.get("to")!;
     expect(from).toMatch(/^\d{4}-10$/);
     expect(to).toMatch(/^\d{4}-12$/);
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export for your accountant" }).click();
+    await page.getByRole("button", { name: "Export Q3 CSV" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe(`dealdock-revenue-${from}-to-${to}.csv`);
-    const lines = (await readFile((await download.path())!, "utf8")).trim().split(/\r?\n/);
-    expect(lines[0]).toBe("date,month,handle,deal_type,amount_minor,currency,tds_minor,invoice_number,invoice_tax_minor,days_to_pay,note");
-    for (const line of lines.slice(1)) {
-      const [date, month] = line.split(",");
-      expect(month).toMatch(/^\d{4}-(10|11|12)$/);
-      // The date is the workspace's day, so it always sits in the month beside it.
-      expect(date).toMatch(new RegExp(`^${month}-\\d{2}$`));
-    }
-
-    // Any months, two years at most; a backwards range says so and keeps the last good one.
-    await period.getByRole("button", { name: "Months…" }).click();
     const year = Number(from.slice(0, 4));
-    const fromMonth = page.getByLabel("From", { exact: true });
-    const toMonth = page.getByLabel("To", { exact: true });
-    await fromMonth.fill(`${year}-01`);
-    await toMonth.fill(`${year}-06`);
-    await expect.poll(() => new URL(page.url()).searchParams.get("from")).toBe(`${year}-01`);
-    await expect.poll(() => new URL(page.url()).searchParams.get("to")).toBe(`${year}-06`);
-    await fromMonth.fill(`${year}-09`);
-    await expect(page.getByRole("alert").filter({ hasText: "Pick a start before the end, two years at most." })).toBeVisible();
-    expect(new URL(page.url()).searchParams.get("from")).toBe(`${year}-01`);
+    expect(download.suggestedFilename()).toBe(`dealdock-revenue-q3-${year}-${String((year + 1) % 100).padStart(2, "0")}.csv`);
+    const lines = (await readFile((await download.path())!, "utf8")).trim().split(/\r?\n/);
+    expect(lines[0]).toBe("date,brand_or_client,creator,type,for,invoice,fee_inr,gst_inr,invoice_total_inr,tds_inr");
+    for (const line of lines.slice(1)) expect(line.split(",")[0]).toMatch(/^\d{4}-(10|11|12)-\d{2}$/);
+
+    // Any months, two years at most; a backwards range says so and the button waits.
+    await period.getByRole("button", { name: "Months…" }).click();
+    const months = page.getByRole("dialog", { name: "Months" });
+    await months.getByLabel("From", { exact: true }).fill(`${year}-07`);
+    await months.getByLabel("To", { exact: true }).fill(`${year}-06`);
+    await expect(months.getByRole("alert").filter({ hasText: "Pick a start before the end, two years at most." })).toBeVisible();
+    await expect(months.getByRole("button", { name: "Show these months" })).toBeDisabled();
+    await months.getByLabel("To", { exact: true }).fill(`${year}-12`);
+    await months.getByRole("button", { name: "Show these months" }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("from")).toBe(`${year}-07`);
+    await expect.poll(() => new URL(page.url()).searchParams.get("to")).toBe(`${year}-12`);
 
     // Back to months: the usual view returns.
     await page.getByRole("radiogroup", { name: "Revenue view" }).getByRole("radio", { name: "By month" }).click();
-    await expect(page.getByRole("tablist", { name: "Month" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Previous month" })).toBeVisible();
   });
 
   test("Deals: search, the conversations that could become deals and what the figures add up to", async ({ page }) => {

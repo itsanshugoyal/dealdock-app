@@ -257,7 +257,7 @@ async function recordRevenue(
   deal: DealRow,
   payment: Payment,
   idempotencyKey: string,
-  invoice?: { id: string; number: string },
+  invoice?: { id: string; number: string | null },
 ): Promise<string> {
   const created = await tx.ledgerEntry.createMany({
     data: [{
@@ -697,6 +697,7 @@ export async function deleteDeal(orgId: OrgId, dealId: string, seatId: string) {
  */
 export async function createInvoice(orgId: OrgId, dealId: string, seatId: string, input: InvoiceCreateRequest): Promise<InvoiceDto> {
   await requireSeatInOrg(orgId, seatId);
+  if (input.draft) return createDraftInvoice(orgId, dealId, seatId, input);
   return prisma.$transaction(async (tx) => {
     const deal = await lockDeal(tx, orgId, dealId);
     if (!isDealOpen(deal)) throw new DomainError("deal_not_open", 409);
@@ -770,6 +771,118 @@ export async function createInvoice(orgId: OrgId, dealId: string, seatId: string
   });
 }
 
+/**
+ * Save an invoice as a draft: priced and addressed like an issued one, but with no number, so a draft
+ * thrown away leaves no gap in the series. The deal stays as it is until the draft is issued.
+ */
+async function createDraftInvoice(orgId: OrgId, dealId: string, seatId: string, input: InvoiceCreateRequest): Promise<InvoiceDto> {
+  return prisma.$transaction(async (tx) => {
+    const deal = await lockDeal(tx, orgId, dealId);
+    if (!isDealOpen(deal)) throw new DomainError("deal_not_open", 409);
+    const terms = normalizeDealTerms(deal.terms);
+    const invoicedMinor = deal.invoices
+      .filter((invoice) => invoice.status !== "void")
+      .reduce((sum, invoice) => sum + minorUnitsToNumber(invoice.subtotalMinor), 0);
+    const baseMinor = invoiceShareMinor(input.kind, { amountMinor: minorUnitsToNumber(deal.amountMinor), advancePercent: terms.advancePercent }, invoicedMinor);
+    const [profile, org] = await Promise.all([
+      lockIssuerProfile(tx, orgId, deal.igAccountId),
+      tx.organization.findUniqueOrThrow({ where: { id: orgId }, select: { timezone: true, locale: true } }),
+    ]);
+    const now = new Date();
+    const supplier = supplierOf(profile, org);
+    const computed = computeInvoice({ baseMinor, description: invoiceLineDescription(input.kind, deal.title, terms.advancePercent), supplier, billTo: input.billTo });
+    const borrowed = deal.invoices.some((invoice) => invoice.status !== "void" && invoice.dueAt.getTime() === deal.dueAt?.getTime());
+    const dueAt = new Date(input.dueAt ?? defaultInvoiceDueAt(input.kind, { dueAt: borrowed ? null : iso(deal.dueAt), paymentDays: terms.paymentDays }, now));
+    const json = (value: unknown) => value as Prisma.InputJsonValue;
+    const invoice = await tx.invoice.create({
+      data: {
+        orgId,
+        dealId: deal.id,
+        kind: input.kind,
+        number: null,
+        status: "draft",
+        issuedAt: now,
+        dueAt,
+        currencyCode: deal.currencyCode,
+        supplier: json(supplier),
+        billTo: json(input.billTo),
+        lines: json(computed.lines),
+        taxes: json(computed.taxes),
+        subtotalMinor: BigInt(computed.subtotalMinor),
+        taxMinor: BigInt(computed.taxMinor),
+        totalMinor: BigInt(computed.totalMinor),
+        supplyType: computed.supplyType,
+        placeOfSupply: computed.placeOfSupply,
+        notes: input.notes ?? null,
+        createdBySeatId: seatId,
+      },
+      select: INVOICE_SELECT,
+    });
+    await writeAudit(tx, { orgId, seatId, action: "invoice.drafted", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, kind: input.kind, totalMinor: computed.totalMinor } });
+    return toInvoiceDto(invoice);
+  });
+}
+
+/**
+ * Issue a draft: it takes the next number at this moment (so numbers follow the order drafts are
+ * issued in), and its deal becomes invoiced. 409 not_draft for anything else.
+ */
+export async function issueInvoice(orgId: OrgId, invoiceId: string, seatId: string): Promise<InvoiceDto> {
+  await requireSeatInOrg(orgId, seatId);
+  return prisma.$transaction(async (tx) => {
+    const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
+    if (invoice.status !== "draft") throw new DomainError("not_draft", 409);
+    if (!isDealOpen(deal)) throw new DomainError("deal_not_open", 409);
+    const [profile, org] = await Promise.all([
+      lockIssuerProfile(tx, orgId, deal.igAccountId),
+      tx.organization.findUniqueOrThrow({ where: { id: orgId }, select: { timezone: true } }),
+    ]);
+    const now = new Date();
+    const next = nextNumberOf(profile, org.timezone, now);
+    if (profile.country === "IN" && next.number.length > GST_INVOICE_NUMBER_MAX) throw new DomainError("invoice_number_too_long", 409);
+    await tx.billingProfile.update({ where: { id: profile.id }, data: { numberYear: next.year, nextNumber: next.sequence + 1 } });
+    let issued: InvoiceRow;
+    try {
+      issued = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "issued", number: next.number, issuedAt: now }, select: INVOICE_SELECT });
+    } catch (err) {
+      if ((err as { code?: string }).code === "P2002") throw new DomainError("invoice_number_conflict", 409);
+      throw err;
+    }
+    if (deal.stage === "agreed" || deal.dueAt === null) {
+      await tx.deal.update({
+        where: { id: deal.id },
+        data: { ...(deal.stage === "agreed" ? { stage: "invoiced" as const, invoicedAt: now } : {}), ...(deal.dueAt === null ? { dueAt: invoice.dueAt } : {}) },
+      });
+    }
+    await writeAudit(tx, { orgId, seatId, action: "invoice.issued", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, number: next.number, totalMinor: minorUnitsToNumber(invoice.totalMinor) } });
+    return toInvoiceDto(issued);
+  });
+}
+
+/** Throw away a draft. It never had a number, so nothing is skipped. 409 not_draft for anything else. */
+export async function deleteDraftInvoice(orgId: OrgId, invoiceId: string, seatId: string): Promise<void> {
+  await requireSeatInOrg(orgId, seatId);
+  await prisma.$transaction(async (tx) => {
+    const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
+    if (invoice.status !== "draft") throw new DomainError("not_draft", 409);
+    await tx.invoice.delete({ where: { id: invoice.id } });
+    await writeAudit(tx, { orgId, seatId, action: "invoice.draft_deleted", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id } });
+  });
+}
+
+/** Mark as sent: the creator sent the invoice themselves. Records when, once. 409 not_issued unless issued. */
+export async function markInvoiceSent(orgId: OrgId, invoiceId: string, seatId: string): Promise<InvoiceDto> {
+  await requireSeatInOrg(orgId, seatId);
+  return prisma.$transaction(async (tx) => {
+    const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
+    if (invoice.status !== "issued") throw new DomainError("not_issued", 409);
+    if (invoice.sentAt) return toInvoiceDto(invoice);
+    const sent = await tx.invoice.update({ where: { id: invoice.id }, data: { sentAt: new Date() }, select: INVOICE_SELECT });
+    await writeAudit(tx, { orgId, seatId, action: "invoice.sent", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, number: invoice.number } });
+    return toInvoiceDto(sent);
+  });
+}
+
 /** The invoice and its deal, locked; the deal must still be live. */
 async function lockInvoice(tx: Prisma.TransactionClient, orgId: OrgId, invoiceId: string) {
   const found = await tx.invoice.findFirst({ where: { id: invoiceId, orgId }, select: { dealId: true } });
@@ -795,6 +908,8 @@ export async function voidInvoice(orgId: OrgId, invoiceId: string, seatId: strin
   return prisma.$transaction(async (tx) => {
     const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
     if (invoice.status === "void") return toInvoiceDto(invoice);
+    // A draft has no number yet: it is deleted, not voided.
+    if (invoice.status === "draft") throw new DomainError("not_issued", 409);
     // A paid invoice's money stands until its Revenue entry is deleted.
     if (invoice.status === "paid") throw new DomainError("invoice_already_paid", 409);
     if (invoice.payments.length > 0) throw new DomainError("invoice_has_payments", 409);
@@ -810,13 +925,13 @@ export async function voidInvoice(orgId: OrgId, invoiceId: string, seatId: strin
  * "Mark reminded": the creator sent a payment reminder themselves, outside DealDock (nothing is sent
  * from here). Records when, on an invoice that is still open.
  */
-export async function markInvoiceReminded(orgId: OrgId, invoiceId: string, seatId: string): Promise<InvoiceDto> {
+export async function markInvoiceReminded(orgId: OrgId, invoiceId: string, seatId: string, via: "sent" | "copied" = "sent"): Promise<InvoiceDto> {
   await requireSeatInOrg(orgId, seatId);
   return prisma.$transaction(async (tx) => {
     const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
     if (invoice.status !== "issued") throw new DomainError("invoice_not_open", 409);
-    const reminded = await tx.invoice.update({ where: { id: invoice.id }, data: { lastRemindedAt: new Date() }, select: INVOICE_SELECT });
-    await writeAudit(tx, { orgId, seatId, action: "invoice.reminded", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, number: invoice.number } });
+    const reminded = await tx.invoice.update({ where: { id: invoice.id }, data: { lastRemindedAt: new Date(), lastRemindedVia: via, remindCount: { increment: 1 } }, select: INVOICE_SELECT });
+    await writeAudit(tx, { orgId, seatId, action: "invoice.reminded", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, number: invoice.number, via } });
     return toInvoiceDto(reminded);
   });
 }
@@ -841,6 +956,7 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
     if (!retry) {
       if (invoice.status === "paid") throw new DomainError("invoice_already_paid", 409);
       if (invoice.status === "void") throw new DomainError("invoice_void", 409);
+      if (invoice.status === "draft") throw new DomainError("not_issued", 409);
       if (!isDealOpen(deal)) throw new DomainError("deal_not_open", 409);
     }
     const others = invoice.payments.filter((part) => part.id !== retry?.id);

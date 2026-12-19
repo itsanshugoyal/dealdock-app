@@ -30,9 +30,9 @@ test.describe("rates, rights and proof in the demo", () => {
   /** TeaLeaf's conversation: an invoiced deal for 1 reel + 2 stories, both delivered. */
   async function openTeaLeaf(page: Page) {
     await page.goto("/ledger");
-    // Straight to its address: a first visit to a route can still be compiling on a development server.
-    const href = await page.locator("#owed").getByRole("link", { name: "TeaLeaf", exact: true }).getAttribute("href");
-    await page.goto(href!);
+    // Revenue's owed row opens the conversation from its ⋯.
+    await page.getByTestId("owed-row").filter({ hasText: "TeaLeaf" }).getByRole("button", { name: "More for TeaLeaf" }).click();
+    await page.getByRole("menuitem", { name: "Open conversation" }).click();
     await expect(page.getByRole("heading", { level: 1, name: /TeaLeaf/ })).toBeVisible({ timeout: 30_000 });
     return page.getByRole("article", { name: "Winter blend reel + 2 stories" });
   }

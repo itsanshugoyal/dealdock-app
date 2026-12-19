@@ -51,6 +51,11 @@ export const AUDIT_ACTIONS = [
   // "Only part arrived": a payment that left the invoice open; and "Mark reminded", a reminder the creator sent themselves
   "invoice.part_paid",
   "invoice.reminded",
+  // Revenue redesign: an invoice saved as a draft (no number), issued from it, a draft thrown away, and Mark as sent
+  "invoice.drafted",
+  "invoice.issued",
+  "invoice.draft_deleted",
+  "invoice.sent",
   "billing.updated",
   // Offers
   "offer.created",

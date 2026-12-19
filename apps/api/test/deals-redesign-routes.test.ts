@@ -99,7 +99,7 @@ describe("Mark reminded", () => {
   it("records it and returns the invoice", async () => {
     const response = await post("/invoices/inv_1/reminded", {});
     expect(response.statusCode).toBe(200);
-    expect(db.markInvoiceReminded).toHaveBeenCalledWith("org_1", "inv_1", "seat_1");
+    expect(db.markInvoiceReminded).toHaveBeenCalledWith("org_1", "inv_1", "seat_1", "sent");
   });
 
   it("is a 409 once the invoice is paid or void", async () => {
