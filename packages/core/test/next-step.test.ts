@@ -52,9 +52,21 @@ describe("the next step on an inbox row", () => {
 
   const unanswered = { ...everything, accountActive: true, scamReason: null, dealSignal: false, inReview: false, windowClosed: false };
 
+  it("5b. a topic the creator keeps (Leave to me): Answer this yourself", () => {
+    expect(step({ ...unanswered, leftToYou: true })).toBe("answer_yourself");
+    // A window that closed still has to be answered from Instagram, and an answered message needs nothing more.
+    expect(step({ ...unanswered, leftToYou: true, windowClosed: true })).toBe("reply_in_instagram");
+    expect(step({ unreplied: false, leftToYou: true, draftReady: true })).toBe("review_draft");
+  });
+
   it("6. an incomplete brief on an unanswered message: Ask for the brief", () => {
     expect(step({ unreplied: true, read: { missing: [{ text: "Budget", state: "miss" }], quote: null } })).toBe("ask_brief");
     expect(step(unanswered)).toBe("ask_brief");
+    // Payment terms alone leave the work clear: review the draft, which asks for them.
+    for (const terms of ["Payment terms", { text: "Payment terms", state: "miss" }]) {
+      expect(step({ unreplied: true, draftReady: true, read: { missing: [terms], quote: null } })).toBe("review_draft");
+      expect(step({ unreplied: true, draftReady: true, read: { missing: [terms, "Budget"], quote: null } })).toBe("ask_brief");
+    }
     // Without Docky's read (flag off, or a scam) the brief can't be judged.
     expect(step({ ...unanswered, read: null })).toBe("set_price");
   });
@@ -104,8 +116,8 @@ describe("the next step on an inbox row", () => {
   });
 
   it("is a closed list of codes, in rule order", () => {
-    expect(NEXT_STEPS).toEqual(["reconnect", "check_scam", "record_deal", "check_label", "reply_in_instagram", "ask_brief", "set_price", "fill_details", "send_rate", "review_draft", "follow_up", "write_reply"]);
-    expect(READ_NEXT_STEPS).toEqual(["ask_brief", "set_price", "fill_details", "send_rate"]);
+    expect(NEXT_STEPS).toEqual(["reconnect", "check_scam", "record_deal", "check_label", "reply_in_instagram", "answer_yourself", "ask_brief", "set_price", "fill_details", "send_rate", "review_draft", "follow_up", "write_reply"]);
+    expect(READ_NEXT_STEPS).toEqual(["answer_yourself", "ask_brief", "set_price", "fill_details", "send_rate"]);
     expect(isNextStep("ask_brief")).toBe(true);
     expect(isNextStep("Ask for the brief")).toBe(false);
     expect(isNextStep(null)).toBe(false);

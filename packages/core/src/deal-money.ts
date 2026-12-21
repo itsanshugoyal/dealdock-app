@@ -64,25 +64,27 @@ export function dealMoneyFact(deal: DealDto, now: number, taxPercent: number): D
   const bankMinor = sum(totals.map((entry) => entry.receivedMinor));
   const tdsMinor = sum(totals.map((entry) => entry.tdsMinor));
 
+  // Invoices still open, with what each has left to pay.
+  const open = totals
+    .filter((entry) => entry.invoice.status === "issued")
+    .map((entry) => ({ invoice: entry.invoice, remaining: Math.max(0, entry.invoice.totalMinor - entry.grossMinor), partPaid: entry.grossMinor > 0, late: isInvoiceLate(entry.invoice, now) }));
+  const first = open.slice().sort((a, b) => Date.parse(a.invoice.dueAt) - Date.parse(b.invoice.dueAt))[0];
+  let nextDue: DealMoneyFact["nextDue"] = first ? { invoiceId: first.invoice.id, amountMinor: first.remaining, dueAt: first.invoice.dueAt, kind: first.invoice.kind } : null;
+  let owedMinor = sum(open.map((entry) => entry.remaining));
+  let lateMinor = sum(open.filter((entry) => entry.late).map((entry) => entry.remaining));
+
+  // Cancelled: nothing more to invoice. An invoice kept open is still owed, and late when its day passed.
   if (deal.stage === "cancelled") {
     const total = sum(live.map((invoice) => invoice.totalMinor)) + voidedMinor;
     return {
       ...base,
       state: "cancelled",
       totalMinor: total > 0 ? total : deal.amountMinor + percentOfMinor(deal.amountMinor, taxPercent),
-      paidMinor, owedMinor: 0, lateMinor: 0, notInvoicedMinor: 0, bankMinor, tdsMinor, nextDue: null,
+      paidMinor, owedMinor, lateMinor, notInvoicedMinor: 0, bankMinor, tdsMinor, nextDue,
     };
   }
 
-  // Invoices still open, with what each has left to pay.
-  const open = totals
-    .filter((entry) => entry.invoice.status === "issued")
-    .map((entry) => ({ invoice: entry.invoice, remaining: Math.max(0, entry.invoice.totalMinor - entry.grossMinor), partPaid: entry.grossMinor > 0, late: isInvoiceLate(entry.invoice, now) }));
-  let owedMinor = sum(open.map((entry) => entry.remaining));
-  let lateMinor = sum(open.filter((entry) => entry.late).map((entry) => entry.remaining));
   let notInvoiced = notInvoicedMinor;
-  const first = open.slice().sort((a, b) => Date.parse(a.invoice.dueAt) - Date.parse(b.invoice.dueAt))[0];
-  let nextDue: DealMoneyFact["nextDue"] = first ? { invoiceId: first.invoice.id, amountMinor: first.remaining, dueAt: first.invoice.dueAt, kind: first.invoice.kind } : null;
 
   // Payment asked for at the deal level (no invoices): the whole fee is what is owed.
   if (live.length === 0 && deal.stage === "invoiced" && deal.amountMinor > 0) {

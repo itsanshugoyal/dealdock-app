@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   CLASSIFICATION_LABELS,
   DRAFT_CHIPS,
+  draftMarks,
   type MeasuredStyle,
   type StyleCard,
   type VoicePreviewResponse,
@@ -331,10 +332,21 @@ export async function voiceRoutes(app: FastifyInstance) {
       chips: parsed.data.chips,
       instruction: parsed.data.instruction,
     });
-    return {
-      body: result.body,
-      context: result.context ?? { rules: [], exemplars: [], offers: [], lessons: [], missingFacts: [] },
-    } satisfies VoicePreviewResponse;
+    const context = result.context ?? { rules: [], exemplars: [], offers: [], lessons: [], missingFacts: [] };
+    // Which words came from which fact, for the numbers in Studio's preview: read off the draft itself, never asked of the model.
+    const style = { ...creator.styleCard, ...creator.styleOverrides } as Partial<StyleCard>;
+    const spoken = (...values: Array<string | null | undefined>) => [...new Set(values.filter((value): value is string => typeof value === "string" && value.trim() !== ""))];
+    const measured = creator.measured ?? [];
+    const marks = context.leftToYou ? [] : draftMarks(result.body, {
+      rules: context.rules,
+      offers: (creator.offers ?? []).filter((offer) => context.offers.some((given) => given.id === offer.id)),
+      faqs: (creator.knowledge?.faqs ?? []).filter((faq) => context.knowledge?.includes(faq.question)),
+      greetings: spoken(style.greeting, ...measured.flatMap((item) => item.topOpeners)),
+      signoffs: spoken(style.signoff, ...measured.flatMap((item) => item.topSignoffs)),
+      rateCardUrl: creator.rateCardUrl ?? null,
+      missingFacts: context.missingFacts.filter((fact) => !/^\s*check\b/i.test(fact)),
+    });
+    return { body: result.body, context, marks } satisfies VoicePreviewResponse;
   });
 
   // ── Settings-era paths, same contract (moved here from routes/settings.ts) ──

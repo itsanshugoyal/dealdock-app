@@ -9,6 +9,7 @@ import type {
   DraftContextSummary,
   ExclusivityNote,
   InvoiceDto,
+  LeaveToMe,
   MeasuredStyle,
   OfferAddOns,
   StyleCard,
@@ -74,6 +75,8 @@ export interface CreatorContext {
   knowledge?: CreatorKnowledge | null;
   /** Brands from paid deals, for social proof. */
   pastBrands?: string[];
+  /** Leave to me (flag leaveToMe, decided by whoever loads the context): topics that get only the holding line. */
+  leaveToMe?: LeaveToMe | null;
 }
 
 export interface ClassifyInput {
@@ -152,6 +155,8 @@ export interface DraftInput {
    * leads): the comment is the thread's one inbound message. Ignored with `purpose`.
    */
   comment?: { keyword: string };
+  /** "Draft an answer anyway": this once, a topic the creator keeps is answered (Leave to me). */
+  answerAnyway?: boolean;
 }
 
 export interface DraftResult {
@@ -164,6 +169,8 @@ export interface DraftResult {
   context?: DraftContextSummary;
   /** Rule-check violations left after the single retry (a quality metric, never a blocker). */
   lintViolations?: string[];
+  /** The id of a topic the creator keeps, when the model saw one the rules missed (withLeaveToMe replaces the draft). */
+  leaveTopic?: string | null;
 }
 
 /** Deal terms read from a conversation for the creator to check before saving. Never saved by itself. */

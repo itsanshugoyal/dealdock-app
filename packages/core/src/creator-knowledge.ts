@@ -112,7 +112,8 @@ export function knowledgeFacts(knowledge: CreatorKnowledge, money: MoneyContext,
 }
 
 const STOP = new Set(["the", "a", "an", "and", "or", "you", "your", "do", "does", "is", "are", "to", "of", "for", "in", "on", "what", "how", "can", "i", "we", "it", "with", "me", "my", "hai", "kya", "ka", "ki", "ke"]);
-const tokens = (text: string) => new Set(text.toLowerCase().normalize("NFKD").split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 2 && !STOP.has(word)));
+/** The words of a text that carry meaning, for matching: lower case, three letters or more. */
+export const tokens = (text: string): Set<string> => new Set(text.toLowerCase().normalize("NFKD").split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 2 && !STOP.has(word)));
 
 /** The FAQs that match a message, best first: shared words between the message and the question (answers count half). */
 export function relevantFaqs(knowledge: CreatorKnowledge, message: string, limit = 3): CreatorKnowledge["faqs"] {

@@ -59,7 +59,10 @@ const PatchBody = z
     stage: z.enum(["agreed", "invoiced", "cancelled"]).optional(),
     /** A private reason, only when cancelling. */
     cancelReason: z.string().trim().max(300).nullish(),
+    /** Only when cancelling: issued invoices stay open, for work the brand will still pay for. */
+    keepInvoices: z.boolean().optional(),
   })
+  .refine((body) => body.keepInvoices === undefined || body.stage === "cancelled", { message: "keeping invoices goes with cancelling", path: ["keepInvoices"] })
   .refine((body) => body.cancelReason === undefined || body.stage === "cancelled", { message: "a reason goes with cancelling", path: ["cancelReason"] })
   .refine((body) => Object.values(body).some((value) => value !== undefined), "nothing to update");
 const PaidBody = Paid.extend({ idempotencyKey: IdempotencyKey });

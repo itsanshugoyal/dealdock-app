@@ -1,6 +1,8 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { isOrgReadOnly, resolveVoiceAccount, type OrgId } from "@dealdock/db";
+import type { FeatureName } from "@dealdock/core";
+import { FEATURE_DISABLED, isFeatureEnabled } from "./feature-flags";
 import { can, type PermissionAction } from "./permissions";
 
 /**
@@ -25,6 +27,13 @@ export function requirePermission(action: PermissionAction) {
     if (!can(req.auth.role, action)) {
       return reply.code(403).send({ error: "forbidden", action });
     }
+  };
+}
+
+/** Feature guard factory, after requireAuth: a feature that's off answers 404 feature_disabled, whoever asks. */
+export function requireFeature(feature: FeatureName) {
+  return async (_req: FastifyRequest, reply: FastifyReply) => {
+    if (!isFeatureEnabled(feature)) return reply.code(404).send(FEATURE_DISABLED);
   };
 }
 

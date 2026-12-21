@@ -4,7 +4,7 @@ import type { AiPipeline, ClassifyInput, DealSuggestionInput, DraftInput, DraftR
 import { mergeDealSuggestion, suggestDealHeuristically } from "./deal-suggestion";
 import { HEURISTIC_MODEL_VERSION } from "./heuristic-pipeline";
 import { classifyRead } from "./deal-read";
-import { buildClassifySystem, buildDealPrompt, buildDraftPrompt, CLASSIFY_READ_TOOL, CLASSIFY_TOOL, classifyUserText, DEAL_TOOL, DRAFT_TOOL, mergeMissingFacts, parseDraftToolInput, PROMPT_VERSION } from "./prompts";
+import { buildClassifySystem, buildDealPrompt, buildDraftPrompt, CLASSIFY_READ_TOOL, CLASSIFY_TOOL, classifyUserText, DEAL_TOOL, draftTool, mergeMissingFacts, parseDraftToolInput, PROMPT_VERSION } from "./prompts";
 import { lintDraft, lintRetryInstruction } from "./style-learning";
 
 /**
@@ -126,6 +126,7 @@ export class ClaudePipeline implements AiPipeline {
   async draft(input: DraftInput): Promise<DraftResult> {
     assertDraftAllowed(input);
     const prompt = buildDraftPrompt(input);
+    const tool = draftTool(input.creator);
     const generate = async (fix?: string) => {
       const response = await this.client.messages.create({
         model: this.draftModel,
@@ -135,8 +136,8 @@ export class ClaudePipeline implements AiPipeline {
           { type: "text", text: prompt.system[0] },
           { type: "text", text: prompt.system[1], cache_control: { type: "ephemeral" } },
         ],
-        tools: [DRAFT_TOOL],
-        tool_choice: { type: "tool", name: DRAFT_TOOL.name },
+        tools: [tool],
+        tool_choice: { type: "tool", name: tool.name },
         messages: [{ role: "user", content: fix ? `${prompt.user}\n\n${fix}` : prompt.user }],
       });
       const toolUse = response.content.find((b) => b.type === "tool_use");
@@ -159,6 +160,7 @@ export class ClaudePipeline implements AiPipeline {
       body: result.drafts[0]!,
       alternatives: prompt.variants > 1 ? result.drafts : [],
       context: { ...prompt.context, missingFacts: mergeMissingFacts(prompt.context.missingFacts, result.missingFacts) },
+      leaveTopic: result.leaveTopic,
       lintViolations: violations,
       modelVersion: this.draftModel,
       promptVersion: PROMPT_VERSION,

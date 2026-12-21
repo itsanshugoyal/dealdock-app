@@ -38,3 +38,6 @@ export * from "./repos/media";
 export * from "./repos/participants";
 export * from "./repos/comment-leads";
 export * from "./repos/knowledge";
+export * from "./repos/leave-to-me";
+export * from "./repos/creators";
+export * from "./repos/shortlists";

@@ -1,6 +1,6 @@
 import type { DealDto, InvoiceDto } from "./api-types";
 import { invoicePaidGrossMinor } from "./deal-view";
-import { dealOwedMinor, isDealOpen } from "./deals";
+import { dealOwedMinor, isMoneyOpen } from "./deals";
 
 /**
  * Revenue's rules (design guide 12 · E): which deals are owed, how each reads,
@@ -41,9 +41,9 @@ function openInvoices(deal: Pick<DealDto, "invoices">): InvoiceDto[] {
   return (deal.invoices ?? []).filter((invoice) => invoice.status === "issued").sort((a, b) => ms(a.dueAt) - ms(b.dueAt));
 }
 
-/** Open deals with money still owed and a fee above 0 (gifted deals never). One per deal. */
+/** Deals with money still owed and a fee above 0 (gifted deals never), a cancelled one with an invoice kept open included. One per deal. */
 export function owedDeals(deals: readonly DealDto[]): DealDto[] {
-  return deals.filter((deal) => isDealOpen(deal) && deal.amountMinor > 0 && dealOwedMinor(deal) > 0);
+  return deals.filter((deal) => isMoneyOpen(deal) && deal.amountMinor > 0 && dealOwedMinor(deal) > 0);
 }
 
 /** What an owed row says it is: "with GST" while an invoice (or its draft) is open, else the "fee". */

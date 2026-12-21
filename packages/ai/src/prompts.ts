@@ -1,4 +1,5 @@
 import {
+  activeLeaveTopics,
   ClassificationLabel,
   CURRENCY_CODES,
   knowledgeFacts,
@@ -34,7 +35,7 @@ import { draftScope, LENGTH_BUCKETS, ruleFamily, scopeRank, steeringText, type L
  * accuracy metrics are computed per version (ARCHITECTURE.md §5.2) — bump it
  * on ANY change to this file; CI runs evals on prompt changes (M2).
  */
-export const PROMPT_VERSION = "2.5.0-pipeline";
+export const PROMPT_VERSION = "2.6.0-pipeline";
 
 export const CLASSIFY_TOOL = {
   name: "classify_message",
@@ -173,6 +174,30 @@ export const DRAFT_TOOL = {
     required: ["drafts", "missingFacts"],
   },
 };
+
+/** The topic a reply is about, when the creator keeps some for themselves (Leave to me); "none" otherwise. */
+export const NO_LEAVE_TOPIC = "none";
+
+/** write_reply for this draft: with Leave to me on, it also says whether the message is about a topic the creator keeps. */
+export function draftTool(creator: Pick<CreatorContext, "leaveToMe">) {
+  const topics = creator.leaveToMe ? activeLeaveTopics(creator.leaveToMe) : [];
+  if (!topics.length) return DRAFT_TOOL;
+  return {
+    ...DRAFT_TOOL,
+    input_schema: {
+      ...DRAFT_TOOL.input_schema,
+      properties: {
+        ...DRAFT_TOOL.input_schema.properties,
+        leaveTopic: {
+          type: "string",
+          enum: [NO_LEAVE_TOPIC, ...topics.map((topic) => topic.id)],
+          description: "The <leave_to_creator> topic THEM asks about, or \"none\". Only when they want an answer, advice or a decision on it, never for a passing mention.",
+        },
+      },
+      required: [...DRAFT_TOOL.input_schema.required, "leaveTopic"],
+    },
+  };
+}
 
 /** Rules every draft follows, DM or email. */
 const DRAFT_RULES = `- Match the language mix of the conversation (Hinglish in, Hinglish out) unless their voice says otherwise.
@@ -484,6 +509,9 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
   // About you: the creator's own answers to what this message asks (retrieved like exemplars, per message).
   const faqs = creator.knowledge && !deal ? relevantFaqs(creator.knowledge, `${input.subject ?? ""} ${inboundText}`, 3) : [];
 
+  // Leave to me: what the rules in core missed, the model can still name; the answer is then replaced by the holding line.
+  const leave = !deal && !comment && creator.leaveToMe ? activeLeaveTopics(creator.leaveToMe) : [];
+
   const steering = steeringText(input.chips ?? [], input.instruction);
   const structureKey = scope === "nudge" ? "nudge" : label && STRUCTURE[label] ? label : "neutral";
   const task = [
@@ -542,6 +570,9 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
       : "",
     faqs.length
       ? ["<creator_answers>", "The creator's own answers to questions like this one. Use what fits, in their voice:", ...faqs.map((faq) => `Q: ${faq.question}\nA: ${faq.answer}`), "</creator_answers>"].join("\n")
+      : "",
+    leave.length
+      ? ["<leave_to_creator>", "The creator answers these themselves. If THEM asks about one, put its id in leaveTopic:", ...leave.map((topic) => `- ${topic.id}: ${quoteDm(topic.label, 60)}`), "</leave_to_creator>"].join("\n")
       : "",
     deal ? ["<deal>", "Agreed terms, confirmed by the creator. Copy amounts and dates exactly as written; never round or convert them.", ...facts, "</deal>"].join("\n") : "",
     task,
@@ -895,13 +926,14 @@ Always answer by calling record_deal exactly once.`;
 }
 
 /** Validate the model's write_reply call: trimmed, distinct, ≤ variants drafts; ≤ 3 short missing facts. */
-export function parseDraftToolInput(raw: unknown, variants: number): { drafts: string[]; missingFacts: string[] } {
-  const input = (raw ?? {}) as { drafts?: unknown; missingFacts?: unknown };
+export function parseDraftToolInput(raw: unknown, variants: number): { drafts: string[]; missingFacts: string[]; leaveTopic: string | null } {
+  const input = (raw ?? {}) as { drafts?: unknown; missingFacts?: unknown; leaveTopic?: unknown };
   const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
   const drafts = [...new Set(strings(input.drafts).map((d) => d.trim()).filter(Boolean))].slice(0, variants);
   if (drafts.length === 0) throw new Error("drafting: empty model response");
   const missingFacts = [...new Set(strings(input.missingFacts).map((f) => f.trim().slice(0, 120)).filter(Boolean))].slice(0, 3);
-  return { drafts, missingFacts };
+  const leaveTopic = typeof input.leaveTopic === "string" && input.leaveTopic !== NO_LEAVE_TOPIC ? input.leaveTopic : null;
+  return { drafts, missingFacts, leaveTopic };
 }
 
 /** Missing facts the reply type needs and the offers don't cover (deterministic; the heuristic pipeline's answer). */

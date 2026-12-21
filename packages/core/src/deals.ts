@@ -208,6 +208,14 @@ export function isDealOpen(deal: Pick<DealDto, "stage">): boolean {
   return deal.stage === "agreed" || deal.stage === "invoiced";
 }
 
+/**
+ * Money can still arrive on it: an open deal, or a cancelled one whose issued invoice was kept open on purpose ("they'll
+ * still pay for work done"). Lists of owed money use this; everything about the work itself uses isDealOpen.
+ */
+export function isMoneyOpen(deal: Pick<DealDto, "stage" | "invoices">): boolean {
+  return isDealOpen(deal) || (deal.stage === "cancelled" && (deal.invoices ?? []).some((invoice) => invoice.status === "issued"));
+}
+
 /** Open, with a due date that has passed. */
 export function isDealOverdue(deal: Pick<DealDto, "stage" | "dueAt">, now: Date | number): boolean {
   if (!isDealOpen(deal) || !deal.dueAt) return false;
@@ -256,12 +264,21 @@ export function byDealUrgency(a: Pick<DealDto, "dueAt" | "agreedAt">, b: Pick<De
   return (dueA === dueB ? 0 : dueA - dueB) || ms(b.agreedAt) - ms(a.agreedAt);
 }
 
+/** What's left to pay on the issued invoices (those past `dueBefore` only, when given). */
+function openInvoicesMinor(invoices: DealDto["invoices"], dueBefore = Infinity): number {
+  return (invoices ?? [])
+    .filter((invoice) => invoice.status === "issued" && (dueBefore === Infinity || ms(invoice.dueAt) < dueBefore))
+    .reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - (invoice.paidGrossMinor ?? 0)), 0);
+}
+
 /**
  * What the other side still owes on a deal: its unpaid invoices (tax included, as the brand pays
  * them) less any part that already arrived, plus any part of the fee not invoiced yet. Before any
- * invoice: the fee less what was already paid. Void invoices don't count.
+ * invoice: the fee less what was already paid. Void invoices don't count. A cancelled deal owes only
+ * what its kept-open invoices still ask for, never the rest of the fee.
  */
-export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | "invoices">): number {
+export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | "invoices"> & { stage?: DealStage }): number {
+  if (deal.stage === "cancelled") return openInvoicesMinor(deal.invoices);
   const invoices = (deal.invoices ?? []).filter((invoice) => invoice.status !== "void");
   if (invoices.length === 0) return Math.max(0, deal.amountMinor - (deal.paidMinor ?? 0));
   // A draft counts as owed at its total, as it will be once issued.
@@ -270,12 +287,31 @@ export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | 
   return unpaid + Math.max(0, deal.amountMinor - invoiced);
 }
 
-/** Today and Revenue totals over open deals, as dealOwedMinor counts them. One currency per org, so plain sums are safe. */
+/**
+ * "Owed to you", one meaning on every page: money asked for that hasn't arrived. That is what's left on the invoices
+ * sent; a deal with none counts its fee once payment was asked for at the deal level, or its own due date has passed.
+ * A fee agreed and not asked for yet is "agreed, not invoiced", never "owed".
+ */
+export function dealAskedMinor(deal: Pick<DealDto, "stage" | "dueAt" | "amountMinor" | "paidMinor" | "invoices">, now: Date | number): number {
+  if (!isMoneyOpen(deal)) return 0;
+  const sent = (deal.invoices ?? []).filter((invoice) => invoice.status !== "void" && invoice.status !== "draft");
+  if (sent.length > 0) return openInvoicesMinor(sent);
+  return deal.stage === "invoiced" || isDealOverdue(deal, now) ? Math.max(0, deal.amountMinor - (deal.paidMinor ?? 0)) : 0;
+}
+
+/** What is owed over open deals and kept-open invoices (dealAskedMinor), and the part that's late. One currency per org, so plain sums are safe. */
 export function owedTotals(deals: ReadonlyArray<Pick<DealDto, "stage" | "dueAt" | "amountMinor" | "paidMinor" | "invoices">>, now: Date | number) {
   let owedMinor = 0, overdueMinor = 0, openCount = 0, overdueCount = 0;
   for (const deal of deals) {
-    if (!isDealOpen(deal)) continue;
-    const owed = dealOwedMinor(deal);
+    if (!isMoneyOpen(deal)) continue;
+    const owed = dealAskedMinor(deal, now);
+    if (!isDealOpen(deal)) {
+      const late = openInvoicesMinor(deal.invoices, ms(now));
+      owedMinor += owed;
+      overdueMinor += late;
+      if (late > 0) overdueCount += 1;
+      continue;
+    }
     openCount += 1;
     owedMinor += owed;
     if (isDealOverdue(deal, now)) { overdueCount += 1; overdueMinor += owed; }

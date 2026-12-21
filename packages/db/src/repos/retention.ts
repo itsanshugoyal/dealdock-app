@@ -126,6 +126,7 @@ export async function backdateDeletionRequest(orgId: string, daysAgo: number) {
  */
 export async function seedDrillCoverageRows(orgId: string, igAccountId: string, seatId: string) {
   const inboxToken = `drill-token-${orgId}`;
+  const invoiceToken = `drill-invoice-${orgId}`;
   await prisma.$transaction(async (tx) => {
     const message = await tx.message.findFirst({ where: { orgId }, orderBy: { sentAt: "asc" } });
     if (!message) throw new Error("drill_needs_a_message");
@@ -183,7 +184,7 @@ export async function seedDrillCoverageRows(orgId: string, igAccountId: string, 
         supplier: { legalName: "Drill Creator", addressLines: [], city: null, state: null, country: "IN", email: null, phone: null, tax, pan: null, udyamNumber: null, sacCode: null, payment, timezone: "Asia/Kolkata", locale: "en-IN" },
         billTo: { name: "Drill Brand", addressLines: [], city: null, state: null, country: "IN", taxNumber: null },
         lines: [{ description: "drill deal", sacCode: null, quantity: 1, amountMinor: 100 }], taxes: [],
-        subtotalMinor: 100n, taxMinor: 0n, totalMinor: 100n, supplyType: "untaxed", status: "paid", paidAt: new Date(), createdBySeatId: seatId,
+        subtotalMinor: 100n, taxMinor: 0n, totalMinor: 100n, supplyType: "untaxed", status: "paid", paidAt: new Date(), linkToken: invoiceToken, createdBySeatId: seatId,
       },
     });
     await tx.ledgerEntry.create({
@@ -205,7 +206,11 @@ export async function seedDrillCoverageRows(orgId: string, igAccountId: string, 
   await prisma.leadEvent.create({
     data: { orgId, sourceId: source.id, externalId: "drill-payment", kind: "paid", amountMinor: 100n, currencyCode: "INR", payerName: "Drill Payer", occurredAt: new Date() },
   });
-  return { inboxToken };
+  // The team's note about a creator and a shortlist made for a brand: exported (without the link's token), then removed with the account.
+  await prisma.creatorNote.create({ data: { orgId, igAccountId, body: "drill note", idempotencyKey: `drill-note-${orgId}`, createdBySeatId: seatId } });
+  const shortlistToken = `drill-shortlist-${orgId}`;
+  await prisma.shortlist.create({ data: { orgId, token: shortlistToken, brandName: "Drill Brand", creators: [{ igAccountId, freeFrom: null }], expiresAt: new Date(Date.now() + 864e5), createdBySeatId: seatId } });
+  return { inboxToken, shortlistToken, invoiceToken };
 }
 
 /** Drill support: prove-it's-gone check after a hard delete. */
@@ -251,5 +256,7 @@ export async function countOrgResidue(orgId: string) {
     commentLeads: await prisma.commentLead.count({ where: { orgId } }),
     leadSources: await prisma.leadSource.count({ where: { orgId } }),
     leadEvents: await prisma.leadEvent.count({ where: { orgId } }),
+    creatorNotes: await prisma.creatorNote.count({ where: { orgId } }),
+    shortlists: await prisma.shortlist.count({ where: { orgId } }),
   };
 }

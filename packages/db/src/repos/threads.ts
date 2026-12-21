@@ -286,7 +286,14 @@ export async function resolveDraftContext(orgId: OrgId, generationContext: unkno
     offers: [...offers, ...inOrder(offerIds, offerRows, (row) => row.id)],
     lessons: strings(ctx.lessons),
     missingFacts: strings(ctx.missingFacts),
+    ...(Array.isArray(ctx.knowledge) ? { knowledge: strings(ctx.knowledge) } : {}),
+    ...leftToYouOf(ctx.leftToYou),
   };
+}
+
+/** Leave to me: the topic this draft left to the creator, read defensively. */
+function leftToYouOf(value: unknown): Pick<DraftContextSummary, "leftToYou"> {
+  return isRecord(value) && typeof value.id === "string" && typeof value.label === "string" ? { leftToYou: { id: value.id, label: value.label } } : {};
 }
 
 /**

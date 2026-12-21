@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import {
@@ -5,17 +6,20 @@ import {
   INVOICE_KINDS,
   invoiceProof,
   InvoicePartySchema,
+  publicInvoice,
   type BillingProfileDto,
   type BillingProfileResponse,
   type InvoiceDto,
   type InvoicePaidResponse,
   type InvoicesResponse,
+  type PublicInvoiceDto,
 } from "@dealdock/core";
 import {
   createInvoice,
   deleteDraftInvoice,
   getBillingProfile,
   getInvoice,
+  getInvoiceByLink,
   getInvoiceDealTerms,
   getInvoiceForDelivery,
   issueInvoice,
@@ -23,12 +27,13 @@ import {
   markInvoicePaid,
   markInvoiceReminded,
   markInvoiceSent,
+  setInvoiceLink,
   upsertBillingProfile,
   voidInvoice,
 } from "@dealdock/db";
 import { requireAuth } from "../auth";
 import { FEATURE_DISABLED, isFeatureEnabled } from "../feature-flags";
-import { AccountRef, requirePermission, requireWritable } from "../guards";
+import { AccountRef, requireFeature, requirePermission, requireWritable } from "../guards";
 import { invoiceFileName, renderInvoicePdf } from "../invoice-pdf";
 import { verifyInvoiceSignature } from "../media-sign";
 
@@ -51,6 +56,10 @@ const RemindedBody = z.object({ via: z.enum(["sent", "copied"]).optional() }).st
 const PaidBody = z.object({ receivedMinor: Minor.optional(), tdsMinor: Minor.optional(), paidAt: When.optional(), idempotencyKey: IdempotencyKey, close: z.boolean().optional() });
 /** A private reason for withdrawing the invoice: trimmed, at most 300 characters. */
 const VoidBody = z.object({ reason: z.string().trim().max(300).nullish() }).strict();
+
+/** An invoice link's token: 192 random bits, base64url (32 characters), like the rate card's. Anything else is a 404 without a database read. */
+export const newInvoiceToken = (): string => randomBytes(24).toString("base64url");
+const LINK_TOKEN = /^[A-Za-z0-9_-]{32}$/;
 
 export async function invoiceRoutes(app: FastifyInstance) {
   // Every route here (billing details, invoices, the signed PDF) is the Invoices feature; scoped to this plugin.
@@ -129,6 +138,41 @@ export async function invoiceRoutes(app: FastifyInstance) {
   app.post("/invoices/:id/sent", write, async (req) => {
     const { id } = req.params as { id: string };
     return (await markInvoiceSent(req.auth!.orgId, id, req.auth!.seatId)) satisfies InvoiceDto;
+  });
+
+  /** Copy invoice link (flag invoiceLinks): its private page, made once and kept. Nothing is sent, and it doesn't mark the invoice sent. 409 not_issued for a draft or void one. */
+  const link = { preHandler: [requireAuth, requireFeature("invoiceLinks"), requireWritable, requirePermission("close")] };
+  app.post("/invoices/:id/link", link, async (req) => {
+    const { id } = req.params as { id: string };
+    return (await setInvoiceLink(req.auth!.orgId, id, req.auth!.seatId, newInvoiceToken())) satisfies InvoiceDto;
+  });
+
+  /** Turn off invoice link: the old address never works again; copying makes a new one. */
+  app.delete("/invoices/:id/link", link, async (req) => {
+    const { id } = req.params as { id: string };
+    return (await setInvoiceLink(req.auth!.orgId, id, req.auth!.seatId, null)) satisfies InvoiceDto;
+  });
+
+  /** The invoice behind a link: no session, the token is the capability. Never cached, indexed or logged. */
+  const open = (max: number) => ({ logLevel: "silent", config: { rateLimit: { max, timeWindow: "1 minute" } } }) as const;
+  app.get("/public/invoices/:token", open(60), async (req, reply) => {
+    reply.header("cache-control", "no-store").header("x-robots-tag", "noindex, nofollow");
+    if (!isFeatureEnabled("invoiceLinks")) return reply.code(404).send(FEATURE_DISABLED);
+    const { token } = req.params as { token: string };
+    const invoice = LINK_TOKEN.test(token) ? await getInvoiceByLink(token) : null;
+    if (!invoice) return reply.code(404).send({ error: "not_found" });
+    const terms = await getInvoiceDealTerms(invoice.id);
+    return publicInvoice(invoice, terms ? invoiceProof(terms) : null) satisfies PublicInvoiceDto;
+  });
+
+  /** Its PDF; a void invoice has none, as with the signed link. */
+  app.get("/public/invoices/:token/pdf", open(20), async (req, reply) => {
+    reply.header("x-robots-tag", "noindex, nofollow");
+    if (!isFeatureEnabled("invoiceLinks")) return reply.code(404).send(FEATURE_DISABLED);
+    const { token } = req.params as { token: string };
+    const invoice = LINK_TOKEN.test(token) ? await getInvoiceByLink(token) : null;
+    if (!invoice || invoice.status === "void") return reply.code(404).send({ error: "not_found" });
+    return sendPdf(reply, invoice, "private, no-store");
   });
 
   /** One payment, one Revenue entry; the invoice closes once paid (or with Close it anyway), the deal once its paid invoices cover the fee. */

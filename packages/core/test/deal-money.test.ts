@@ -59,6 +59,12 @@ describe("the money fact", () => {
     expect(dealMoneyFact(gifted, NOW, GST)).toMatchObject({ state: "no_fee", totalMinor: 0, notInvoicedMinor: 0, owedMinor: 0 });
   });
 
+  it("cancelled with its invoice kept open still owes that invoice, and is late once its day passes", () => {
+    const kept = expoDeal({ stage: "cancelled" });
+    expect(dealMoneyFact(kept, NOW, GST)).toMatchObject({ state: "cancelled", paidMinor: 2_832_000, owedMinor: 6_608_000, lateMinor: 0, notInvoicedMinor: 0, nextDue: { amountMinor: 6_608_000 } });
+    expect(dealMoneyFact(kept, NOW + 17 * DAY, GST)).toMatchObject({ state: "cancelled", lateMinor: 6_608_000 });
+  });
+
   it("cancelled keeps what was paid and shows what was voided", () => {
     const cancelled = expoDeal({ stage: "cancelled", invoices: [expo.invoices![0]!, { ...expo.invoices![1]!, status: "void", voidedAt: ist("2026-12-15") }] });
     expect(dealMoneyFact(cancelled, NOW, GST)).toMatchObject({ state: "cancelled", paidMinor: 2_832_000, voidedMinor: 6_608_000, totalMinor: 9_440_000, owedMinor: 0, lateMinor: 0 });

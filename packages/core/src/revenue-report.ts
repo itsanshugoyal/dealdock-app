@@ -308,8 +308,15 @@ export function minorToDecimal(minor: number): string {
   return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
-export const MONTH_CSV_HEADER = "date,brand_or_client,creator,type,for,invoice,fee_inr,tds_inr";
-export const RANGE_CSV_HEADER = "date,brand_or_client,creator,type,for,invoice,fee_inr,gst_inr,invoice_total_inr,tds_inr";
+/** The money columns name the workspace's currency ("fee_inr", "fee_usd"): the amounts themselves carry no symbol. */
+export function monthCsvHeader(currency: string): string {
+  const code = currency.toLowerCase();
+  return `date,brand_or_client,creator,type,for,invoice,fee_${code},tds_${code}`;
+}
+export function rangeCsvHeader(currency: string): string {
+  const code = currency.toLowerCase();
+  return `date,brand_or_client,creator,type,for,invoice,fee_${code},gst_${code},invoice_total_${code},tds_${code}`;
+}
 
 /** "dealdock-revenue-2026-12.csv" */
 export function monthCsvName(month: string | null | undefined): string {

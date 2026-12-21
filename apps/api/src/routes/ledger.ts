@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { DEAL_TYPES, featureFlags, fiscalYearStartMonth, isValidRange, minorToDecimal, MONTH_CSV_HEADER, monthCsvName, RANGE_CSV_HEADER, rangeCsvName } from "@dealdock/core";
+import { DEAL_TYPES, featureFlags, fiscalYearStartMonth, isValidRange, minorToDecimal, monthCsvHeader, monthCsvName, rangeCsvHeader, rangeCsvName } from "@dealdock/core";
 import { deleteLedgerEntry, getDashboard, getLedger, getRevenueReport, revenueReportLines, updateLedgerEntry } from "@dealdock/db";
 import { requireAuth } from "../auth";
 import { FEATURE_DISABLED, isFeatureEnabled } from "../feature-flags";
@@ -66,7 +66,7 @@ export async function ledgerRoutes(app: FastifyInstance) {
     );
     const rows = all.flatMap((l) => l.entries);
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: ledger.timezone, year: "numeric", month: "2-digit", day: "2-digit" });
-    // Fees in rupees with 2 decimals, converted from paise at the end with integer maths.
+    // Fees in the workspace's currency with 2 decimals, converted from minor units at the end with integer maths.
     const lines = rows.map((e) =>
       [
         day.format(e.closedAt),
@@ -81,7 +81,7 @@ export async function ledgerRoutes(app: FastifyInstance) {
     );
     reply.header("content-type", "text/csv");
     reply.header("content-disposition", `attachment; filename=${monthCsvName(month)}`);
-    return [MONTH_CSV_HEADER, ...lines].join("\n");
+    return [monthCsvHeader(ledger.currencyCode), ...lines].join("\n");
   });
 
   // Revenue for a financial year, a quarter or any months, with the tax figures (flag revenueReports).
@@ -113,10 +113,11 @@ export async function ledgerRoutes(app: FastifyInstance) {
       money(line.invoiceTotalMinor),
       money(line.tdsMinor),
     ].map(csvCell).join(","));
-    const startMonth = fiscalYearStartMonth(lines[0]?.currencyCode ?? "INR");
+    const currency = lines[0]?.currencyCode ?? "INR";
+    const startMonth = fiscalYearStartMonth(currency);
     reply.header("content-type", "text/csv");
     reply.header("content-disposition", `attachment; filename=${rangeCsvName({ from, to }, startMonth)}`);
-    return [RANGE_CSV_HEADER, ...rows].join("\n");
+    return [rangeCsvHeader(currency), ...rows].join("\n");
   });
 
   // `features`: the feature-flag snapshot the web reads on every core refresh (the server decides, see AGENTS.md).

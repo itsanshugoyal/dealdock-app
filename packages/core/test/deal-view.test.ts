@@ -44,6 +44,9 @@ describe("deal pill", () => {
     const cancelled = { ...expo, stage: "cancelled" as const };
     expect(dealPill(cancelled, NOW)).toBe("cancelled");
     expect(nextUp(cancelled, NOW, ON)).toEqual([]);
+    // Its invoice was kept open: the only thing left to do is chase it, once it's late.
+    expect(nextUp(cancelled, NOW + 17 * 86_400_000, ON).map((item) => item.kind)).toEqual(["payment_late"]);
+    expect(nextUp({ ...cancelled, invoices: [] }, NOW + 17 * 86_400_000, ON)).toEqual([]);
   });
 
   it("paid in full shows Paid", () => expect(dealPill({ ...expo, stage: "paid" }, NOW)).toBe("paid"));
@@ -102,6 +105,13 @@ describe("Next up", () => {
     expect(rows[1]!.at).toBe(new Date(Date.parse(ist("2026-12-11")) + 7 * DAY).toISOString());
     expect(rows[1]!.at).toMatch(/^2026-12-18T/);
     expect(rows[0]).toMatchObject({ rank: 4, step: "approve", at: ist("2026-12-19", "18:00") });
+  });
+
+  it("counts \"in 3 days\" in the workspace's own days, so it doesn't change at midnight UTC", () => {
+    // 2 am in India on Wed 16 Dec is still Tue 15 Dec in UTC: Saturday's 6 pm post is three days away here, four there.
+    const early = Date.parse(ist("2026-12-16", "02:00"));
+    expect(nextUp(expo, early, { ...ON, timeZone: "Asia/Kolkata" })[0]).toMatchObject({ kind: "approval_blocks_post", pieceId: "reel2" });
+    expect(nextUp(expo, early, ON)[0]?.kind).not.toBe("approval_blocks_post");
   });
 
   it("an advance the terms ask for is a to-do only with invoices on", () => {

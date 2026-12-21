@@ -275,6 +275,7 @@ model Organization {
   audioAssets      AudioAsset[]
   billingProfiles  BillingProfile[]
   leadSources      LeadSource[]
+  shortlists       Shortlist[]
 }
 
 model User {
@@ -311,6 +312,10 @@ model Seat {
   pushSubs       PushSubscription[]
   draftFeedback  DraftFeedback[]
   speakingVoiceConsents SpeakingVoice[] @relation("SpeakingVoiceConsent")
+  looksAfter     IgAccount[]      @relation("LookedAfterBy")
+  covers         IgAccount[]      @relation("CoveredBy")
+  creatorNotes   CreatorNote[]
+  shortlists     Shortlist[]
 
   @@unique([orgId, userId])
   @@index([orgId])
@@ -359,6 +364,22 @@ model IgAccount {
   // Post detection (flag postDetection): when the API last read this account's recent posts.
   postsScannedAt            DateTime?
   postSuggestions           PostSuggestion[]
+
+  // Leave to me (flag leaveToMe): LeaveToMeSchema. Null until saved, which reads as the defaults.
+  leaveToMe                 Json?
+  // The new parts of the public link (flag brandPage): BrandPageSchema. Null shows none of them.
+  brandPage                 Json?
+  // Creators (flag creatorPages): this creator's own monthly goal, and who on the team looks after them. A label, never a permission.
+  monthlyGoalMinor          BigInt?
+  lookedAfterBySeatId       String?
+  // Someone covers while that person is away: calendar days in the workspace's time zone ("YYYY-MM-DD"), the last one included.
+  coverSeatId               String?
+  coverFrom                 String?
+  coverTo                   String?
+
+  lookedAfterBy Seat?             @relation("LookedAfterBy", fields: [lookedAfterBySeatId], references: [id], onDelete: SetNull)
+  coveredBy     Seat?             @relation("CoveredBy", fields: [coverSeatId], references: [id], onDelete: SetNull)
+  creatorNotes  CreatorNote[]
 
   org        Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner      IgAccount?           @relation("ChannelOwner", fields: [ownerAccountId], references: [id], onDelete: SetNull)
@@ -727,6 +748,8 @@ model Invoice {
   lastRemindedAt DateTime?
   // When the invoice link went out (a sent message, or Mark as sent).
   sentAt          DateTime?
+  // The invoice's private page, /invoice/<token>. Null: it has none, or it was turned off.
+  linkToken       String?      @unique
   // Reminders recorded, and how the last one went out.
   remindCount     Int          @default(0)
   lastRemindedVia ReminderVia?
@@ -794,6 +817,55 @@ model DealNote {
 
   @@unique([orgId, idempotencyKey])
   @@index([orgId, dealId, createdAt])
+}
+
+// ── Creators: the team's notes on a creator (flag creatorPages) ──────────
+
+/** Private to the team: never given to Docky, never shown to a brand. */
+model CreatorNote {
+  id              String    @id @default(cuid())
+  orgId           String
+  igAccountId     String
+  body            String
+  idempotencyKey  String
+  createdBySeatId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  igAccount IgAccount @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
+  createdBy Seat?     @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, igAccountId, createdAt])
+}
+
+// ── Shortlist for a brand: several creators on one private page (flag brandShortlist) ──
+
+model Shortlist {
+  id              String    @id @default(cuid())
+  orgId           String
+  /** The page's address (/s/<token>): whoever has it can read it, until it expires or is turned off. */
+  token           String    @unique
+  brandName       String
+  /** One line on what it's for ("2 reels and 3 stories in January"). */
+  note            String?
+  /** ShortlistCreatorSchema[]: which creators, in order, and the day each is free from. Never why. */
+  creators        Json
+  showPrices      Boolean   @default(true)
+  showNumbers     Boolean   @default(false)
+  /** The conversation it was made for, if any. */
+  threadId        String?
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdBySeatId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy Seat?        @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
 }
 
 // ── Brand review: a private link where a brand approves a draft (flag brandReview) ──

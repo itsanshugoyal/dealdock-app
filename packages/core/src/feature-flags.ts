@@ -80,6 +80,36 @@ export const FEATURE_FLAGS = {
     default: false,
     description: "Revenue › Year and tax: a financial year, a quarter or any months, revenue by brand with days to pay, GST charged and TDS withheld, and an export for a chartered accountant. Off until an accountant reviews the figures.",
   },
+  leaveToMe: {
+    env: "FEATURE_LEAVE_TO_ME_ENABLED",
+    default: false,
+    description: "Leave to me in Studio: on topics the creator keeps (contracts, payment disputes, legal, health, their own), the draft is only their holding line and the conversation is marked for them.",
+  },
+  creatorPages: {
+    env: "FEATURE_CREATOR_PAGES_ENABLED",
+    default: false,
+    description: "Creators redesign: the desk of creators, a page per creator with the manager's tools, and Your page on Solo and Studio. Off keeps the older All creators page.",
+  },
+  brandPage: {
+    env: "FEATURE_BRAND_PAGE_ENABLED",
+    default: false,
+    description: "More on the public rate card link: live posts, the next free date and brands worked with, each picked by the creator. Off until what it shows is reviewed.",
+  },
+  brandShortlist: {
+    env: "FEATURE_BRAND_SHORTLIST_ENABLED",
+    default: false,
+    description: "A shortlist of creators for one brand: a private page with their prices and free dates, made by a manager. Off until what it shows is reviewed.",
+  },
+  invoiceLinks: {
+    env: "FEATURE_INVOICE_LINKS_ENABLED",
+    default: false,
+    description: "Copy invoice link: a private page with one invoice, how to pay it and its PDF, that the creator pastes to the brand. Needs invoices. Off until what it shows is reviewed.",
+  },
+  dockyPage: {
+    env: "FEATURE_DOCKY_PAGE_ENABLED",
+    default: false,
+    description: "Docky's own page: everything he found, drafted and isn't sure of, what he's watching and what he writes from. Off keeps his finds on Today. Reads what other screens already load; no routes of its own.",
+  },
 } as const satisfies Record<string, { env: string; default: boolean; description: string }>;
 
 export type FeatureName = keyof typeof FEATURE_FLAGS;

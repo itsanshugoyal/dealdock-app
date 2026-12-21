@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  monthCsvHeader,
+  rangeCsvHeader,
   addMonths, buildRevenueReport, daysBetween, fiscalYearLabel, fiscalYearStart, fiscalYearStartMonth, isValidRange, monthsIn, presetOf, presetRange, rangeLabel,
   type ReportEntryRow,
 } from "../src/revenue-report";
@@ -92,5 +94,13 @@ describe("the revenue report", () => {
   it("counts whole days to pay, never negative", () => {
     expect(daysBetween("2026-11-01T10:00:00Z", "2026-12-01T09:00:00Z")).toBe(30);
     expect(daysBetween("2026-12-02T00:00:00Z", "2026-12-01T00:00:00Z")).toBe(0);
+  });
+});
+
+describe("the CSV headers", () => {
+  it("name the workspace's currency in the money columns", () => {
+    expect(monthCsvHeader("INR")).toBe("date,brand_or_client,creator,type,for,invoice,fee_inr,tds_inr");
+    expect(monthCsvHeader("USD")).toBe("date,brand_or_client,creator,type,for,invoice,fee_usd,tds_usd");
+    expect(rangeCsvHeader("INR")).toBe("date,brand_or_client,creator,type,for,invoice,fee_inr,gst_inr,invoice_total_inr,tds_inr");
   });
 });

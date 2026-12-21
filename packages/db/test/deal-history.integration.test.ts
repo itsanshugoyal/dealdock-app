@@ -72,6 +72,7 @@ describe.runIf(enabled)("a deal's history and notes", () => {
     const key = `${nonce}-note-1`;
     const note = await db.addDealNote(org, deal.id, seatId, { body: " Riya said the contract comes Monday ", idempotencyKey: key });
     expect(note).toMatchObject({ kind: "note", actor: "you", data: { body: "Riya said the contract comes Monday" }, noteId: expect.any(String) });
+    expect((await db.exportOrgArchive(org) as { dealNotes: unknown[] }).dealNotes).toMatchObject([{ dealId: deal.id, body: "Riya said the contract comes Monday" }]);
     expect(await db.addDealNote(org, deal.id, seatId, { body: "Riya said the contract comes Monday", idempotencyKey: key })).toEqual(note);
     await expect(db.addDealNote(org, deal.id, seatId, { body: "Something else", idempotencyKey: key })).rejects.toMatchObject({ status: 409 });
     await expect(db.addDealNote(org, deal.id, seatId, { body: "x".repeat(2001), idempotencyKey: `${nonce}-n2` })).rejects.toMatchObject({ status: 400 });

@@ -55,6 +55,8 @@ export interface InboxRow {
   dealRead: { extract: DealReadExtract; label: ClassificationLabel } | null;
   /** The latest live draft's missing facts ("your fee for a 90-minute team workshop"); empty without a draft. */
   draftMissingFacts: string[];
+  /** The latest live draft is only the creator's holding line (Leave to me): the topic is theirs to answer. Absent in older callers. */
+  draftLeftToYou?: boolean;
 }
 
 export interface InboxQuery {
@@ -222,8 +224,9 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       select: { label: true, routedTo: true, valueMinMinor: true, valueMaxMinor: true, createdAt: true, message: { select: { threadId: true } } },
     }),
     // Each thread's latest live draft (its existence is draftReady), with only the missing facts out of its context.
-    prisma.$queryRaw<Array<{ threadId: string; missingFacts: unknown }>>`
-      SELECT d."threadId", d."generationContext" -> 'missingFacts' AS "missingFacts"
+    prisma.$queryRaw<Array<{ threadId: string; missingFacts: unknown; leftToYou: boolean | null }>>`
+      SELECT d."threadId", d."generationContext" -> 'missingFacts' AS "missingFacts",
+        jsonb_typeof(d."generationContext" -> 'leftToYou') = 'object' AS "leftToYou"
       FROM unnest(${ids}::text[]) AS t("threadId")
       CROSS JOIN LATERAL (
         SELECT "threadId", "generationContext"
@@ -256,7 +259,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
   const now = query.now ?? new Date();
   const recentBy = groupByThread(recent);
   const inboundBy = new Map(latestInbound.map((message) => [message.threadId, message]));
-  const liveDraftBy = new Map(liveDrafts.map((row) => [row.threadId, row.missingFacts]));
+  const liveDraftBy = new Map(liveDrafts.map((row) => [row.threadId, row]));
   const readBy = new Map(reads.map((row) => [row.threadId, row]));
   const withAudio = new Set(audio.map((row) => row.threadId));
   const classificationsBy = groupByThread(classifications.map((row) => ({ ...row, threadId: row.message.threadId })));
@@ -304,7 +307,8 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       leadStage: thread.leadStage,
       lastOutboundAt: thread.lastOutboundAt,
       dealRead: storedRead(readBy.get(thread.id)),
-      draftMissingFacts: factList(liveDraftBy.get(thread.id)),
+      draftMissingFacts: factList(liveDraftBy.get(thread.id)?.missingFacts),
+      draftLeftToYou: liveDraftBy.get(thread.id)?.leftToYou === true,
     };
   });
   return { rows, nextCursor };

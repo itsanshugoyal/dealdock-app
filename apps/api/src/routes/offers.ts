@@ -113,7 +113,7 @@ export async function offerRoutes(app: FastifyInstance) {
    */
   app.get("/public/rate-cards/:token", { logLevel: "silent" }, async (req, reply) => {
     const { token } = req.params as { token: string };
-    const card = RATE_CARD_TOKEN.test(token) ? await getPublicRateCard(token, { stats: isFeatureEnabled("instagramProfileSync") }) : null;
+    const card = RATE_CARD_TOKEN.test(token) ? await getPublicRateCard(token, { stats: isFeatureEnabled("instagramProfileSync"), page: isFeatureEnabled("brandPage"), knowledge: isFeatureEnabled("creatorKnowledge") }) : null;
     reply.header("cache-control", "no-store").header("x-robots-tag", "noindex, nofollow");
     if (!card) return reply.code(404).send({ error: "not_found" });
     return card satisfies PublicRateCard;

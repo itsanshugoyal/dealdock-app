@@ -2,7 +2,8 @@ import { z } from "zod";
 import { DomainError } from "./errors";
 import type { CurrencyCode } from "./money";
 import { moneyInputValue } from "./money-input";
-import type { BillingProfileInput, InvoiceKind, InvoiceLine, InvoiceParty, InvoiceTaxLine, SupplyType, TaxKind } from "./api-types";
+import type { BillingProfileInput, InvoiceDto, InvoiceKind, InvoiceLine, InvoiceParty, InvoiceTaxLine, PaymentDetails, PublicInvoiceDto, SupplyType, TaxKind } from "./api-types";
+import type { InvoiceProof } from "./deals";
 
 /**
  * Invoices: the pure rules shared by the API, the PDF renderer and the web
@@ -415,6 +416,22 @@ export function amountInWords(minor: number, currency: CurrencyCode): string {
   const words = (n: number) => (n === 0 ? "Zero" : (currency === "INR" ? indianWords(n) : internationalWords(n)).join(" "));
   const fraction = cents ? ` and ${words(cents)} ${cents === 1 ? sub : subs}` : "";
   return currency === "INR" ? `Rupees ${words(major)}${fraction} Only` : `${words(major)} ${major === 1 ? unit : units}${fraction} Only`;
+}
+
+// ── An invoice's private page (flag invoiceLinks) ──────────────────────────
+
+const NO_PAYMENT: PaymentDetails = { upiId: null, bankName: null, accountName: null, accountNumber: null, ifsc: null, swift: null, iban: null, paymentLink: null };
+
+/** What the invoice's private page may show. Built field by field, so a new private field on InvoiceDto never reaches it by itself. */
+export function publicInvoice(invoice: InvoiceDto, proof: InvoiceProof | null): PublicInvoiceDto {
+  const dueMinor = invoice.status === "issued" ? Math.max(0, invoice.totalMinor - invoice.paidGrossMinor) : 0;
+  return {
+    number: invoice.number, status: invoice.status, title: invoice.title, issuedAt: invoice.issuedAt, dueAt: invoice.dueAt, currencyCode: invoice.currencyCode,
+    supplier: dueMinor > 0 ? invoice.supplier : { ...invoice.supplier, payment: NO_PAYMENT },
+    billTo: invoice.billTo, lines: invoice.lines, subtotalMinor: invoice.subtotalMinor, taxes: invoice.taxes, taxMinor: invoice.taxMinor, totalMinor: invoice.totalMinor,
+    supplyType: invoice.supplyType, placeOfSupply: invoice.placeOfSupply, declaration: invoice.declaration, notes: invoice.notes,
+    paidAt: invoice.paidAt, paidGrossMinor: invoice.paidGrossMinor, dueMinor, proof,
+  };
 }
 
 // ── UPI ────────────────────────────────────────────────────────────────────

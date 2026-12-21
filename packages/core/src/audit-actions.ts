@@ -56,11 +56,26 @@ export const AUDIT_ACTIONS = [
   "invoice.issued",
   "invoice.draft_deleted",
   "invoice.sent",
+  // The invoice's private page (flag invoiceLinks): made, and turned off
+  "invoice.link_created",
+  "invoice.link_turned_off",
   "billing.updated",
   // Offers
   "offer.created",
   "offer.updated",
   "knowledge.updated",
+  // Leave to me (flag leaveToMe): the topics the creator answers themselves
+  "leave_to_me.updated",
+  // Creators (flag creatorPages): the team's labels, goal and notes for one creator
+  "creator.goal_changed",
+  "creator.looked_after_changed",
+  "creator.cover_changed",
+  "creator.note_added",
+  "creator.note_deleted",
+  // What brands see (flags brandPage and brandShortlist)
+  "brand_page.updated",
+  "shortlist.created",
+  "shortlist.turned_off",
   "offer.deleted",
   // The private rate-card link: made (or replaced, which ends the old one) and turned off
   "rate_card.link_created",

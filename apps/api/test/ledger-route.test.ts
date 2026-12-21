@@ -13,6 +13,7 @@ describe("ledger route scope", { timeout: 30_000 }, () => {
     getLedger.mockResolvedValue({
       months: [{ month: "2026-01" }, { month: "2026-02" }],
       timezone: "Asia/Kolkata",
+      currencyCode: "USD",
       // 20:00 UTC on 14 Jan is 15 Jan in Kolkata: the CSV's date is the workspace's day.
       entries: [{ closedAt: new Date("2026-01-14T20:00:00Z"), handle: "buyer", counterpartyName: null, creatorHandle: "riya", dealType: "brand", dealTitle: null, invoiceNumber: "DM-2025-26-009", amountMinor: 12345, tdsMinor: 7, currencyCode: "USD", note: "=unsafe" }],
     });
@@ -24,8 +25,9 @@ describe("ledger route scope", { timeout: 30_000 }, () => {
     expect(getLedger).toHaveBeenCalledWith("org-a", "2026-01", "ig-a");
     expect(response.headers["content-disposition"]).toBe("attachment; filename=dealdock-revenue-2026-01.csv");
     const [header, line] = response.body.split("\n");
-    expect(header).toBe("date,brand_or_client,creator,type,for,invoice,fee_inr,tds_inr");
-    // Names fall back to the handle; amounts are rupees with 2 decimals, from paise by integer maths.
+    // The money columns name the workspace's own currency.
+    expect(header).toBe("date,brand_or_client,creator,type,for,invoice,fee_usd,tds_usd");
+    // Names fall back to the handle; amounts have 2 decimals, from minor units by integer maths.
     expect(line).toBe('"2026-01-15","buyer","riya","brand","\'=unsafe","DM-2025-26-009","123.45","0.07"');
     expect((await app.inject({ method: "GET", url: "/ledger?month=2026-99" })).statusCode).toBe(400);
     await app.close();

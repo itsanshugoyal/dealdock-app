@@ -1,6 +1,6 @@
 import type { DealDto } from "./api-types";
 import type { CurrencyCode } from "./money";
-import { dealOwedMinor, isDealOpen } from "./deals";
+import { dealOwedMinor, isMoneyOpen } from "./deals";
 
 /**
  * Payment noticed from messages (flag paymentDetection): a brand's "payment
@@ -134,7 +134,7 @@ export function matchPayment<D extends HintDeal>(
   if (!signal) return null;
   if (signal.currencyCode && signal.currencyCode !== currencyCode) return null;
   const at = Date.parse(message.at);
-  const open = deals.filter((deal) => isDealOpen(deal) && dealOwedMinor(deal) > 0 && Date.parse(deal.createdAt) <= at && !paidSince(deal, at));
+  const open = deals.filter((deal) => isMoneyOpen(deal) && dealOwedMinor(deal) > 0 && Date.parse(deal.createdAt) <= at && !paidSince(deal, at));
   const own = message.threadId ? open.filter((deal) => deal.threadId === message.threadId) : [];
   if (own.length > 0) {
     if (signal.amountMinor !== null) {

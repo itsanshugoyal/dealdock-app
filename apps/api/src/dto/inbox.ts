@@ -1,5 +1,6 @@
 import { nextStep, type InboxRow, type NextStepRead } from "@dealdock/core";
 import type { InboxRow as InboxRecord } from "@dealdock/db";
+import { isFeatureEnabled } from "../feature-flags";
 import { iso, replyWindowOf, toParticipant, toSource } from "./thread";
 
 /**
@@ -49,6 +50,7 @@ export function toInboxRow(row: InboxRecord, now: Date, humanAgentEnabled: boole
       nudgeDue: row.nudgeDue,
       read: row.scamReason ? null : read,
       missingFacts: row.draftMissingFacts,
+      leftToYou: row.draftLeftToYou && isFeatureEnabled("leaveToMe"),
     }),
   };
 }

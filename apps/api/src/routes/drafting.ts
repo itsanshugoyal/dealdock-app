@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { DRAFT_CHIPS, isDealOpen, type ClassificationLabel, type DraftChip, type DraftDto, type DraftKind, type DraftPurpose } from "@dealdock/core";
+import { DRAFT_CHIPS, isDealOpen, isMoneyOpen, type ClassificationLabel, type DraftChip, type DraftDto, type DraftKind, type DraftPurpose } from "@dealdock/core";
 import { chipEvidence, createPipeline, draftScope, generationContextOf, planRuleUpdates, retrieveVoiceContext } from "@dealdock/ai";
 import {
   applyVoiceLearning,
@@ -31,6 +31,8 @@ const DraftBody = z
     purpose: z.enum(DRAFT_PURPOSES).optional(),
     dealId: z.string().min(1).max(64).optional(),
     invoiceId: z.string().min(1).max(64).optional(),
+    // Leave to me: "Draft an answer anyway", this once.
+    answerAnyway: z.boolean().optional(),
   })
   .refine((body) => !body.purpose || body.dealId !== undefined, { message: "dealId is required with purpose", path: ["dealId"] })
   .refine((body) => (body.purpose === "invoice") === (body.invoiceId !== undefined), { message: "invoiceId goes with purpose invoice", path: ["invoiceId"] });
@@ -86,7 +88,7 @@ export async function draftingRoutes(app: FastifyInstance) {
     const thread = await getDraftThreadContext(auth.orgId, id);
     if (!thread) return reply.code(404).send({ error: "not_found" });
 
-    const { chips = [], instruction, variants = 1, purpose, dealId, invoiceId } = parsed.data;
+    const { chips = [], instruction, variants = 1, purpose, dealId, invoiceId, answerAnyway = false } = parsed.data;
     if (invoiceId && !isFeatureEnabled("invoices")) return reply.code(404).send(FEATURE_DISABLED);
     // The remaining reads are independent; retrieval reuses the consent the
     // creator context already loaded instead of reading the profile again.
@@ -107,8 +109,8 @@ export async function draftingRoutes(app: FastifyInstance) {
     if (invoiceId && invoice?.dealId !== dealId) return reply.code(404).send({ error: "not_found" });
     // A cover note goes with an invoice still owed: never one that was paid or withdrawn.
     if (invoice && invoice.status !== "issued") return reply.code(409).send({ error: "invoice_not_open" });
-    // A renewal pitches a brand that already paid; usage rights outlast the payment, so a usage note fits any deal not cancelled; every other job is for money still open.
-    const fits = (open: NonNullable<typeof deal>) => (purpose === "renewal" ? open.stage === "paid" : purpose === "usage_renewal" ? open.stage !== "cancelled" : isDealOpen(open));
+    // A renewal pitches a brand that already paid; usage rights outlast the payment, so a usage note fits any deal not cancelled; a reminder or a cover note fits an invoice kept open on a cancelled deal; every other job is for an open deal.
+    const fits = (open: NonNullable<typeof deal>) => (purpose === "renewal" ? open.stage === "paid" : purpose === "usage_renewal" ? open.stage !== "cancelled" : purpose === "payment_reminder" || purpose === "invoice" ? isMoneyOpen(open) : isDealOpen(open));
     if (deal && !fits(deal)) return reply.code(409).send({ error: purpose === "renewal" ? "deal_not_paid" : "deal_not_open" });
     if (!creator.voiceEnabled) return reply.code(409).send({ error: "voice_modeling_disabled" });
     if (ignored) return reply.code(409).send({ error: "handle_ignored" });
@@ -138,6 +140,7 @@ export async function draftingRoutes(app: FastifyInstance) {
       purpose,
       deal: deal ?? undefined,
       invoice: invoice ?? undefined,
+      answerAnyway,
       now,
       timezone: conversation?.timezone ?? thread.timezone,
       // A brand reply must not accept work that breaks an exclusivity this creator agreed elsewhere.

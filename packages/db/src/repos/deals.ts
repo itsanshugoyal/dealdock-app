@@ -291,7 +291,10 @@ async function recordRevenue(
   return entry.id;
 }
 
-/** Open deals by urgency (most overdue first), or every deal newest agreed first. Deleted ones never show. */
+/** Money can still arrive (core isMoneyOpen): an open deal, or a cancelled one whose invoice was kept open. */
+const MONEY_OPEN = { OR: [{ stage: { in: [...OPEN_DEAL_STAGES] } }, { stage: "cancelled", invoices: { some: { status: "issued" } } }] } satisfies Prisma.DealWhereInput;
+
+/** Deals with money still open by urgency (most overdue first), or every deal newest agreed first. Deleted ones never show. */
 export async function listDeals(
   orgId: OrgId,
   opts: { status: "open" | "all"; igAccountId?: string; threadId?: string },
@@ -302,7 +305,7 @@ export async function listDeals(
     where: {
       orgId,
       deletedAt: null,
-      ...(opts.status === "open" ? { stage: { in: [...OPEN_DEAL_STAGES] } } : {}),
+      ...(opts.status === "open" ? MONEY_OPEN : {}),
       ...(opts.threadId !== undefined ? { threadId: opts.threadId } : {}),
       ...(opts.igAccountId !== undefined ? { igAccountId: opts.igAccountId } : {}),
     },
@@ -479,10 +482,10 @@ export async function updateDeal(orgId: OrgId, dealId: string, seatId: string, i
     if (amountMinor !== undefined && amountMinor !== deal.amountMinor && deal.invoices.some((invoice) => invoice.status !== "void")) {
       throw new DomainError("deal_has_invoices", 409);
     }
-    // A cancelled deal must not leave an unpaid invoice standing as if the brand still owed it.
-    if (stage.stage === "cancelled" && deal.invoices.some((invoice) => invoice.status === "issued")) {
-      throw new DomainError("void_invoices_first", 409);
-    }
+    // A cancelled deal must not leave an unpaid invoice standing by accident: the person says to keep it, or voids it first.
+    if (input.keepInvoices !== undefined && input.stage !== "cancelled") throw new DomainError("keep_invoices_needs_cancelled_stage", 400);
+    const openInvoices = deal.invoices.filter((invoice) => invoice.status === "issued").length;
+    if (cancelling && openInvoices > 0 && !input.keepInvoices) throw new DomainError("void_invoices_first", 409);
 
     const updated = await tx.deal.update({
       where: { id: deal.id },
@@ -505,7 +508,7 @@ export async function updateDeal(orgId: OrgId, dealId: string, seatId: string, i
       action: cancelling ? "deal.cancelled" : "deal.updated",
       entityType: "deal",
       entityId: deal.id,
-      detail: cancelling ? { from: deal.stage, ...(cancelReason ? { reason: cancelReason } : {}) } : { fields: Object.keys(input), from: deal.stage, to: updated.stage },
+      detail: cancelling ? { from: deal.stage, ...(cancelReason ? { reason: cancelReason } : {}), ...(openInvoices > 0 ? { keptInvoices: openInvoices } : {}) } : { fields: Object.keys(input), from: deal.stage, to: updated.stage },
     });
     return toDealDto(updated);
   });
@@ -641,12 +644,17 @@ export async function updateDeliverable(
  */
 export async function listActiveExclusivities(orgId: OrgId, accountId: string, counterpartyHandle: string, now = new Date()): Promise<ExclusivityNote[]> {
   const igAccountId = await creatorAccountOf(orgId, accountId);
-  // shortcut: reads the creator's live deals and filters in memory; move the end date into a column if a creator reaches thousands of deals.
+  return exclusivitiesAgainst(await dealsWithTerms(orgId, igAccountId), { igAccountId, counterpartyHandle }, now);
+}
+
+/** The live deals an exclusivity can come from, for core exclusivitiesAgainst: one creator's, or every creator's. */
+export async function dealsWithTerms(orgId: OrgId, igAccountId?: string) {
+  // shortcut: reads live deals and filters in memory; move the end date into a column if a creator reaches thousands of deals.
   const rows = await prisma.deal.findMany({
-    where: { orgId, igAccountId, deletedAt: null, stage: { not: "cancelled" } },
+    where: { orgId, ...(igAccountId === undefined ? {} : { igAccountId }), deletedAt: null, stage: { not: "cancelled" } },
     select: { id: true, threadId: true, igAccountId: true, counterpartyHandle: true, counterpartyName: true, stage: true, terms: true, thread: { select: { participantHandle: true, participantName: true } } },
   });
-  const deals = rows.flatMap((row) => {
+  return rows.flatMap((row) => {
     try {
       return [{
         ...row,
@@ -658,7 +666,6 @@ export async function listActiveExclusivities(orgId: OrgId, accountId: string, c
       return []; // A deal whose stored terms no longer validate can't hold an exclusivity.
     }
   });
-  return exclusivitiesAgainst(deals, { igAccountId, counterpartyHandle }, now);
 }
 
 /** SYSTEM CONTEXT: the terms of the deal an invoice belongs to, for the PDF's proof of delivery. The caller already authorised the invoice. */
@@ -883,6 +890,23 @@ export async function markInvoiceSent(orgId: OrgId, invoiceId: string, seatId: s
   });
 }
 
+/**
+ * The invoice's private page (flag invoiceLinks): on with `token` (an existing link is kept), off with null, which ends
+ * the old address for good. Only an issued or paid invoice gets one: 409 not_issued. Nothing is sent.
+ */
+export async function setInvoiceLink(orgId: OrgId, invoiceId: string, seatId: string, token: string | null): Promise<InvoiceDto> {
+  await requireSeatInOrg(orgId, seatId);
+  return prisma.$transaction(async (tx) => {
+    const { deal, invoice } = await lockInvoice(tx, orgId, invoiceId);
+    if (token !== null && invoice.status !== "issued" && invoice.status !== "paid") throw new DomainError("not_issued", 409);
+    if ((token !== null) === (invoice.linkToken !== null)) return toInvoiceDto(invoice);
+    const saved = await tx.invoice.update({ where: { id: invoice.id }, data: { linkToken: token }, select: INVOICE_SELECT });
+    // The token itself is a capability: it never enters the audit log.
+    await writeAudit(tx, { orgId, seatId, action: token === null ? "invoice.link_turned_off" : "invoice.link_created", entityType: "invoice", entityId: invoice.id, detail: { dealId: deal.id, number: invoice.number } });
+    return toInvoiceDto(saved);
+  });
+}
+
 /** The invoice and its deal, locked; the deal must still be live. */
 async function lockInvoice(tx: Prisma.TransactionClient, orgId: OrgId, invoiceId: string) {
   const found = await tx.invoice.findFirst({ where: { id: invoiceId, orgId }, select: { dealId: true } });
@@ -940,8 +964,8 @@ export async function markInvoiceReminded(orgId: OrgId, invoiceId: string, seatI
  * Record one payment on an invoice and its Revenue entry. An invoice can hold several: "Only part arrived"
  * (close false, short of what is left) leaves it open; any other payment closes it. A part counts its
  * share of the fee; the closing payment counts what is left, so an invoice's payments add up to its fee
- * share exactly. The deal is paid once its paid invoices cover the fee. A retry with the same key
- * returns the same result.
+ * share exactly. The deal is paid once its paid invoices cover the fee; a cancelled deal whose invoice was
+ * kept open stays cancelled. A retry with the same key returns the same result.
  */
 export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: string, input: InvoicePaidRequest): Promise<InvoicePaidResponse> {
   await requireSeatInOrg(orgId, seatId);
@@ -957,7 +981,8 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
       if (invoice.status === "paid") throw new DomainError("invoice_already_paid", 409);
       if (invoice.status === "void") throw new DomainError("invoice_void", 409);
       if (invoice.status === "draft") throw new DomainError("not_issued", 409);
-      if (!isDealOpen(deal)) throw new DomainError("deal_not_open", 409);
+      // An invoice kept open on a cancelled deal can still be paid; the deal stays cancelled.
+      if (!isDealOpen(deal) && deal.stage !== "cancelled") throw new DomainError("deal_not_open", 409);
     }
     const others = invoice.payments.filter((part) => part.id !== retry?.id);
     const plan = planInvoicePayment(
@@ -1017,7 +1042,7 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
       return { invoice: toInvoiceDto(paid), deal: toDealDto(touched), payment: toPaymentDto(created) };
     }
     const invoiced = invoicePayments(deal.invoices.map((row) => (row.id === paid.id ? paid : row)));
-    const covered = invoiced.subtotalMinor >= minorUnitsToNumber(deal.amountMinor);
+    const covered = deal.stage !== "cancelled" && invoiced.subtotalMinor >= minorUnitsToNumber(deal.amountMinor);
     const dueAt = covered ? undefined : dueAfter(deal, invoice);
     const settled = covered
       ? await tx.deal.update({
@@ -1382,11 +1407,11 @@ const PAYMENT_MESSAGES_READ = 200;
 
 /**
  * Messages from the last PAYMENT_HINT_DAYS that read like a payment, each
- * matched to the open deal it most likely pays: one hint per deal, its
- * newest. Messages the creator said aren't payments stay out.
+ * matched to the deal it most likely pays (open, or cancelled with an invoice
+ * kept open): one hint per deal, its newest. Messages the creator said aren't payments stay out.
  */
 export async function listPaymentHints(orgId: OrgId, now = new Date()): Promise<PaymentHintDto[]> {
-  const deals = (await prisma.deal.findMany({ where: { orgId, deletedAt: null, stage: { in: [...OPEN_DEAL_STAGES] } }, select: DEAL_SELECT })).map(toDealDto);
+  const deals = (await prisma.deal.findMany({ where: { orgId, deletedAt: null, ...MONEY_OPEN }, select: DEAL_SELECT })).map(toDealDto);
   if (deals.length === 0) return [];
   const [messages, org] = await Promise.all([
     prisma.message.findMany({

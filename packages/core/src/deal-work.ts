@@ -44,11 +44,13 @@ export const DELIVERABLE_STATUS_TEXT: Record<DeliverableStatus, string> = {
 const rank = (status: DeliverableStatus) => DELIVERABLE_STATUSES.indexOf(status);
 
 /**
- * Where a deliverable is: its status, unless what it records is further on (marked posted, or
- * results added, from the posts sheet); an older deal without statuses reads from those alone.
+ * Where a deliverable is: its status, unless what it records is further on (marked posted from the
+ * posts sheet). Numbers alone don't make the results sent: that is the person's own "Mark sent". An
+ * older deal without statuses has no such mark, so there the numbers stand for it.
  */
 export function deliverableStatus(item: Pick<DealDeliverable, "status" | "done" | "metrics">): DeliverableStatus {
-  const recorded: DeliverableStatus = item.metrics && Object.values(item.metrics).some((value) => value !== null) ? "results" : item.done ? "posted" : "todo";
+  const counted = item.metrics != null && Object.values(item.metrics).some((value) => value !== null);
+  const recorded: DeliverableStatus = counted ? (item.status ? "posted" : "results") : item.done ? "posted" : "todo";
   return item.status && rank(item.status) >= rank(recorded) ? item.status : recorded;
 }
 

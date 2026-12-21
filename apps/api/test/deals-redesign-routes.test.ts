@@ -88,6 +88,11 @@ describe("private reasons", () => {
     expect((await patch({ stage: "cancelled", cancelReason: " Brand paused the campaign " })).statusCode).toBe(200);
     expect(db.updateDeal).toHaveBeenLastCalledWith("org_1", "deal_1", "seat_1", { stage: "cancelled", cancelReason: "Brand paused the campaign" });
     expect((await patch({ stage: "agreed", cancelReason: "no" })).statusCode).toBe(400);
+    // "Keep it open": only when cancelling.
+    expect((await patch({ stage: "cancelled", keepInvoices: true })).statusCode).toBe(200);
+    expect(db.updateDeal).toHaveBeenLastCalledWith("org_1", "deal_1", "seat_1", { stage: "cancelled", keepInvoices: true });
+    expect((await patch({ stage: "agreed", keepInvoices: true })).statusCode).toBe(400);
+    expect((await patch({ keepInvoices: true })).statusCode).toBe(400);
     expect((await patch({ cancelReason: "no" })).statusCode).toBe(400);
     expect((await patch({ stage: "cancelled", cancelReason: "x".repeat(301) })).statusCode).toBe(400);
     // Un-cancelling sends no reason: the repository clears both fields.

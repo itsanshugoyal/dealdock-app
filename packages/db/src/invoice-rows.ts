@@ -50,6 +50,7 @@ export const INVOICE_SELECT = {
   voidReason: true,
   lastRemindedAt: true,
   sentAt: true,
+  linkToken: true,
   remindCount: true,
   lastRemindedVia: true,
   payments: {
@@ -106,6 +107,7 @@ export function toInvoiceDto(row: InvoiceRow): InvoiceDto {
     voidReason: row.voidReason,
     lastRemindedAt: iso(row.lastRemindedAt),
     sentAt: iso(row.sentAt),
+    linkToken: row.linkToken,
     remindCount: row.remindCount,
     lastRemindedVia: row.lastRemindedVia,
     payments,

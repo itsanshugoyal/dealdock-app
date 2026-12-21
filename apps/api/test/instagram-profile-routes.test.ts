@@ -95,9 +95,9 @@ describe("the rate card as a media kit", () => {
 
   it("asks for the numbers on the public card only while the flag is on", async () => {
     await app.inject({ method: "GET", url: `/public/rate-cards/${TOKEN}` });
-    expect(db.getPublicRateCard).toHaveBeenLastCalledWith(TOKEN, { stats: false });
+    expect(db.getPublicRateCard).toHaveBeenLastCalledWith(TOKEN, expect.objectContaining({ stats: false }));
     vi.stubEnv("FEATURE_INSTAGRAM_PROFILE_SYNC_ENABLED", "true");
     await app.inject({ method: "GET", url: `/public/rate-cards/${TOKEN}` });
-    expect(db.getPublicRateCard).toHaveBeenLastCalledWith(TOKEN, { stats: true });
+    expect(db.getPublicRateCard).toHaveBeenLastCalledWith(TOKEN, expect.objectContaining({ stats: true }));
   });
 });

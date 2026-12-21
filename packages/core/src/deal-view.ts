@@ -1,5 +1,6 @@
 import type { DealDeliverable, DealDto, InvoiceDto, InvoiceKind } from "./api-types";
 import type { ReviewLinkDto } from "./brand-review";
+import { dayIn, daysApart } from "./calendar-days";
 import { deliverableStatus, isContentDeliverable } from "./deal-work";
 import { DELIVERABLE_STATUSES, RESULTS_AFTER_DAYS, STORY_RESULTS_AFTER_DAYS, isDealOpen, isDealOverdue, isStoryDeliverable } from "./deals";
 
@@ -11,9 +12,12 @@ import { DELIVERABLE_STATUSES, RESULTS_AFTER_DAYS, STORY_RESULTS_AFTER_DAYS, isD
 
 const DAY_MS = 86_400_000;
 const ms = (at: string | number): number => (typeof at === "number" ? at : Date.parse(at));
-const startOfUtcDay = (at: number) => Math.floor(at / DAY_MS) * DAY_MS;
-/** On or before the end of `now`'s UTC day, `days` days on. */
-const withinDays = (at: string, now: number, days: number) => Number.isFinite(ms(at)) && ms(at) < startOfUtcDay(now) + (days + 1) * DAY_MS;
+/**
+ * On or before the end of the calendar day `days` days after `now`'s, in the workspace's time zone: "in 3 days"
+ * here means what the deal page says, so a post at 6 pm three days on counts at any hour (UTC days were a day
+ * behind India until 5:30 am).
+ */
+const withinDays = (at: string, now: number, days: number, timeZone = "UTC") => Number.isFinite(ms(at)) && daysApart(dayIn(now, timeZone), dayIn(ms(at), timeZone)) <= days;
 
 export type DealPill = "to_make" | "with_brand" | "ready_to_post" | "live" | "waiting_payment" | "payment_late" | "paid" | "cancelled" | "done";
 
@@ -114,8 +118,9 @@ export function lateInvoices(deal: Pick<DealDto, "invoices">, now: number): Invo
 
 /** Money is late: a late invoice, or (with no invoices) an invoiced deal past its due date. */
 export function isMoneyLate(deal: DealDto, now: number): boolean {
-  if (deal.stage === "cancelled" || deal.stage === "paid") return false;
+  if (deal.stage === "paid") return false;
   if (lateInvoices(deal, now).length > 0) return true;
+  if (deal.stage === "cancelled") return false;
   return liveInvoices(deal).length === 0 && deal.stage === "invoiced" && isDealOverdue(deal, now);
 }
 
@@ -146,6 +151,8 @@ export interface NextUpItem {
 export interface DealViewFlags {
   invoices: boolean;
   brandReview: boolean;
+  /** The workspace's time zone, for "due today" and "in 3 days"; UTC when not given. */
+  timeZone?: string;
 }
 
 /** When a posted piece's results are due: its post date plus the deal's results days (a story 1 day), null while it isn't posted. */
@@ -204,10 +211,11 @@ const byRankThenDate = (a: NextUpItem, b: NextUpItem) => {
 /**
  * What the person should do next on this deal, at most three rows. Each piece
  * and each invoice appears once, under its lowest rank. Nothing to do still
- * returns one row; a cancelled deal returns none (07 · A2).
+ * returns one row; a cancelled deal returns none (07 · A2), unless an invoice
+ * kept open on it is late.
  */
 export function nextUp(deal: DealDto, now: number, opts: DealViewFlags): NextUpItem[] {
-  if (deal.stage === "cancelled") return [];
+  if (deal.stage === "cancelled") return lateInvoices(deal, now).map((invoice) => entry("payment_late", { at: invoice.dueAt, invoiceId: invoice.id })).sort(byRankThenDate).slice(0, 3);
   const items: NextUpItem[] = [];
   const reviewDeal = { reviews: opts.brandReview ? deal.reviews : undefined };
 
@@ -223,16 +231,16 @@ export function nextUp(deal: DealDto, now: number, opts: DealViewFlags): NextUpI
     const step = currentStep(deal, item, stage);
     const link = latestReview(reviewDeal, item.id);
     const candidates: NextUpItem[] = [];
-    if (step && (stage === "to_make" || stage === "ready_to_post" || stage === "live") && ms(step.at) < startOfUtcDay(now) + DAY_MS) {
+    if (step && (stage === "to_make" || stage === "ready_to_post" || stage === "live") && withinDays(step.at, now, 0, opts.timeZone)) {
       candidates.push(entry("piece_due", { at: step.at, pieceId: item.id, step: step.step }));
     }
     if (link?.status === "changes" && statusRank(deliverableStatus(item)) < statusRank("approved")) {
       candidates.push(entry("changes_asked", { at: link.decidedAt, pieceId: item.id, step: "share" }));
     }
-    if (stage === "with_brand" && item.goLiveAt && withinDays(item.goLiveAt, now, 3)) {
+    if (stage === "with_brand" && item.goLiveAt && withinDays(item.goLiveAt, now, 3, opts.timeZone)) {
       candidates.push(entry("approval_blocks_post", { at: item.goLiveAt, pieceId: item.id, step: "approve" }));
     }
-    if (stage === "ready_to_post" && item.goLiveAt && withinDays(item.goLiveAt, now, 7)) {
+    if (stage === "ready_to_post" && item.goLiveAt && withinDays(item.goLiveAt, now, 7, opts.timeZone)) {
       candidates.push(entry("post_soon", { at: item.goLiveAt, pieceId: item.id, step: "post" }));
     }
     if (step) candidates.push(entry("next_step", { at: step.at, pieceId: item.id, step: step.step }));

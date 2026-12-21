@@ -5,7 +5,7 @@ import { mergeDealSuggestion, suggestDealHeuristically } from "./deal-suggestion
 import { CHAT_VENDORS, groqStructured } from "./groq-client";
 import { HEURISTIC_MODEL_VERSION } from "./heuristic-pipeline";
 import { chatModel, type ChatVendor } from "./provider";
-import { buildClassifySystem, buildDealPrompt, buildDraftPrompt, CLASSIFY_READ_TOOL, CLASSIFY_TOOL, classifyUserText, DEAL_TOOL, DRAFT_TOOL, mergeMissingFacts, parseDraftToolInput, PROMPT_VERSION } from "./prompts";
+import { buildClassifySystem, buildDealPrompt, buildDraftPrompt, CLASSIFY_READ_TOOL, CLASSIFY_TOOL, classifyUserText, DEAL_TOOL, draftTool, mergeMissingFacts, parseDraftToolInput, PROMPT_VERSION } from "./prompts";
 import { lintDraft, lintRetryInstruction } from "./style-learning";
 import type { AiPipeline, ClassifyInput, DealSuggestionInput, DraftInput, DraftResult } from "./types";
 
@@ -13,7 +13,7 @@ const rawClassification = z.object({
   label: z.string(), confidence: z.number().finite(), language: z.string(),
   value_min_major: z.number().finite().nullable(), value_max_major: z.number().finite().nullable(), rationale: z.string(),
 });
-const rawDraft = z.object({ drafts: z.array(z.string()).min(1).max(3), missingFacts: z.array(z.string()) });
+const rawDraft = z.object({ drafts: z.array(z.string()).min(1).max(3), missingFacts: z.array(z.string()), leaveTopic: z.string().optional() });
 /** Groq, or OpenAI with vendor "openai": both speak chat completions with strict JSON schemas. */
 export class GroqPipeline implements AiPipeline {
   private classifyModel: string;
@@ -57,9 +57,10 @@ export class GroqPipeline implements AiPipeline {
     if (input.isIgnoredHandle) throw new Error("drafting is blocked for an ignored handle");
     if (input.voiceConsent === false) throw new Error("drafting is blocked because voice-model consent is disabled");
     const prompt = buildDraftPrompt(input);
+    const tool = draftTool(input.creator);
     const generate = async (fix?: string) => {
       const system = prompt.system.join("\n\n").replace("Always answer by calling write_reply exactly once.", "");
-      const raw = rawDraft.parse(await groqStructured({ model: this.draftModel, name: DRAFT_TOOL.name, schema: DRAFT_TOOL.input_schema, system,
+      const raw = rawDraft.parse(await groqStructured({ model: this.draftModel, name: tool.name, schema: tool.input_schema, system,
         user: fix ? `${prompt.user}\n\n${fix}` : prompt.user, maxTokens: 3072, temperature: 0.4, apiKey: this.apiKey, fetchImpl: this.fetchImpl, vendor: this.vendor }));
       return parseDraftToolInput(raw, prompt.variants);
     };
@@ -70,7 +71,7 @@ export class GroqPipeline implements AiPipeline {
       const retryViolations = lintDraft(retry.drafts[0]!, prompt.lint);
       if (retryViolations.length <= violations.length) { result = retry; violations = retryViolations; }
     }
-    return { body: result.drafts[0]!, alternatives: prompt.variants > 1 ? result.drafts : [], context: { ...prompt.context, missingFacts: mergeMissingFacts(prompt.context.missingFacts, result.missingFacts) }, lintViolations: violations, modelVersion: `${this.vendor}:${this.draftModel}`, promptVersion: this.version };
+    return { body: result.drafts[0]!, alternatives: prompt.variants > 1 ? result.drafts : [], context: { ...prompt.context, missingFacts: mergeMissingFacts(prompt.context.missingFacts, result.missingFacts) }, leaveTopic: result.leaveTopic, lintViolations: violations, modelVersion: `${this.vendor}:${this.draftModel}`, promptVersion: this.version };
   }
   /** Extraction at temperature 0 on the classify model; invalid fields fall back to the heuristic reading. */
   async suggestDeal(input: DealSuggestionInput): Promise<DealSuggestion> {

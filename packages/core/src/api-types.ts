@@ -8,6 +8,8 @@
  * are ISO-8601 strings; ids are opaque strings; nullable means "unknown".
  */
 import type { ClassificationLabel, ThreadState, DraftStatus } from "./index";
+import type { PublicBrandPage } from "./creators";
+import type { InvoiceProof } from "./deals";
 import type { CurrencyCode } from "./money";
 
 export type DealType = "brand" | "coaching" | "course" | "other";
@@ -207,6 +209,8 @@ export interface DraftContextSummary {
   missingFacts: string[];
   /** About you (flag creatorKnowledge): the FAQ answers and facts this draft was given. Absent on older drafts. */
   knowledge?: string[];
+  /** Leave to me (flag leaveToMe): the topic the creator answers themselves, so the draft is only their holding line. Absent on every other draft. */
+  leftToYou?: import("./leave-to-me").LeaveTopic;
 }
 
 /** GET/PUT /knowledge (flag creatorKnowledge): one creator account's About you, plus brands from their paid deals. */
@@ -313,6 +317,8 @@ export interface DraftRequest {
   dealId?: string;
   /** purpose "invoice": the issued invoice the cover note sends (its PDF is attached on send). */
   invoiceId?: string;
+  /** "Draft an answer anyway" on a message left to the creator (flag leaveToMe): this once, the topic is answered. */
+  answerAnyway?: boolean;
 }
 
 /** POST /threads/:id/draft/choose */
@@ -459,6 +465,8 @@ export interface VoicePreviewRequest {
 export interface VoicePreviewResponse {
   body: string;
   context: DraftContextSummary;
+  /** Which words came from which fact, where that can be shown (core draftMarks). Absent from an older API. */
+  marks?: import("./draft-marks").DraftMark[];
 }
 
 /** POST /voice/speaking — recorded in-app; base64 WAV/PCM. */
@@ -526,6 +534,8 @@ export interface PublicRateCard {
   offers: PublicRateCardOffer[];
   /** Flag instagramProfileSync, and only when the creator turned it on: their Instagram numbers, as a media kit. */
   stats?: PublicRateCardStats | null;
+  /** Flag brandPage, and only the parts the creator picked: posts, free dates and brands. Never amounts. */
+  page?: PublicBrandPage;
 }
 
 /** The media kit numbers on a public rate card: the creator's own public figures, never audience details. */
@@ -799,6 +809,8 @@ export interface DealUpdateRequest {
   stage?: Exclude<DealStage, "paid">;
   /** A private reason, only with stage "cancelled" (400 otherwise), at most 300 characters. */
   cancelReason?: string | null;
+  /** Only with stage "cancelled": its issued invoices stay open, because the brand will still pay for work done. Without it, an issued invoice refuses the cancel (409 void_invoices_first). */
+  keepInvoices?: boolean;
 }
 
 /** POST /deals/:id/paid — one Revenue entry for what its paid invoices left (the whole fee without invoices). 409 deal_has_open_invoices while an invoice is unpaid. */
@@ -1021,6 +1033,8 @@ export interface InvoiceDto {
   lastRemindedAt: string | null;
   /** When the invoice link went out (a sent message, or Mark as sent); null until then. */
   sentAt: string | null;
+  /** The invoice's private page, /invoice/<token> (flag invoiceLinks); null when it has none or it's off. */
+  linkToken?: string | null;
   /** Reminders recorded so far, and how the last one went (sent from the conversation, or copied). */
   remindCount: number;
   lastRemindedVia: "sent" | "copied" | null;
@@ -1030,6 +1044,18 @@ export interface InvoiceDto {
   paidGrossMinor: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * GET /public/invoices/:token (flag invoiceLinks): what the invoice's PDF prints, where it stands and what's left to
+ * pay. No ids, reminders, private reasons or TDS split, and no payment details once nothing is left to pay.
+ */
+export interface PublicInvoiceDto extends Pick<InvoiceDto,
+  "number" | "status" | "title" | "issuedAt" | "dueAt" | "currencyCode" | "supplier" | "billTo" | "lines" | "subtotalMinor" | "taxes" | "taxMinor" | "totalMinor"
+  | "supplyType" | "placeOfSupply" | "declaration" | "notes" | "paidAt" | "paidGrossMinor"> {
+  /** Left to pay: 0 once paid or void. */
+  dueMinor: number;
+  proof: InvoiceProof | null;
 }
 
 /** One payment on an invoice; deleting its ledger entry undoes it. */

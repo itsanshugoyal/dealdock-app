@@ -32,6 +32,8 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres sa
 
   beforeAll(async () => {
     process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+    // The gate strips every TOKEN variable, so the Gmail tests bring their own throwaway key.
+    process.env.TOKEN_ENCRYPTION_KEY ??= "11".repeat(32);
     vi.resetModules();
     db = await import("../src/index");
     ({ prisma } = await import("../src/client"));
@@ -141,6 +143,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres sa
       ledger: 0, audit: 0, subs: 0, billingEvents: 0, ignores: 0, outbox: 0, webhookScopes: 0, voice: 0, checkpoints: 0, pushes: 0,
       voiceRules: 0, draftFeedback: 0, offers: 0, speakingVoices: 0, audioAssets: 0,
       deals: 0, invoices: 0, billingProfiles: 0, commentLeads: 0, leadSources: 0, leadEvents: 0,
+      creatorNotes: 0, shortlists: 0,
     });
   });
   it("refuses invalid region settings without breaking the existing workspace calendar", async () => {
