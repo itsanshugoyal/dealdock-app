@@ -25,6 +25,10 @@ describe("next human reply", () => {
     expect(result?.thread.id).toBe("soon-big");
     expect(result?.reason).toBe("closing_soon");
   });
+  it("recommends email: its inbox is not an Instagram connection and has no reply window", () => {
+    const email = thread("email", 0, 90_000, { igAccountId: "inbox-1", channel: "email", replyWindow: { ...computeReplyWindow(null, new Date(now), false), status: "none" } } as Partial<DemoThread>);
+    expect(nextReply([thread("small", 12, 10_000), email], accounts, now)?.thread.id).toBe("email");
+  });
   it("falls back to the highest value actionable conversation", () => {
     expect(nextReply([thread("small", 12, 10_000), thread("big", 18, 90_000)], accounts, now)?.thread.id).toBe("big");
   });

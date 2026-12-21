@@ -34,7 +34,7 @@ export function dueWords(at: string | number, now: number, locale: string, timeZ
 }
 
 /** "1 reel" reads "Reel" in a sentence; "2 stories" stays as it is. */
-function deliverableName(label: string): string {
+export function deliverableName(label: string): string {
   const text = label.trim().replace(/^(?:1|one|a|an)\s+/i, "");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -78,10 +78,11 @@ export function dealPrimaryAction(deal: Pick<DealDto, "stage" | "dueAt" | "creat
 }
 
 /** Revenue's money action on an owed deal: its open invoice, the balance after an advance, or the deal itself (always, with Invoices off). */
-export function owedAction(deal: Pick<DealDto, "invoices">, invoices = true): "invoice_paid" | "balance" | "paid" {
+export function owedAction(deal: Pick<DealDto, "invoices">, invoices = true): "invoice_paid" | "balance" | "invoice" | "paid" {
   if (!invoices) return "paid";
   if (openInvoice(deal)) return "invoice_paid";
-  return liveInvoices(deal).length ? "balance" : "paid";
+  // Nothing billed yet: the invoice comes first ("Mark paid" stays beside it for brands that pay without one).
+  return liveInvoices(deal).length ? "balance" : "invoice";
 }
 
 /* ── Invoices ──────────────────────────────────────────────────────────── */
@@ -134,7 +135,8 @@ export function invoiceDueDefault(kind: InvoiceKind, deal: Pick<DealDto, "dueAt"
  * email address as it is); for a deal agreed outside DealDock, what was typed.
  */
 export function dealWith(deal: Pick<DealDto, "counterpartyHandle" | "counterpartyName" | "threadId">): string {
-  return deal.threadId ? atHandle(deal.counterpartyHandle) : deal.counterpartyName?.trim() || deal.counterpartyHandle;
+  // The brand's name when the deal has one, even with a conversation (the handle then shows beside it, in the deal's meta line).
+  return deal.counterpartyName?.trim() || (deal.threadId ? atHandle(deal.counterpartyHandle) : deal.counterpartyHandle);
 }
 
 /**

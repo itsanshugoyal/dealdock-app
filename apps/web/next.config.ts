@@ -3,6 +3,8 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // The dev badge sat on the account menu at the sidebar's foot; compile and runtime errors still show without it.
+  devIndicators: false,
   transpilePackages: ["@dealdock/core"],
   // The product app is never indexed: the header also covers non-HTML responses the meta tag can't. No nofollow: the
   // public front page's policy and pricing links stay followable for Paddle's domain review.

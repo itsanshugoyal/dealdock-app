@@ -38,7 +38,7 @@ export default function WelcomePage() {
       </header>
 
       <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 md:px-8">
-        <HeroCard glow="both" glowSize="lg" className="px-6 py-10 md:px-12 md:py-14">
+        <HeroCard glow="brand" cool glowSize="lg" className="px-6 py-10 md:px-12 md:py-14">
           <h1 className="max-w-2xl text-display-xl text-balance">Money in your DMs, answered in your voice.</h1>
           <p className="mt-4 max-w-xl text-body text-on-hero/75">
             DealDock is for creators, coaches and the teams behind them. It finds the brand deals and paying leads in your

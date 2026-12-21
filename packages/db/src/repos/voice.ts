@@ -28,9 +28,12 @@ export async function resolveVoiceAccount(orgId: OrgId, igAccountId?: string | n
   }
   // The default is a creator's own account, never a channel inbox (Gmail) it owns.
   const creators = { orgId, ownerAccountId: null, NOT: { platform: "email" as const } };
+  // A creator who started with Gmail has only that inbox, owned by no one: it is their account.
+  const ownerless = { orgId, ownerAccountId: null, platform: "email" as const, status: { not: "disconnected" as const } };
   return (
     (await prisma.igAccount.findFirst({ where: { ...creators, status: "active" }, orderBy, select })) ??
-    (await prisma.igAccount.findFirst({ where: creators, orderBy, select }))
+    (await prisma.igAccount.findFirst({ where: creators, orderBy, select })) ??
+    (await prisma.igAccount.findFirst({ where: ownerless, orderBy, select }))
   );
 }
 

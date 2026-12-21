@@ -64,8 +64,11 @@ export function startOutboxDispatcher() {
         jobId: createHash("sha256").update(leased.dedupeKey).digest("hex"),
         removeOnComplete: true,
         removeOnFail: { age: 3600 },
-        // Learning is a side effect of a send that already happened, and a comment lead's job is idempotent: retry transient failures.
-        ...(queue === voiceLearning || queue === commentLeads ? { attempts: PIPELINE_JOB_OPTIONS.attempts, backoff: PIPELINE_JOB_OPTIONS.backoff } : {}),
+        // Every kind is safe to retry: ingestion dedupes on the message id, learning is a side effect of a send
+        // that already happened, a comment lead's job is idempotent, and a classification upserts its row (a later
+        // success replaces the review-queue placeholder, F2). Without retries one transient failure loses a message.
+        attempts: PIPELINE_JOB_OPTIONS.attempts,
+        backoff: PIPELINE_JOB_OPTIONS.backoff,
       }));
       await completeOutboxEvent(leased.id);
       return true;

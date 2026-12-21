@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   amountInWords,
   BillingProfileInputSchema,
+  closingRevenueMinor,
+  partRevenueMinor,
   computeInvoice,
   defaultInvoiceDueAt,
   formatInvoiceNumber,
@@ -17,6 +19,7 @@ import {
   isValidPan,
   isValidUpiId,
   percentOfMinor,
+  planInvoicePayment,
   upiPayUrl,
 } from "../src/invoices";
 import { dealRevenueMinor, owedTotals } from "../src/deals";
@@ -309,5 +312,72 @@ describe("document money", () => {
     expect(formatMoneyFixed(123_456_789, { currency: "USD" })).toBe("$1,234,567.89");
     expect(formatMoneyFixed(9_007_199_254_740_991, { currency: "EUR", locale: "en-IE" })).toBe("€90,071,992,547,409.91");
     expect(formatMoneyFixed(5, { currency: "AED" })).toBe("AED 0.05");
+  });
+});
+
+describe("part payments", () => {
+  const balance = { subtotalMinor: 5_600_000, totalMinor: 6_608_000 };
+
+  it("counts a part's fee share rounded down, and the closing payment takes the rest", () => {
+    expect(partRevenueMinor(3_000_000, balance)).toBe(2_542_372);
+    expect(closingRevenueMinor(6_608_000, 1_008_000, 2_542_372)).toBe(3_057_628);
+    // Review focus 1: the revenue across all its payments is its subtotal, exactly.
+    expect(2_542_372 + 3_057_628).toBe(balance.subtotalMinor);
+  });
+
+  it("adds up to the subtotal for any split, and a single payment is today's number", () => {
+    for (const first of [1, 99, 1_234_567, 3_303_999, 6_607_999]) {
+      const part = partRevenueMinor(first, balance);
+      expect(part + closingRevenueMinor(balance.totalMinor, 1_008_000, part)).toBe(balance.subtotalMinor);
+    }
+    expect(closingRevenueMinor(6_608_000, 1_008_000, 0)).toBe(invoiceRevenueMinor({ taxMinor: 1_008_000 }, { receivedMinor: 6_048_000, tdsMinor: 560_000 }));
+  });
+
+  it("never goes negative, and refuses bad input", () => {
+    expect(closingRevenueMinor(500_000, 1_008_000, 0)).toBe(0);
+    expect(partRevenueMinor(0, balance)).toBe(0);
+    expect(partRevenueMinor(100, { subtotalMinor: 0, totalMinor: 0 })).toBe(0);
+    expect(() => partRevenueMinor(-1, balance)).toThrow(RangeError);
+    expect(() => partRevenueMinor(1.5, balance)).toThrow(RangeError);
+  });
+});
+
+describe("planInvoicePayment", () => {
+  const balance = { totalMinor: 6_608_000, subtotalMinor: 5_600_000, taxMinor: 1_008_000 };
+
+  it("a payment with no earlier parts is today's: it closes, received defaults to the total less TDS", () => {
+    expect(planInvoicePayment(balance, [], { tdsMinor: 560_000 })).toEqual({ receivedMinor: 6_048_000, tdsMinor: 560_000, grossMinor: 6_608_000, remainingMinor: 6_608_000, closes: true, revenueMinor: 5_600_000 });
+    expect(planInvoicePayment(balance, [], {})).toMatchObject({ receivedMinor: 6_608_000, tdsMinor: null, closes: true, revenueMinor: 5_600_000 });
+  });
+
+  it("Only part arrived keeps it open and counts the part's share; the rest closes it at exactly the subtotal", () => {
+    const part = planInvoicePayment(balance, [], { receivedMinor: 3_000_000, close: false });
+    expect(part).toMatchObject({ closes: false, grossMinor: 3_000_000, remainingMinor: 6_608_000, revenueMinor: 2_542_372 });
+    const rest = planInvoicePayment(balance, [{ receivedMinor: 3_000_000, tdsMinor: null, revenueMinor: part.revenueMinor }], { close: false });
+    // The default received is what is left, which covers it, so even close:false closes.
+    expect(rest).toMatchObject({ closes: true, receivedMinor: 3_608_000, remainingMinor: 3_608_000, revenueMinor: 3_057_628 });
+    expect(part.revenueMinor + rest.revenueMinor).toBe(balance.subtotalMinor);
+  });
+
+  it("a second part that covers the rest closes it, whatever it is called", () => {
+    const first = { receivedMinor: 3_000_000, tdsMinor: null, revenueMinor: 2_542_372 };
+    // ₹30,080 + ₹6,000 TDS = the ₹36,080 left.
+    expect(planInvoicePayment(balance, [first], { receivedMinor: 3_008_000, tdsMinor: 600_000, close: false })).toMatchObject({ closes: true, revenueMinor: 3_057_628 });
+    // A smaller second part stays a part.
+    expect(planInvoicePayment(balance, [first], { receivedMinor: 1_000_000, close: false })).toMatchObject({ closes: false });
+  });
+
+  it("Close it anyway closes a short payment and counts what was paid, less the tax", () => {
+    const first = { receivedMinor: 3_000_000, tdsMinor: null, revenueMinor: 2_542_372 };
+    const closing = planInvoicePayment(balance, [first], { receivedMinor: 1_000_000 });
+    expect(closing).toMatchObject({ closes: true, grossMinor: 1_000_000 });
+    expect(closing.revenueMinor).toBe(4_000_000 - 1_008_000 - 2_542_372);
+  });
+
+  it("refuses an empty payment, one below its tax, and bad amounts", () => {
+    expect(() => planInvoicePayment(balance, [], { receivedMinor: 0 })).toThrow("payment_must_be_positive");
+    expect(() => planInvoicePayment(balance, [], { receivedMinor: 500_000 })).toThrow("payment_too_small");
+    expect(() => planInvoicePayment(balance, [], { receivedMinor: -1 })).toThrow("receivedMinor_must_be_a_non_negative_safe_integer");
+    expect(() => planInvoicePayment(balance, [], { tdsMinor: 1.5 })).toThrow("tdsMinor_must_be_a_non_negative_safe_integer");
   });
 });

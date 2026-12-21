@@ -97,6 +97,8 @@ dealdock-app/
 | `packages/messaging` | Provider abstraction: `fetchThreads`, `fetchMessages`, `sendMessage`, `subscribeWebhooks`, `verifyWebhook` | Business logic, persistence |
 | `packages/ai` | Prompt assembly, model calls, confidence scoring, eval harness | Persistence (returns results; worker persists) |
 
+**Web screens without routes of their own (21 December).** Docky's page (`/docky`, flag `dockyPage`, default off) reads only what Today already loads (the snapshot, deals, payment hints, post questions, comment leads) and opens the same sheets and conversations; while the flag is off the page sends anyone to Today's finds, and there is nothing on the API to gate. Studio's Workbench (`/voice`) uses the existing voice routes: Try a reply is `POST /voice/preview` (auth, writable, `send` permission), which returns a draft, the context it used and where each fact shows in the draft (`marks`, worked out by core `draftMarks` from the words, never asked of the model), and stores nothing; "Brands asked, Docky didn't know" is worked out in the web from the inbox rows' next step (`set_price`, `fill_details`). See DESIGN.md §4.12–4.14.
+
 ---
 
 ## 3. Data model
@@ -134,6 +136,12 @@ Organization ─┬─< Seat >── User (Clerk identity)
 **`Draft`** — `threadId`, `messageId` (the message being replied to), `body`, `version` (regenerations increment), `status` (`ready` | `edited` | `sent` | `discarded`), `editDistance` (Levenshtein, computed at send — voice-fidelity metric §6.4), `modelVersion`, `sentAt`, `sentBySeatId`.
 
 **`LedgerEntry`** — the product's soul (PRD §6.7). `threadId`, `dealType`, `amountMinor`, `currencyCode` (denormalized from org at write time — org currency changes never rewrite history), `closedAt`, `createdBySeatId`, `note`, soft-delete via `deletedAt` (refund handling). Monthly rollups computed, not stored.
+
+**`InvoicePayment`, `DealNote` (deals redesign, 17 December)** — `InvoicePayment` is one payment against one invoice (`invoiceId`, `amountMinor` received, `tdsMinor` withheld, `receivedAt`, `via`): an invoice is paid when its payments plus TDS cover its total, so an advance can arrive in parts and "Reached your bank" and "TDS they held" are sums over rows, never stored totals. A void is refused (`409 invoice_has_payments`) while payments exist. `DealNote` is a private, org-scoped note on a deal (`dealId`, `seatId`, `body`), edited and deleted by its author. Both are behind `dealsWorkspace`; the invoice routes keep their own `invoices` flag.
+
+**Invoice links and kept invoices (21 December)** — `Invoice.linkToken` (unique, 192 random bits, null until the creator copies the link; flag `invoiceLinks`) opens that one invoice to anyone who has it. Making or turning off a link is in the audit log without the token, and the workspace export leaves it out. The public answer (`publicInvoice` in core) has no ids, notes on the deal or other invoices, and its PDF's payment QR asks only for what's left. Cancelling a deal still refuses to leave an unpaid invoice standing by accident (`409 void_invoices_first`) unless the request says `keepInvoices: true`; the deal is then `cancelled` while its invoice stays `issued`, counts in Owed to you, and can be paid.
+
+**Creators (20 December)** — `IgAccount` gains `leaveToMe` (JSONB: topics the creator keeps and their holding line), `brandPage` (JSONB: the posts, free date and brands picked for the public link), `monthlyGoalMinor`, `lookedAfterBySeatId` and a cover (`coverSeatId`, `coverFrom`, `coverTo`). Who looks after a creator is a label, never a permission. **`CreatorNote`** is a note for the team about one creator (`idempotencyKey`, soft-deleted); it is never put in a prompt and never shown to a brand. **`Shortlist`** is a private link for one brand: `token` (192 random bits), `creators` (JSONB: account ids with the first free day, worked out when it was made), `showPrices`, `showNumbers`, `expiresAt` (30 days), `revokedAt`.
 
 **`PushSubscription`** — per seat: Web Push endpoint + keys (VAPID), `notificationPrefs` (high-value DM / nudge due / weekly summary, individually toggleable — PRD §6.8), `quietHours` derived from org timezone.
 
@@ -269,14 +277,28 @@ REST, JSON, zod-validated at the boundary, typed client generated into `packages
 POST   /webhooks/instagram          # Meta webhook (signature-verified, unauthenticated)
 POST   /webhooks/razorpay           # billing events (signature-verified)
 
+GET    /deals/:id/history           # one deal's history, newest first: payments, invoices, brand answers,
+                                    # posts and what Docky saw, read from the audit log and the rows above
+                                    # (flag dealsWorkspace; Docky rows only while a detection flag is on)
+POST   /deals/:id/notes             # private deal notes (PATCH/DELETE /deals/:id/notes/:noteId)
+POST   /posts/suggestions/:id/restore, POST /deals/payment-hints/:messageId/restore
+                                    # undo "Not this" / "Not a payment" (audit actions post.restored and
+                                    # payment_hint.restored); detection flags apply
+
 GET    /inbox                       # Revenue Inbox: sort=value|recent|oldest_unread|confidence,
                                     # filters: label, age, unreplied (§6.3)
+                                    # each row may carry nextStep: a code from core nextStep()
+                                    # (never display text), from the stored deal-read extract (only
+                                    # while dealRead is on, never for a likely scam) and the latest
+                                    # draft's missingFacts, in two batched LATERAL queries plus
+                                    # offers and voice rules once per page; older clients ignore it
 GET    /threads/:id                 # full thread + messages + current draft
 POST   /threads/:id/draft           # (re)generate draft on demand (<5s path)
 POST   /threads/:id/send            # THE SEND GATE — see below
 POST   /threads/:id/close           # Mark closed for [amount] → LedgerEntry (§5.4)
 PATCH  /threads/:id                 # state: open|waiting|closed (waiting starts nudge clock)
 POST   /threads/:id/nudge/dismiss   # keep waiting, silence this nudge
+POST   /threads/:id/sent-elsewhere  # "I sent it in Instagram": records that the person replied there (waiting, discards ready drafts, audit thread.sent_elsewhere). Sends nothing
 
 GET    /review-queue                # uncertain classifications (§6.5)
 POST   /classifications/:id/review  # { outcome: confirm | override, label? }
@@ -287,6 +309,18 @@ DELETE /ledger/:id                  # soft delete
 GET    /ledger/export.csv           # always available, incl. post-cancellation (§5.6)
 
 GET    /roster                      # Roster tier: per-creator rollups (§5.5)
+GET    /creators                    # per creator: money, questions only they can answer, dates brands asked
+                                    # for, busy days, setup (flag creatorPages; any seat on a workspace
+                                    # with one creator, else view_roster)
+PUT    /creators/:id                # goal, who looks after them, cover (labels, not permissions)
+GET/POST/DELETE /creators/:id/notes # the team's notes; GET /creators/:id/activity
+GET/PUT /creators/:id/brand-page    # what the public rate card link shows beyond prices (flag brandPage)
+GET/POST/DELETE /shortlists         # links made for a brand (flag brandShortlist, view_roster)
+GET    /public/shortlists/:token    # the brand's page: no login, rate limited, no ids, reasons or other creators
+POST/DELETE /invoices/:id/link      # make or turn off an invoice's private link (flags invoices + invoiceLinks)
+GET    /public/invoices/:token      # the brand's page for one invoice: no login, 60/min, no-store, not indexed
+GET    /public/invoices/:token/pdf  # its PDF, 20/min
+GET/PUT /leave-to-me                # topics the creator answers themselves (flag leaveToMe)
 GET    /settings/data               # what we store (§6.9)
 POST   /settings/export             # full archive job → download link
 DELETE /account                     # 7-day grace → hard delete (§6.9)

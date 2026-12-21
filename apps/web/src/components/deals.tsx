@@ -2,33 +2,35 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  daysOverdue, dealOwedMinor, dealRevenueMinor, defaultReceivedMinor, DISCLOSURE_ITEMS, dueFromPaymentDays, EMPTY_DEAL_TERMS, hasNoMetrics, invoiceProof, invoiceRevenueMinor,
-  isDealOpen, isStoryDeliverable, metricsLine, nextDeliverable, parseMoneyInput, PostUrlSchema,
-  type DealDeliverable, type DealDto, type DealTerms, type DealType, type DeliverableMetrics, type DraftPurpose, type InvoiceDto, type InvoiceKind, type LeadEventDto,
+  daysOverdue, dealOwedMinor, dealRevenueMinor, DISCLOSURE_ITEMS, dueFromPaymentDays, EMPTY_DEAL_TERMS, hasNoMetrics, invoiceProof,
+  isDealOpen, isStoryDeliverable, metricsLine, nextDeliverable, PostUrlSchema,
+  type DealDeliverable, type DealDto, type DeliverableMetrics, type DraftPurpose, type InvoiceDto, type InvoiceKind,
 } from "@dealdock/core";
 import {
-  Ban, BellRing, ChartNoAxesCombined, CheckCheck, ChevronDown, ChevronRight, Circle, Copy, Download, ExternalLink, Eye, FilePlus2, FileText, HandCoins, Link2, MessageSquareText, MoreHorizontal, Pencil, Plus,
-  RefreshCw, ScrollText, Send, Trash2, X, type LucideIcon,
+  ArrowUpRight, Ban, BellRing, Bookmark, ChartNoAxesCombined, CheckCheck, ChevronDown, ChevronRight, Circle, Copy, Download, ExternalLink, Eye, FilePlus2, FileText, HandCoins, Heart, Link2, MessageCircle, MoreHorizontal, Pencil, Play,
+  RefreshCw, ScrollText, Send, Trash2, UsersRound, type LucideIcon,
 } from "lucide-react";
 import {
-  counterpartyOf, dealNextStep, dealPrimaryAction, dealStage, dealWith, dueWords, endOfDayIso, invoiceKinds, invoiceStatus, liveInvoices, openInvoice, owedAction, resultsText, usageNoteText, usagePriceFor,
+  dealNextStep, dealPrimaryAction, dealStage, dealWith, dueWords, endOfDayIso, invoiceKinds, invoiceStatus, liveInvoices, openInvoice, owedAction, resultsText, usageNoteText, usagePriceFor,
   type DealAction,
 } from "../lib/deals";
-import { atHandle, dayKey, dealTypeForLabel, dealTypeText, formatDate, pluralize } from "../lib/format";
+import { dayKey, dealTypeText, formatDate, pluralize } from "../lib/format";
 import { useMinuteClock } from "../lib/keyboard";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, useBillingProfile, useCan, useFeature, useMoneyContext, useOffers, useSettings, type DemoThread } from "../lib/use-demo";
-import { downloadInvoice, InvoicePreviewSheet, InvoiceSheet, VoidInvoiceDialog } from "./invoices";
+import { MarkPaidDialog } from "./deal/mark-paid-dialog";
+import { DealSheet } from "./deals-home/record-deal-sheet";
+import { downloadInvoice, InvoicePreviewSheet, InvoiceSheet } from "./invoices";
+import { VoidDialog } from "./deal/void-dialog";
 import { Tag } from "./kit";
-import { paidWords } from "./pipeline";
 import { Disclosure, SaveError, useLast } from "./sheet-parts";
 import { Button, IconButton, buttonClasses } from "./ui/button";
 import { cx } from "./ui/cx";
-import { DealTypeSelect, MONEY_INPUT_ERROR, MoneyField, Select, Switch, TextArea, TextField, moneyFieldText } from "./ui/field";
+import { TextArea, TextField } from "./ui/field";
 import { Menu, type MenuItem } from "./ui/menu";
-import { formatMoney, MoneyValue } from "./ui/money-value";
+import { MoneyValue } from "./ui/money-value";
 import { Avatar } from "./ui/sender";
 import { ConfirmDialog, Sheet } from "./ui/sheet";
 import { toast, toastAction } from "./ui/toast";
@@ -42,433 +44,18 @@ function CreatorChip({ handle }: { handle: string }) {
 const threadHref = (threadId: string) => `/thread/${encodeURIComponent(threadId)}`;
 const remindHref = (threadId: string, dealId: string) => `${threadHref(threadId)}?remind=${encodeURIComponent(dealId)}`;
 
-/* ── Record or edit a deal ─────────────────────────────────────────────── */
-
-interface DeliverableRow { id: string; label: string; due: string; done: boolean }
-interface DealForm {
-  /** A deal agreed elsewhere: who it's with, and whose deal it is. */
-  who: string;
-  creator: string;
-  title: string;
-  amount: string;
-  dealType: DealType;
-  paid: boolean;
-  tds: string;
-  /** Date inputs hold "YYYY-MM-DD" in the org's zone, or "". */
-  due: string;
-  deliverables: DeliverableRow[];
-  usage: string;
-  /** When the usage rights and the exclusivity end: "YYYY-MM-DD" or "". */
-  usageEnds: string;
-  exclusivity: string;
-  exclusivityEnds: string;
-  revisions: string;
-  advance: string;
-  paymentDays: string;
-  notes: string;
-}
-type DealErrors = Partial<Record<"who" | "creator" | "title" | "amount" | "tds" | "revisions" | "advance" | "paymentDays", string>>;
-
-// A closing phrase about money that already moved ("Payment's done") starts the deal as paid.
-const PAID_PHRASE = /\b(?:paid|payment|sent|transferred|received)\b/i;
-const digits = (text: string) => text.replace(/\D/g, "").slice(0, 3);
-const numberText = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value));
-const rowId = () => `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-
-function formFor(thread: DemoThread | undefined, deal: DealDto | null | undefined, timeZone: string, creator: string): DealForm {
-  const day = (at: string | null | undefined) => (at ? dayKey(at, timeZone) : "");
-  const terms = deal?.terms;
-  return {
-    who: "",
-    creator,
-    title: deal?.title ?? "",
-    amount: moneyFieldText(deal ? deal.amountMinor : thread?.dealSignal?.suggestedAmountMinor),
-    dealType: deal?.dealType ?? thread?.dealSignal?.suggestedDealType ?? dealTypeForLabel(thread?.topLabel),
-    paid: !deal && PAID_PHRASE.test(thread?.dealSignal?.phrase ?? ""),
-    tds: "",
-    due: day(deal?.dueAt),
-    deliverables: (terms?.deliverables ?? []).map((item) => ({ id: item.id, label: item.label, due: day(item.dueAt), done: item.done })),
-    usage: terms?.usage ?? "",
-    usageEnds: day(terms?.usageEndsAt),
-    exclusivity: terms?.exclusivity ?? "",
-    exclusivityEnds: day(terms?.exclusivityEndsAt),
-    revisions: numberText(terms?.revisionsIncluded),
-    advance: numberText(terms?.advancePercent),
-    paymentDays: numberText(terms?.paymentDays),
-    notes: terms?.notes ?? "",
-  };
-}
-
-/**
- * "Record a deal" from a conversation (`thread`), "Edit deal" (`deal`), or,
- * with neither, "Add a deal" agreed outside DealDock: then who it's with and
- * (Roster) whose deal it is come first. Only what most deals need shows: what,
- * amount, type and whether it is already paid; then the due date and
- * deliverables while unpaid. Everything else waits under "More terms".
- * Filling from the chat only fills the form: the creator checks it and saves.
- */
-export function DealSheet({ open, onClose, thread, deal, creators = [], igAccountId, payment = null }: {
-  open: boolean;
-  onClose: () => void;
-  thread?: DemoThread;
-  deal?: DealDto | null;
-  /** Recording a payment a booking or payment tool reported in this conversation: it is handled with the sale. */
-  payment?: LeadEventDto | null;
-  /** "Add a deal": the creators it can be for (Roster offers a choice), and the one picked first. */
-  creators?: Array<{ id: string; handle: string }>;
-  igAccountId?: string;
-}) {
-  const { money, timezone, locale } = useMoneyContext();
-  const editing = useLast(deal ?? null);
-  const elsewhere = !thread && !editing;
-  const reported = editing ? null : payment;
-  // The reported amount fills the form only in the org's currency; otherwise the creator enters what reached them.
-  const reportedMinor = reported?.amountMinor != null && reported.currencyCode === money.currency ? reported.amountMinor : null;
-  const inr = money.currency === "INR";
-  const handle = editing ? dealWith(editing) : thread ? atHandle(thread.handle) : null;
-  // The fee is what its invoices bill shares of: it changes only once they're voided. A paid or cancelled deal keeps its fee and type.
-  const settled = Boolean(editing && !isDealOpen(editing));
-  const amountLocked = Boolean(editing && (liveInvoices(editing).length || settled));
-  const base = formFor(thread, editing, timezone, igAccountId ?? creators[0]?.id ?? "");
-  const initial = reported ? { ...base, paid: true, title: base.title || dealTypeText(base.dealType), amount: reportedMinor === null ? "" : moneyFieldText(reportedMinor) } : base;
-  const start = useRef(initial);
-  start.current = initial;
-  const [form, setForm] = useState(initial);
-  const [errors, setErrors] = useState<DealErrors>({});
-  const [busy, setBusy] = useState(false);
-  const [filling, setFilling] = useState(false);
-  const [missing, setMissing] = useState<string[] | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [tdsOpen, setTdsOpen] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const idempotency = useRef("");
-  useEffect(() => {
-    if (!open) return;
-    setForm(start.current);
-    setErrors({});
-    setMissing(null);
-    setMoreOpen(false);
-    setTdsOpen(false);
-    setSaveError(null);
-    idempotency.current = `deal-${thread?.id ?? "elsewhere"}-${Date.now()}`;
-    // Resets only when the sheet opens or its subject changes, never under the creator's typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, thread?.id, editing?.id, reported?.id]);
-
-  const set = <K extends keyof DealForm>(key: K, value: DealForm[K]) => setForm((current) => ({ ...current, [key]: value }));
-  const setRow = (id: string, patch: Partial<DeliverableRow>) => setForm((current) => ({ ...current, deliverables: current.deliverables.map((row) => (row.id === id ? { ...row, ...patch } : row)) }));
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-  const who = counterpartyOf(form.who);
-
-  const fill = async () => {
-    if (!thread) return;
-    setFilling(true);
-    setSaveError(null);
-    try {
-      const suggestion = await appStore.suggestDeal(thread.id);
-      const terms = suggestion.terms;
-      const day = (at: string | null) => (at ? dayKey(at, timezone) : "");
-      setForm((current) => ({
-        ...current,
-        title: suggestion.title ?? current.title,
-        dealType: suggestion.dealType ?? current.dealType,
-        amount: suggestion.amountMinor !== null ? moneyFieldText(suggestion.amountMinor) : current.amount,
-        due: day(suggestion.dueAt) || current.due,
-        deliverables: terms.deliverables.length ? terms.deliverables.map((item) => ({ id: item.id || rowId(), label: item.label, due: day(item.dueAt), done: item.done })) : current.deliverables,
-        usage: terms.usage ?? current.usage,
-        usageEnds: day(terms.usageEndsAt) || current.usageEnds,
-        exclusivity: terms.exclusivity ?? current.exclusivity,
-        exclusivityEnds: day(terms.exclusivityEndsAt) || current.exclusivityEnds,
-        revisions: terms.revisionsIncluded !== null ? String(terms.revisionsIncluded) : current.revisions,
-        advance: terms.advancePercent !== null ? String(terms.advancePercent) : current.advance,
-        paymentDays: terms.paymentDays !== null ? String(terms.paymentDays) : current.paymentDays,
-        notes: terms.notes ?? current.notes,
-      }));
-      if (terms.usage || terms.usageEndsAt || terms.exclusivity || terms.exclusivityEndsAt || terms.notes || terms.revisionsIncluded !== null || terms.advancePercent !== null || terms.paymentDays !== null) setMoreOpen(true);
-      setMissing(suggestion.missing);
-    } catch (failure) {
-      setSaveError(errorMessage(failure, "Couldn't read the terms from this chat. Fill them in yourself."));
-    } finally {
-      setFilling(false);
-    }
-  };
-
-  const submit = async () => {
-    const next: DealErrors = {};
-    const amountMinor = form.amount ? parseMoneyInput(form.amount) : null;
-    const tdsMinor = form.paid && inr && form.tds ? parseMoneyInput(form.tds) : null;
-    const whole = (text: string, max: number, key: keyof DealErrors, message: string) => {
-      if (text && Number(text) > max) next[key] = message;
-      return text ? Number(text) : null;
-    };
-    if (elsewhere && !who) next.who = "Say who it's with: an @handle, an email address or a name.";
-    if (elsewhere && !form.creator) next.creator = "Choose whose deal it is.";
-    if (!form.title.trim()) next.title = "Say what it's for, like “1 reel + 2 stories”.";
-    if (!amountMinor) next.amount = MONEY_INPUT_ERROR;
-    if (form.paid && inr && form.tds && (tdsMinor === null || (amountMinor !== null && tdsMinor >= amountMinor))) next.tds = "Enter tax that is less than the amount.";
-    const revisionsIncluded = whole(form.revisions, 20, "revisions", "Up to 20.");
-    const advancePercent = whole(form.advance, 100, "advance", "Up to 100%.");
-    const paymentDays = whole(form.paymentDays, 365, "paymentDays", "Up to 365 days.");
-    setErrors(next);
-    if (next.revisions || next.advance || next.paymentDays) setMoreOpen(true);
-    if (next.tds) setTdsOpen(true);
-    if (Object.keys(next).length || !amountMinor) return;
-    // A deliverable keeps its post and results through an edit; the checklist stays as ticked.
-    const before = new Map((editing?.terms.deliverables ?? []).map((item) => [item.id, item]));
-    const terms: DealTerms = {
-      // A paid deal has nothing left to track, so it keeps no deliverables or due date.
-      deliverables: form.paid ? [] : form.deliverables.filter((row) => row.label.trim()).map((row) => ({ ...before.get(row.id), id: row.id, label: row.label.trim(), dueAt: endOfDayIso(row.due, timezone), done: row.done })),
-      usage: form.usage.trim() || null,
-      usageEndsAt: endOfDayIso(form.usageEnds, timezone),
-      exclusivity: form.exclusivity.trim() || null,
-      exclusivityEndsAt: endOfDayIso(form.exclusivityEnds, timezone),
-      revisionsIncluded,
-      advancePercent,
-      paymentDays,
-      notes: form.notes.trim() || null,
-      disclosure: editing?.terms.disclosure ?? [],
-    };
-    const dueAt = form.paid ? null : endOfDayIso(form.due, timezone);
-    const amount = formatMoney(amountMinor, null, "exact", money);
-    const paid = form.paid ? { paid: tdsMinor ? { tdsMinor } : {} } : {};
-    setBusy(true);
-    setSaveError(null);
-    try {
-      if (editing) {
-        await appStore.updateDeal(editing.id, { title: form.title.trim(), ...(settled ? {} : { dealType: form.dealType }), ...(amountLocked ? {} : { amountMinor }), terms, ...(settled ? {} : { dueAt }) });
-        toast("Deal updated.", { tone: "success" });
-      } else {
-        const subject = thread ? { threadId: thread.id } : { igAccountId: form.creator, ...who! };
-        await appStore.createDeal({ ...subject, title: form.title.trim(), dealType: form.dealType, amountMinor, terms, dueAt, ...paid, idempotencyKey: idempotency.current, ...(reported ? { leadEventId: reported.id } : {}) });
-        toast(form.paid ? `Deal recorded. ${amount} is in your revenue now.` : `Deal saved. ${amount} is owed to you.`, { tone: "success" });
-      }
-      onClose();
-    } catch (failure) {
-      setSaveError(errorMessage(failure, "That didn't save. Try again."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title={editing ? "Edit deal" : elsewhere ? "Add a deal" : "Record a deal"}
-      description={reported
-        ? <>{paidWords(reported, locale)}{reported.payerName ? <> by <bdi>{reported.payerName}</bdi></> : null}. {reportedMinor === null ? "Enter what reached you, then save." : "Check it, then save to add it to your revenue."}</>
-        : elsewhere
-        ? "For a deal agreed outside DealDock, like on a call or WhatsApp. Only paid deals count as revenue."
-        : handle === null ? undefined : editing ? <>With <bdi>{handle}</bdi></> : <>What you agreed with <bdi>{handle}</bdi>. Only paid deals count as revenue.</>}
-      placement="center"
-      dirty={dirty && !busy}
-      footer={editing ? (
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button variant="primary" loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>Save</Button>
-        </>
-      ) : <Button variant="money" size="lg" fullWidth loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>Save deal</Button>}
-    >
-      <form className="flex flex-col gap-4" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        {thread && !editing && (missing === null ? (
-          <Button variant="secondary" size="sm" icon={MessageSquareText} loading={filling} loadingLabel="Reading the chat…" className="self-start" onClick={() => void fill()}>Fill from conversation</Button>
-        ) : (
-          <div role="status" className="rounded-2xl bg-inset px-4 py-3 text-[14px] leading-5 text-ink-2">
-            <p className="font-semibold text-ink">Filled from the chat. Check before saving.</p>
-            {missing.length > 0 && <p className="mt-0.5">Not in the chat: {missing.join(", ")}.</p>}
-          </div>
-        ))}
-        {elsewhere && (
-          <>
-            <TextField
-              label="Who it's with"
-              value={form.who}
-              maxLength={120}
-              placeholder="@brand, an email address or a name"
-              error={errors.who}
-              helper="An Instagram @handle, an email address or a name, as it should show on your deals." 
-              onChange={(event) => set("who", event.target.value)}
-            />
-            {creators.length > 1 && (
-              <Select label="Creator" value={form.creator} error={errors.creator} onChange={(event) => set("creator", event.target.value)}>
-                {creators.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}
-              </Select>
-            )}
-          </>
-        )}
-        <TextField label="What" value={form.title} maxLength={120} placeholder="1 reel + 2 stories" error={errors.title} onChange={(event) => set("title", event.target.value)} />
-        <MoneyField label="Amount" size="lg" value={form.amount} disabled={amountLocked} onChange={(text) => set("amount", text)} error={errors.amount} placeholder="45000" helper={settled ? "A paid or cancelled deal keeps its amount." : amountLocked ? "Its invoices bill this amount. Void them to change it." : undefined} />
-        <DealTypeSelect label="Type" value={form.dealType} disabled={settled} onChange={(type) => set("dealType", type)} />
-        {!editing && (
-          <Switch
-            checked={form.paid}
-            onChange={(paid) => set("paid", paid)}
-            label="Already paid?"
-            description={form.paid ? "It goes into your revenue now." : "DealDock keeps track of it until you're paid."}
-          />
-        )}
-        {form.paid ? inr && (
-          <Disclosure summary="Received less than this?" open={tdsOpen} onToggle={setTdsOpen}>
-            <MoneyField label="Tax withheld (TDS)" optional value={form.tds} onChange={(text) => set("tds", text)} error={errors.tds} helper="Your revenue still records the full amount." />
-          </Disclosure>
-        ) : (
-          <>
-            {!settled && <TextField label="Payment due, optional" type="date" value={form.due} onChange={(event) => set("due", event.target.value)} />}
-            <fieldset className="flex min-w-0 flex-col gap-2">
-              <legend className="mb-1.5 text-label text-ink">Deliverables, optional</legend>
-              {form.deliverables.map((row, index) => (
-                <div key={row.id} className="flex items-center gap-2">
-                  <TextField label={`Deliverable ${index + 1}`} hideLabel value={row.label} maxLength={120} placeholder="1 reel" className="min-w-0 flex-1" onChange={(event) => setRow(row.id, { label: event.target.value })} />
-                  <TextField label={`Deliverable ${index + 1} due`} hideLabel type="date" value={row.due} className="w-[150px] shrink-0" onChange={(event) => setRow(row.id, { due: event.target.value })} />
-                  <IconButton label={`Remove deliverable ${index + 1}`} icon={X} size="sm" onClick={() => set("deliverables", form.deliverables.filter((item) => item.id !== row.id))} />
-                </div>
-              ))}
-              <Button variant="ghost" size="sm" icon={Plus} className="self-start" onClick={() => set("deliverables", [...form.deliverables, { id: rowId(), label: "", due: "", done: false }])}>Add a deliverable</Button>
-            </fieldset>
-          </>
-        )}
-        <Disclosure summary="More terms" open={moreOpen} onToggle={setMoreOpen}>
-          {/* The end dates drive Today's usage reminder and the exclusivity warning on other brands' chats. */}
-          <div className="grid grid-cols-[minmax(0,1fr)_150px] items-start gap-2">
-            <TextField label="Usage, optional" value={form.usage} maxLength={200} placeholder="Paid ads, 3 months" onChange={(event) => set("usage", event.target.value)} />
-            <TextField label="Usage ends" type="date" value={form.usageEnds} onChange={(event) => set("usageEnds", event.target.value)} />
-          </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_150px] items-start gap-2">
-            <TextField label="Exclusivity, optional" value={form.exclusivity} maxLength={200} placeholder="No other skincare brands" onChange={(event) => set("exclusivity", event.target.value)} />
-            <TextField label="Exclusivity ends" type="date" value={form.exclusivityEnds} onChange={(event) => set("exclusivityEnds", event.target.value)} />
-          </div>
-          {(form.usageEnds || form.exclusivityEnds) && <p className="-mt-2 text-caption text-ink-3">Today reminds you two weeks before usage ends, and other brands&apos; chats show the exclusivity until it ends.</p>}
-          <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
-            <TextField label="Revisions included" inputMode="numeric" value={form.revisions} error={errors.revisions} onChange={(event) => set("revisions", digits(event.target.value))} />
-            <TextField label="Advance (%)" inputMode="numeric" value={form.advance} error={errors.advance} onChange={(event) => set("advance", digits(event.target.value))} />
-            <TextField label="Pay within (days)" inputMode="numeric" value={form.paymentDays} error={errors.paymentDays} onChange={(event) => set("paymentDays", digits(event.target.value))} />
-          </div>
-          <TextArea label="Notes, optional" rows={2} maxLength={500} value={form.notes} onChange={(event) => set("notes", event.target.value)} />
-        </Disclosure>
-        <SaveError message={saveError} />
-      </form>
-    </Sheet>
-  );
-}
+/** Record or edit a deal: the drawer lives with the Deals home (Task 19), and is exported from here so every opener keeps its import. */
+export { DealSheet };
 
 /* ── Mark paid: a deal, the rest of one, or one invoice ────────────────── */
 
-export interface Paying { deal: DealDto; invoice?: InvoiceDto | null }
+export interface Paying { deal: DealDto; invoice?: InvoiceDto | null; /** TDS Docky read from the amount that arrived: pre-filled, never assumed. */ tdsMinor?: number | null }
 
-/**
- * What arrived, tax withheld (India) and the day. Revenue records the gross:
- * received plus TDS, less the GST/VAT an invoice collected for the government.
- * With an invoice it settles that invoice; after paid invoices (an advance) it
- * records what they left.
- */
+/** Mark paid from anywhere that only knows the deal: the one Mark paid dialog, with the workspace's money and time zone filled in. */
 export function PaidSheet({ paying, onClose }: { paying: Paying | null; onClose: () => void }) {
   const { money, timezone } = useMoneyContext();
-  const shown = useLast(paying);
-  const deal = shown?.deal ?? null;
-  const invoice = shown?.invoice ?? null;
-  const inr = money.currency === "INR";
-  const today = dayKey(Date.now(), timezone);
-  // What this payment covers: the invoice's total, else the fee less what paid invoices billed.
-  const settledMinor = (deal?.invoices ?? []).filter((item) => item.status === "paid").reduce((sum, item) => sum + item.subtotalMinor, 0);
-  const dueMinor = invoice ? invoice.totalMinor : Math.max(0, (deal?.amountMinor ?? 0) - settledMinor);
-  const taxMinor = invoice?.taxMinor ?? 0;
-  const [form, setForm] = useState({ received: "", tds: "", day: today });
-  const [typedReceived, setTypedReceived] = useState(false);
-  const [tdsOpen, setTdsOpen] = useState(false);
-  const [errors, setErrors] = useState<Partial<Record<"received" | "tds" | "day", string>>>({});
-  const [busy, setBusy] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const idempotency = useRef("");
-  useEffect(() => {
-    if (!paying) return;
-    setForm({ received: moneyFieldText(dueMinor), tds: "", day: dayKey(Date.now(), timezone) });
-    setTypedReceived(false);
-    setTdsOpen(false);
-    setErrors({});
-    setSaveError(null);
-    idempotency.current = `paid-${paying.invoice?.id ?? paying.deal.id}-${Date.now()}`;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paying]);
-
-  const receivedMinor = form.received ? parseMoneyInput(form.received) : null;
-  const tdsMinor = form.tds ? parseMoneyInput(form.tds) : null;
-  const revenueMinor = invoice ? invoiceRevenueMinor(invoice, { receivedMinor: receivedMinor ?? 0, tdsMinor }) : (receivedMinor ?? 0) + (tdsMinor ?? 0);
-
-  const submit = async () => {
-    if (!paying) return;
-    const next: typeof errors = {};
-    if (receivedMinor === null) next.received = MONEY_INPUT_ERROR;
-    else if (revenueMinor <= 0) next.received = taxMinor > 0 ? `What you received plus TDS has to be more than the ${formatMoney(taxMinor, null, "exact", money)} tax on this invoice.` : "Enter what you received.";
-    if (form.tds && tdsMinor === null) next.tds = MONEY_INPUT_ERROR;
-    if (!form.day || form.day > today) next.day = "Choose today or an earlier day.";
-    setErrors(next);
-    if (next.tds) setTdsOpen(true);
-    if (Object.keys(next).length || receivedMinor === null) return;
-    const request = {
-      receivedMinor,
-      ...(tdsMinor ? { tdsMinor } : {}),
-      // Today means now; an earlier day counts at the end of that day.
-      ...(form.day !== today ? { paidAt: endOfDayIso(form.day, timezone) ?? undefined } : {}),
-      idempotencyKey: idempotency.current,
-    };
-    setBusy(true);
-    setSaveError(null);
-    try {
-      const added = formatMoney(revenueMinor, null, "exact", money);
-      if (paying.invoice) {
-        const result = await appStore.markInvoicePaid(paying.invoice.id, request);
-        toast(result.deal.stage === "paid" ? `Paid in full. ${added} added to your revenue.` : `${added} added to your revenue. Invoice the balance when you're ready.`, { tone: "success" });
-      } else {
-        await appStore.markDealPaid(paying.deal.id, request);
-        toast(`${added} added to your revenue.`, { tone: "success" });
-      }
-      onClose();
-    } catch (failure) {
-      setSaveError(errorMessage(failure, "That didn't save. Try again."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const title = invoice ? "Mark invoice paid" : settledMinor > 0 ? "Mark the rest paid" : "Mark paid";
-  return (
-    <Sheet
-      open={paying !== null}
-      onClose={onClose}
-      title={title}
-      description={deal ? <><bdi>{invoice ? invoice.number : deal.title}</bdi> · <bdi>{dealWith(deal)}</bdi></> : undefined}
-      placement="center"
-      footer={<Button variant="money" size="lg" fullWidth loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>{title}</Button>}
-    >
-      <form className="flex flex-col gap-4" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <MoneyField
-          label="Received"
-          size="lg"
-          value={form.received}
-          error={errors.received}
-          onChange={(text) => { setTypedReceived(true); setForm((current) => ({ ...current, received: text })); }}
-          helper={revenueMinor > 0 ? (
-            <>Adds <MoneyValue minor={revenueMinor} mode="exact" kind="confirmed" className="font-semibold" /> to your revenue.{taxMinor > 0 && <> The <MoneyValue minor={taxMinor} mode="exact" /> {invoice?.taxes[0]?.kind === "vat" ? "VAT" : "GST"} goes to the government, so it isn&apos;t revenue.</>}</>
-          ) : undefined}
-        />
-        {inr && deal && (
-          <Disclosure summary="Received less than this?" open={tdsOpen} onToggle={setTdsOpen}>
-            <MoneyField
-              label="Tax withheld (TDS)"
-              optional
-              value={form.tds}
-              error={errors.tds}
-              helper="What you received goes down by this; your revenue still counts it."
-              // What arrived follows the tax until the creator types it themselves.
-              onChange={(text, minor) => setForm((current) => ({ ...current, tds: text, received: typedReceived ? current.received : moneyFieldText(defaultReceivedMinor(dueMinor, minor)) }))}
-            />
-          </Disclosure>
-        )}
-        <TextField label="Paid on" type="date" max={today} value={form.day} error={errors.day} onChange={(event) => setForm((current) => ({ ...current, day: event.target.value }))} />
-        <SaveError message={saveError} />
-      </form>
-    </Sheet>
-  );
+  const marking = useMemo(() => (paying ? { deal: paying.deal, invoice: paying.invoice ?? null, tdsMinor: paying.tdsMinor ?? null } : null), [paying]);
+  return <MarkPaidDialog paying={marking} ctx={{ now: Date.now(), timeZone: timezone, money, locale: money.locale ?? "en-IN" }} onClose={onClose} />;
 }
 
 /* ── Ask for payment ───────────────────────────────────────────────────── */
@@ -549,10 +136,12 @@ const MONEY_ACTIONS: ReadonlySet<DealAction> = new Set(["paid", "invoice_paid"])
  * sends here. A deal agreed elsewhere has no conversation, so its card offers
  * the invoice PDF to share instead.
  */
-function DealCards({ deals, thread, now, drafting = null, onDraft }: {
+export function DealCards({ deals, thread, now, drafting = null, onDraft, moneyOnly = false }: {
   deals: DealDto[];
   thread?: DemoThread;
   now: number;
+  /** The deal page: its Deliverables section owns dates and posts, so the card keeps to money and invoices. */
+  moneyOnly?: boolean;
   /** The deal whose recap, reminder or invoice note is being written. */
   drafting?: string | null;
   onDraft?: (deal: DealDto, purpose: DraftPurpose, invoiceId?: string) => void;
@@ -596,7 +185,9 @@ function DealCards({ deals, thread, now, drafting = null, onDraft }: {
     setBusy(true);
     try {
       if (confirm.kind === "cancel") {
-        await appStore.updateDeal(confirm.deal.id, { stage: "cancelled" });
+        // This quick cancel never voids an invoice, so an unpaid one stays owed.
+        const kept = (confirm.deal.invoices ?? []).some((invoice) => invoice.status === "issued");
+        await appStore.updateDeal(confirm.deal.id, { stage: "cancelled", ...(kept ? { keepInvoices: true } : {}) });
         toast("Deal cancelled.");
       } else {
         await appStore.deleteDeal(confirm.deal.id);
@@ -610,12 +201,7 @@ function DealCards({ deals, thread, now, drafting = null, onDraft }: {
     }
   };
 
-  const voidIt = async () => {
-    if (!voiding) return;
-    setBusy(true);
-    if (await toastAction(() => appStore.voidInvoice(voiding.id), { success: `Invoice ${voiding.number} voided. Its number stays used.`, fallback: "The invoice wasn't voided. Try again." })) setVoiding(null);
-    setBusy(false);
-  };
+
 
   const run = (deal: DealDto, action: DealAction) => {
     const open = openInvoice(deal);
@@ -675,6 +261,7 @@ function DealCards({ deals, thread, now, drafting = null, onDraft }: {
             onTick={(id) => void tick(deal, id, true)}
             onPreview={setPreviewing}
             onProof={() => setProofing(deal)}
+            moneyOnly={moneyOnly}
           />
         );
       })}
@@ -688,7 +275,7 @@ function DealCards({ deals, thread, now, drafting = null, onDraft }: {
         onClose={() => setPreviewing(null)}
       />
       <ProofSheet deal={live(proofing ?? undefined)} onClose={() => setProofing(null)} />
-      <VoidInvoiceDialog invoice={voiding} busy={busy} onClose={() => setVoiding(null)} onConfirm={() => void voidIt()} />
+      <VoidDialog invoice={voiding} brand={voiding?.billTo.name ?? ""} onClose={() => setVoiding(null)} />
       <ConfirmDialog
         open={confirm !== null}
         onClose={() => setConfirm(null)}
@@ -702,7 +289,7 @@ function DealCards({ deals, thread, now, drafting = null, onDraft }: {
       >
         {confirming && (confirming.kind === "delete"
           ? <>DealDock forgets <bdi>{confirming.deal.title}</bdi>. Nothing is sent to <bdi>{dealWith(confirming.deal)}</bdi>.</>
-          : <>It moves to past deals and stops counting as owed. Nothing is sent to <bdi>{dealWith(confirming.deal)}</bdi>.</>)}
+          : <>It moves to past deals{(confirming.deal.invoices ?? []).some((invoice) => invoice.status === "issued") ? "; its unpaid invoice stays owed until you void it" : " and stops counting as owed"}. Nothing is sent to <bdi>{dealWith(confirming.deal)}</bdi>.</>)}
       </ConfirmDialog>
     </>
   );
@@ -745,7 +332,7 @@ export function DealDetailSheet({ deal, creator, onClose }: { deal: DealDto | nu
 
 const KIND_WORD: Record<InvoiceDto["kind"], string | null> = { full: null, advance: "Advance", balance: "Balance" };
 
-function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onProof }: {
+function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onProof, moneyOnly = false }: {
   deal: DealDto;
   now: number;
   ticking: boolean;
@@ -754,10 +341,11 @@ function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onPro
   onTick: (deliverableId: string) => void;
   onPreview: (invoice: InvoiceDto) => void;
   onProof: () => void;
+  moneyOnly?: boolean;
 }) {
   const { locale, timezone } = useMoneyContext();
   const stage = dealStage(deal, now);
-  const next = nextDeliverable(deal.terms);
+  const next = moneyOnly ? null : nextDeliverable(deal.terms);
   const more = deal.terms.deliverables.filter((item) => !item.done).length - (next ? 1 : 0);
   const titleId = `deal-${deal.id}`;
   const invoices = deal.invoices ?? [];
@@ -765,9 +353,9 @@ function DealCard({ deal, now, ticking, items, actions, onTick, onPreview, onPro
   const invoiced = liveInvoices(deal).length > 0;
   // Once something is delivered, its post and results are the next thing to keep.
   const posted = deal.terms.deliverables.filter((item) => item.postUrl).length;
-  const delivered = deal.terms.deliverables.some((item) => item.done || item.postUrl);
+  const delivered = !moneyOnly && deal.terms.deliverables.some((item) => item.done || item.postUrl);
   return (
-    <article aria-labelledby={titleId} className="rounded-[20px] bg-surface p-4 shadow-card">
+    <article aria-labelledby={titleId} className="rounded-card bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h3 id={titleId} className="break-words text-[15px] font-semibold leading-5 text-ink">{deal.title}</h3>
@@ -845,7 +433,7 @@ function PastDeals({ deals }: { deals: DealDto[] }) {
       <summary className="dd-summary mx-auto flex min-h-11 w-fit items-center gap-1 rounded-full px-3 text-label font-semibold text-ink-3 hover:text-ink-2">
         {deals.length} past {pluralize(deals.length, "deal")}<ChevronDown aria-hidden size={15} className="transition-transform group-open:rotate-180" />
       </summary>
-      <ul className="mt-1 overflow-hidden rounded-[20px] bg-surface shadow-card">
+      <ul className="mt-1 overflow-hidden rounded-card bg-surface shadow-card">
         {deals.map((deal, index) => (
           <li key={deal.id} className={cx("flex items-center gap-3 py-3 pl-4 pr-2", index > 0 && "border-t border-hairline")}>
             <span className="min-w-0 flex-1">
@@ -942,7 +530,7 @@ export function ProofSheet({ deal, onClose }: { deal: DealDto | null; onClose: (
               {DISCLOSURE_ITEMS.map((item) => (
                 <li key={item.id}>
                   <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px] text-ink">
-                    <input type="checkbox" className="h-5 w-5 shrink-0 accent-brand" checked={ticked.includes(item.id)} disabled={saving} onChange={(event) => void toggle(item.id, event.target.checked)} />
+                    <input type="checkbox" className="dd-check" checked={ticked.includes(item.id)} disabled={saving} onChange={(event) => void toggle(item.id, event.target.checked)} />
                     {item.label}
                   </label>
                 </li>
@@ -955,7 +543,17 @@ export function ProofSheet({ deal, onClose }: { deal: DealDto | null; onClose: (
   );
 }
 
-function PostRow({ deal, item, insights }: { deal: DealDto; item: DealDeliverable; insights: boolean }) {
+const METRIC_ICON = { views: Play, reach: UsersRound, likes: Heart, comments: MessageCircle, shares: Send, saves: Bookmark } as const;
+
+/** "9.8% of the people reached liked, commented, shared or saved it." Null without a reach to divide by. */
+export function engagementLine(metrics: DeliverableMetrics | null | undefined): string | null {
+  if (!metrics?.reach) return null;
+  const acted = (metrics.likes ?? 0) + (metrics.comments ?? 0) + (metrics.shares ?? 0) + (metrics.saves ?? 0);
+  return acted > 0 ? `${((acted / metrics.reach) * 100).toFixed(1).replace(/\.0$/, "")}% of the people reached liked, commented, shared or saved it.` : null;
+}
+
+/** `panel`: the deal page's Results tab (08 · E5), the post's numbers as tiles; a list row everywhere else. */
+export function PostRow({ deal, item, insights, panel = false }: { deal: DealDto; item: DealDeliverable; insights: boolean; panel?: boolean }) {
   const { locale, timezone } = useMoneyContext();
   const today = dayKey(Date.now(), timezone);
   const [mode, setMode] = useState<"view" | "post" | "results">("view");
@@ -1013,18 +611,46 @@ function PostRow({ deal, item, insights }: { deal: DealDto; item: DealDeliverabl
     setMode("results");
   };
 
+  const posted = item.postedAt ? new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: timezone }).format(new Date(item.postedAt)).replace(",", "") : null;
+  const ago = item.postedAt ? Math.max(0, Math.floor((Date.now() - Date.parse(item.postedAt)) / 86_400_000)) : null;
   return (
-    <li className="rounded-2xl bg-inset px-3 py-3">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <li className={panel ? "min-w-0 list-none" : "rounded-2xl bg-inset px-3 py-3"}>
+      {panel && (
+        <>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 text-[13px] leading-5 text-ink-3"><b className="text-[14.5px] font-[650] tracking-[-0.01em] text-ink">{item.label}</b>{posted && ` · posted ${posted}`}{ago !== null && ago > 0 && ` · ${ago} ${ago === 1 ? "day" : "days"} ago`}</p>
+            {item.postUrl && mode !== "post" && <a href={item.postUrl} target="_blank" rel="noopener noreferrer" className="dd-press dd-hit inline-flex items-center gap-1 text-[13px] font-semibold text-brand hover:text-brand-strong">View on Instagram<ArrowUpRight aria-hidden size={13} /></a>}
+          </div>
+          {mode === "view" && (counted ? (
+            <>
+              <dl className="mt-2.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {METRIC_FIELDS.filter(({ key }) => item.metrics?.[key] != null).map(({ key, label }) => {
+                  const Icon = METRIC_ICON[key];
+                  return (
+                    <div key={key} className="rounded-[10px] bg-inset/45 px-2.5 py-2 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
+                      <dt className="flex items-center gap-1.5 text-[11.8px] leading-4 text-ink-3"><Icon aria-hidden size={12} />{label}</dt>
+                      <dd className="mt-0.5 text-[15px] font-bold leading-5 tracking-[-0.02em] text-ink tabular-nums">{new Intl.NumberFormat(locale.startsWith("en") ? "en-US" : locale, { notation: (item.metrics![key] ?? 0) >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(item.metrics![key]!)}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+              <p className="mt-2 text-[12.5px] leading-[18px] text-ink-3">{engagementLine(item.metrics)}{item.metricsAt && ` Numbers from ${short(item.metricsAt)}.`}</p>
+            </>
+          ) : (
+            <p className="mt-1 max-w-[62ch] text-[13px] leading-5 text-ink-2">{item.postUrl ? "No numbers yet. Type them from the post\u2019s insights, and they go into the message below." : "It\u2019s live. Add the post\u2019s link, then its numbers, and they go into the message below."}</p>
+          ))}
+        </>
+      )}
+      {!panel && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 flex-1 break-words text-[15px] font-semibold text-ink">{item.label}</span>
         <Tag tone={counted ? "money" : "neutral"} className="bg-surface">{counted ? "Results added" : item.postUrl ? `Posted ${item.postedAt ? short(item.postedAt) : ""}`.trim() : "Not posted yet"}</Tag>
-      </div>
-      {item.postUrl && mode !== "post" && (
+      </div>}
+      {!panel && item.postUrl && mode !== "post" && (
         <a href={item.postUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex max-w-full items-center gap-1 text-caption font-medium text-ink-2 underline underline-offset-4">
           <span className="truncate">{item.postUrl.replace(/^https:\/\/(www\.)?/, "")}</span><ExternalLink aria-hidden size={13} className="shrink-0" />
         </a>
       )}
-      {counted && mode === "view" && <p className="mt-1 text-[14px] text-ink">{metricsLine(item.metrics, locale)}{item.metricsAt && <span className="text-ink-3"> · {short(item.metricsAt)}</span>}</p>}
+      {!panel && counted && mode === "view" && <p className="mt-1 text-[14px] text-ink">{metricsLine(item.metrics, locale)}{item.metricsAt && <span className="text-ink-3"> · {short(item.metricsAt)}</span>}</p>}
 
       {mode === "post" ? (
         <form className="mt-2 flex flex-col gap-3" noValidate onSubmit={(event) => { event.preventDefault(); savePost(); }}>
@@ -1051,7 +677,7 @@ function PostRow({ deal, item, insights }: { deal: DealDto; item: DealDeliverabl
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {!item.postUrl ? (
-            <Button size="sm" variant="secondary" icon={Link2} onClick={editPost}>Mark posted</Button>
+            <Button size="sm" variant="secondary" icon={Link2} onClick={editPost}>{panel ? "Add the link" : "Mark posted"}</Button>
           ) : !counted ? (
             <>
               <Button size="sm" variant="secondary" icon={ChartNoAxesCombined} onClick={editResults}>Add results</Button>
@@ -1138,11 +764,19 @@ export function DealRow({ deal, now, creator, onOpen }: { deal: DealDto; now: nu
  * the balance after an advance, or mark it paid (`onPaid`). A deal agreed
  * elsewhere opens its deal sheet from its name (`onOpen`).
  */
-export function OwedRow({ deal, now, creator, onPaid, onOpen }: { deal: DealDto; now: number; creator?: string | null; onPaid: () => void; onOpen?: () => void }) {
+export function OwedRow({ deal, now, creator, onPaid, onMarkPaid, onOpen }: {
+  deal: DealDto; now: number; creator?: string | null;
+  /** The row's main action: invoice it, invoice the balance or mark the open invoice paid. */
+  onPaid: () => void;
+  /** "Mark paid" beside "Create invoice", for a brand that paid without one. */
+  onMarkPaid?: () => void;
+  onOpen?: () => void;
+}) {
   const { locale, timezone } = useMoneyContext();
   const late = daysOverdue(deal, now);
   const action = owedAction(deal, useFeature("invoices"));
-  const label = action === "invoice_paid" ? ACTION.invoice_paid.label : action === "balance" ? ACTION.balance.label : ACTION.paid.label;
+  const label = ACTION[action].label;
+  const billing = action === "balance" || action === "invoice";
   const paidMinor = deal.paidMinor ?? 0;
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -1151,7 +785,7 @@ export function OwedRow({ deal, now, creator, onPaid, onOpen }: { deal: DealDto;
         <div className="flex items-baseline gap-2">
           <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">
             {deal.threadId
-              ? <Link href={threadHref(deal.threadId)} className="hover:underline"><bdi>{atHandle(deal.counterpartyHandle)}</bdi></Link>
+              ? <Link href={threadHref(deal.threadId)} className="hover:underline"><bdi>{dealWith(deal)}</bdi></Link>
               : <button type="button" onClick={onOpen} className="dd-hit max-w-full truncate text-left hover:underline"><bdi>{dealWith(deal)}</bdi><span className="sr-only">, open deal</span></button>}
           </p>
           <MoneyValue minor={dealOwedMinor(deal)} mode="exact" className="shrink-0 text-[16px] font-semibold text-ink" />
@@ -1166,11 +800,12 @@ export function OwedRow({ deal, now, creator, onPaid, onOpen }: { deal: DealDto;
         </p>
         <div className="mt-2.5 flex flex-wrap gap-2">
           {late > 0 && deal.threadId && (
-            <Link href={remindHref(deal.threadId, deal.id)} aria-label={`Remind ${atHandle(deal.counterpartyHandle)} about ${deal.title}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+            <Link href={remindHref(deal.threadId, deal.id)} aria-label={`Remind ${dealWith(deal)} about ${deal.title}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
               <BellRing aria-hidden size={16} className="shrink-0" />Remind
             </Link>
           )}
-          <Button size="sm" variant={action === "balance" ? "secondary" : "money"} icon={action === "balance" ? FilePlus2 : CheckCheck} aria-label={`${label}: ${deal.title}`} onClick={onPaid}>{label}</Button>
+          <Button size="sm" variant={billing ? "secondary" : "money"} icon={billing ? FilePlus2 : CheckCheck} aria-label={`${label}: ${deal.title}`} onClick={onPaid}>{label}</Button>
+          {action === "invoice" && onMarkPaid && <Button size="sm" variant="ghost" icon={CheckCheck} aria-label={`Mark paid: ${deal.title}`} onClick={onMarkPaid}>Mark paid</Button>}
         </div>
       </div>
     </li>

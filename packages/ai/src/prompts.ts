@@ -1,6 +1,10 @@
 import {
+  activeLeaveTopics,
   ClassificationLabel,
   CURRENCY_CODES,
+  knowledgeFacts,
+  relevantFaqs,
+  wontDoHits,
   daysOverdue,
   dealTypeForLabel,
   DEFAULT_LOCALE,
@@ -22,6 +26,7 @@ import {
   type VoiceRuleScope,
 } from "@dealdock/core";
 import type { ClassifyInput, CreatorContext, DealSuggestionInput, DraftInput, DraftThreadMessage, MeasuredStyleInput, OfferContext, VoiceRuleContext } from "./types";
+import { DEAL_READ_PROPERTY, DEAL_READ_RULES } from "./deal-read-tool";
 import { AI_TELLS, languageOf, wordCount, type TextLanguage } from "./style-text";
 import { draftScope, LENGTH_BUCKETS, ruleFamily, scopeRank, steeringText, type LintOptions } from "./style-learning";
 
@@ -30,7 +35,7 @@ import { draftScope, LENGTH_BUCKETS, ruleFamily, scopeRank, steeringText, type L
  * accuracy metrics are computed per version (ARCHITECTURE.md §5.2) — bump it
  * on ANY change to this file; CI runs evals on prompt changes (M2).
  */
-export const PROMPT_VERSION = "2.5.0-pipeline";
+export const PROMPT_VERSION = "2.6.0-pipeline";
 
 export const CLASSIFY_TOOL = {
   name: "classify_message",
@@ -83,7 +88,7 @@ export const CLASSIFY_TOOL = {
  * Per-creator system block — cache-marked (the main cost lever at 500 DMs/day,
  * ARCHITECTURE.md §5.2). Only the message content varies per call.
  */
-export function buildClassifySystem(creator: CreatorContext): string {
+export function buildClassifySystem(creator: CreatorContext, withRead = false): string {
   const money = moneyContext(creator);
   const corrections =
     creator.correctionExamples.length > 0
@@ -120,10 +125,16 @@ RULES
 - When the intent cannot be determined from the available evidence, choose uncertain with confidence below 0.8 so a human can review it.
 - Value estimates: anchor on the creator's typical ranges above, adjusted by signals in the message (deliverables count, urgency, sender type). Commerce labels only.
 - confidence < 0.8 goes to human review. Honest uncertainty is a feature.
-- rationale: one line, creator-facing, plain language. Describe only evidence supplied; never claim a sender or account was verified without evidence.${corrections}
+- rationale: one line, creator-facing, plain language. Describe only evidence supplied; never claim a sender or account was verified without evidence.${withRead ? DEAL_READ_RULES : ""}${corrections}
 
 Always respond by calling classify_message exactly once.`;
 }
+
+/** classify_message plus deal_read, for callers that asked for a read (flag dealRead). */
+export const CLASSIFY_READ_TOOL = {
+  ...CLASSIFY_TOOL,
+  input_schema: { ...CLASSIFY_TOOL.input_schema, properties: { ...CLASSIFY_TOOL.input_schema.properties, deal_read: DEAL_READ_PROPERTY } },
+};
 
 /** The classify user turn. An email says so and carries its subject, which often holds the key signal; the cached system block stays the same. */
 export function classifyUserText(input: ClassifyInput): string {
@@ -163,6 +174,30 @@ export const DRAFT_TOOL = {
     required: ["drafts", "missingFacts"],
   },
 };
+
+/** The topic a reply is about, when the creator keeps some for themselves (Leave to me); "none" otherwise. */
+export const NO_LEAVE_TOPIC = "none";
+
+/** write_reply for this draft: with Leave to me on, it also says whether the message is about a topic the creator keeps. */
+export function draftTool(creator: Pick<CreatorContext, "leaveToMe">) {
+  const topics = creator.leaveToMe ? activeLeaveTopics(creator.leaveToMe) : [];
+  if (!topics.length) return DRAFT_TOOL;
+  return {
+    ...DRAFT_TOOL,
+    input_schema: {
+      ...DRAFT_TOOL.input_schema,
+      properties: {
+        ...DRAFT_TOOL.input_schema.properties,
+        leaveTopic: {
+          type: "string",
+          enum: [NO_LEAVE_TOPIC, ...topics.map((topic) => topic.id)],
+          description: "The <leave_to_creator> topic THEM asks about, or \"none\". Only when they want an answer, advice or a decision on it, never for a passing mention.",
+        },
+      },
+      required: [...DRAFT_TOOL.input_schema.required, "leaveTopic"],
+    },
+  };
+}
 
 /** Rules every draft follows, DM or email. */
 const DRAFT_RULES = `- Match the language mix of the conversation (Hinglish in, Hinglish out) unless their voice says otherwise.
@@ -339,6 +374,8 @@ export function buildVoiceSystem(creator: CreatorContext): string {
   const measured = [...(creator.measured ?? [])].sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope)).slice(0, 6);
   const rules = promptRules(creator.voiceRules ?? []);
   const avoid = genericAvoidPhrases(creator);
+  // An unknown currency drops the minimum fee rather than misprinting it.
+  const about = creator.knowledge ? knowledgeFacts(money ? creator.knowledge : { ...creator.knowledge, defaults: { ...creator.knowledge.defaults, minimumFeeMinor: null } }, money ?? { currency: "INR" }, creator.pastBrands ?? []) : [];
 
   return [
     "<creator>",
@@ -352,6 +389,9 @@ export function buildVoiceSystem(creator: CreatorContext): string {
     ...(offerLines.length ? offerLines : ["None listed. Never quote a price: ask about their budget or say you'll confirm."]),
     ...(creator.rateCardUrl ? [`Rate card link, to share when they ask for your rates, rate card or media kit: ${creator.rateCardUrl}`] : []),
     "</offers>",
+    ...(about.length
+      ? ["<about_you>", "Facts the creator gave about themselves. Use one only when it answers what THEM asked; never invent others.", ...about.map((line) => `- ${line}`), "</about_you>"]
+      : []),
     "<voice_profile>",
     ...(cardLines.length ? cardLines : ["No style card yet: write warm, concise and casual; light Hinglish only if they write Hinglish."]),
     ...(measured.length ? ["Measured from their own messages:", ...measured.map(measuredLine)] : []),
@@ -460,9 +500,17 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
   const flagged = deal
     ? (deal.missing ?? [])
     : [
+        // About you: a brand in a category the creator declines is flagged however the model answers.
+        ...(label === "brand_deal" && creator.knowledge ? wontDoHits(creator.knowledge, inboundText).map((item) => `check this isn't ${item}, which you said you don't promote`) : []),
         ...(label === "brand_deal" ? missingAddOnPrices(inboundText, offers) : []),
         ...exclusivities.map((item) => `check this brand doesn't compete with your exclusivity with ${item.with} (until ${item.until})`),
       ];
+
+  // About you: the creator's own answers to what this message asks (retrieved like exemplars, per message).
+  const faqs = creator.knowledge && !deal ? relevantFaqs(creator.knowledge, `${input.subject ?? ""} ${inboundText}`, 3) : [];
+
+  // Leave to me: what the rules in core missed, the model can still name; the answer is then replaced by the holding line.
+  const leave = !deal && !comment && creator.leaveToMe ? activeLeaveTopics(creator.leaveToMe) : [];
 
   const steering = steeringText(input.chips ?? [], input.instruction);
   const structureKey = scope === "nudge" ? "nudge" : label && STRUCTURE[label] ? label : "neutral";
@@ -520,6 +568,12 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
           "</exclusivity>",
         ].join("\n")
       : "",
+    faqs.length
+      ? ["<creator_answers>", "The creator's own answers to questions like this one. Use what fits, in their voice:", ...faqs.map((faq) => `Q: ${faq.question}\nA: ${faq.answer}`), "</creator_answers>"].join("\n")
+      : "",
+    leave.length
+      ? ["<leave_to_creator>", "The creator answers these themselves. If THEM asks about one, put its id in leaveTopic:", ...leave.map((topic) => `- ${topic.id}: ${quoteDm(topic.label, 60)}`), "</leave_to_creator>"].join("\n")
+      : "",
     deal ? ["<deal>", "Agreed terms, confirmed by the creator. Copy amounts and dates exactly as written; never round or convert them.", ...facts, "</deal>"].join("\n") : "",
     task,
   ]
@@ -550,6 +604,7 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
       lessons,
       // The deterministic flags; each pipeline adds what the model lists (mergeMissingFacts).
       missingFacts: mergeMissingFacts(flagged, []),
+      ...(creator.knowledge ? { knowledge: faqs.map((faq) => faq.question) } : {}),
     },
     deal,
     email,
@@ -696,7 +751,7 @@ export function dealFacts(input: DraftInput): DealFacts | null {
     title: quoteDm(deal.title, 120),
     deliverables: items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? null),
     amount: formatMoneyExact(invoice?.totalMinor ?? (purpose === "payment_reminder" ? dueMinor : deal.amountMinor), money),
-    invoice: invoice ? { number: quoteDm(invoice.number, 40), kind: invoice.kind, taxed: invoice.taxMinor > 0 } : null,
+    invoice: invoice ? { number: quoteDm(invoice.number ?? "", 40), kind: invoice.kind, taxed: invoice.taxMinor > 0 } : null,
     usage: text(usage),
     exclusivity: text(exclusivity),
     revisions: revisions === null ? null : revisions === 0 ? "no revisions" : `${revisions} round${revisions === 1 ? "" : "s"} of revisions`,
@@ -871,13 +926,14 @@ Always answer by calling record_deal exactly once.`;
 }
 
 /** Validate the model's write_reply call: trimmed, distinct, ≤ variants drafts; ≤ 3 short missing facts. */
-export function parseDraftToolInput(raw: unknown, variants: number): { drafts: string[]; missingFacts: string[] } {
-  const input = (raw ?? {}) as { drafts?: unknown; missingFacts?: unknown };
+export function parseDraftToolInput(raw: unknown, variants: number): { drafts: string[]; missingFacts: string[]; leaveTopic: string | null } {
+  const input = (raw ?? {}) as { drafts?: unknown; missingFacts?: unknown; leaveTopic?: unknown };
   const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
   const drafts = [...new Set(strings(input.drafts).map((d) => d.trim()).filter(Boolean))].slice(0, variants);
   if (drafts.length === 0) throw new Error("drafting: empty model response");
   const missingFacts = [...new Set(strings(input.missingFacts).map((f) => f.trim().slice(0, 120)).filter(Boolean))].slice(0, 3);
-  return { drafts, missingFacts };
+  const leaveTopic = typeof input.leaveTopic === "string" && input.leaveTopic !== NO_LEAVE_TOPIC ? input.leaveTopic : null;
+  return { drafts, missingFacts, leaveTopic };
 }
 
 /** Missing facts the reply type needs and the offers don't cover (deterministic; the heuristic pipeline's answer). */

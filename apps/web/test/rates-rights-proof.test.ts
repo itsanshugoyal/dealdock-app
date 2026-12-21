@@ -25,16 +25,16 @@ afterEach(() => {
 
 describe("usage and results words", () => {
   it("names what the rights cover and when they end, or ended", () => {
-    expect(usageReminderText(deal(), NOW, "en-IN", ZONE)).toBe("@glowco's usage rights on 1 reel end 9 Nov");
-    expect(usageReminderText(deal({ terms: { ...deal().terms, usageEndsAt: iso(NOW - 2 * DAY) } }), NOW, "en-IN", ZONE)).toBe("@glowco's usage rights on 1 reel ended 2 Nov");
+    expect(usageReminderText(deal(), NOW, "en-IN", ZONE)).toBe("Glow Co's usage rights on 1 reel end 9 Nov");
+    expect(usageReminderText(deal({ terms: { ...deal().terms, usageEndsAt: iso(NOW - 2 * DAY) } }), NOW, "en-IN", ZONE)).toBe("Glow Co's usage rights on 1 reel ended 2 Nov");
     expect(contentOf(deal({ terms: { ...deal().terms, deliverables: [] } }))).toBe("Winter reel");
   });
 
   it("asks for results, stories first since they last a day", () => {
     const reel = { id: "d1", label: "1 reel", dueAt: null, done: true };
     const stories = { id: "d2", label: "2 stories", dueAt: null, done: true };
-    expect(resultsReminderText(deal(), [reel])).toBe("Add results for 1 reel for @glowco");
-    expect(resultsReminderText(deal(), [reel, stories])).toBe("Story results are easiest to grab now: 2 stories for @glowco");
+    expect(resultsReminderText(deal(), [reel])).toBe("Add results for 1 reel for Glow Co");
+    expect(resultsReminderText(deal(), [reel, stories])).toBe("Story results are easiest to grab now: 2 stories for Glow Co");
   });
 
   it("writes a copyable usage note with the usage price, or a question when none is set", () => {

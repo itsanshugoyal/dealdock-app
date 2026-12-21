@@ -1,5 +1,9 @@
 import { z } from "zod";
-import type { DealDeliverable, DealDto, DealStage, DealTerms, DeliverableMetrics, ExclusivityNote } from "./api-types";
+import type { DealBriefTerms, DealDeliverable, DealDto, DealStage, DealTerms, DeliverableMetrics, ExclusivityNote } from "./api-types";
+import { DELIVERABLE_FORMATS } from "./deal-read";
+
+/** A deliverable's path, in order (flag dealsWorkspace). */
+export const DELIVERABLE_STATUSES = ["todo", "drafting", "approval", "approved", "posted", "results"] as const;
 
 /**
  * Deals: one agreement carried from the conversation to the money. Pure rules
@@ -12,6 +16,11 @@ export const DEAL_STAGES = ["agreed", "invoiced", "paid", "cancelled"] as const 
 export const OPEN_DEAL_STAGES = ["agreed", "invoiced"] as const satisfies readonly DealStage[];
 
 const DAY_MS = 86_400_000;
+
+/** How a brand's approval arrived: through the review link, or marked by hand after a chat, a call or an email. */
+export const APPROVED_VIA = ["link", "chat", "call", "email"] as const;
+/** The ways a creator can mark an approval by hand (the link records itself). */
+export const APPROVED_BY_HAND = ["chat", "call", "email"] as const;
 
 const When = z.string().datetime({ offset: true });
 const Count = z.number().int().nonnegative().safe().nullable();
@@ -37,6 +46,30 @@ export const DealDeliverableSchema = z.object({
   postedAt: When.nullable().optional(),
   metrics: DeliverableMetricsSchema.nullable().optional(),
   metricsAt: When.nullable().optional(),
+  // Deals workspace (flag dealsWorkspace): optional too.
+  status: z.enum(DELIVERABLE_STATUSES).nullable().optional(),
+  format: z.enum(DELIVERABLE_FORMATS).nullable().optional(),
+  draftDueAt: When.nullable().optional(),
+  goLiveAt: When.nullable().optional(),
+  revisionsUsed: z.number().int().min(0).max(50).nullable().optional(),
+  // How the brand's approval arrived, and when; brief items ticked for this piece.
+  approvedVia: z.enum(APPROVED_VIA).nullable().optional(),
+  approvedAt: When.nullable().optional(),
+  checked: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+});
+
+const BriefLine = z.string().trim().min(1).max(160);
+/** The brand's brief (flag dealsWorkspace). Lists are short: a brief, not a contract. */
+export const DealBriefSchema = z.object({
+  mustInclude: z.array(BriefLine).max(12),
+  hashtags: z.array(z.string().trim().min(1).max(60)).max(20),
+  mentions: z.array(z.string().trim().min(1).max(60)).max(10),
+  links: z.array(PostUrlSchema).max(5),
+  promoCode: z.string().trim().max(40).nullable(),
+  avoid: z.array(BriefLine).max(12),
+  productShipped: z.boolean(),
+  productReceived: z.boolean(),
+  checked: z.array(z.string().trim().min(1).max(40)).max(20),
 });
 
 export const DealTermsSchema = z.object({
@@ -46,11 +79,19 @@ export const DealTermsSchema = z.object({
   exclusivity: z.string().trim().max(200).nullable(),
   exclusivityEndsAt: When.nullable(),
   revisionsIncluded: z.number().int().min(0).max(20).nullable(),
+  // "No limit" is its own value, apart from "not agreed" (both unset).
+  revisionsUnlimited: z.boolean().optional(),
+  // Paise: recorded with the usage rights, not added to the deal's fee.
+  usageFeeMinor: z.number().int().nonnegative().safe().nullable().optional(),
+  contactName: z.string().trim().max(60).nullable().optional(),
+  resultsDueDays: z.number().int().min(0).max(60).nullable().optional(),
+  collabWith: z.string().trim().max(60).nullable().optional(),
   advancePercent: z.number().int().min(0).max(100).nullable(),
   paymentDays: z.number().int().min(0).max(365).nullable(),
   notes: z.string().trim().max(500).nullable(),
   // Ids outside DISCLOSURE_ITEMS are dropped by normalizeDealTerms, so a renamed item never breaks a stored deal.
   disclosure: z.array(z.string().trim().min(1).max(40)).max(12),
+  brief: DealBriefSchema.nullable().optional(),
 });
 
 /** Partial terms from a request; null clears a field. */
@@ -98,19 +139,66 @@ export function normalizeDealTerms(input: unknown, base: DealTerms = EMPTY_DEAL_
     value === undefined ? fallback : value === null || value.trim() === "" ? null : value.trim();
   // A base saved before a field existed lacks it: missing means empty.
   const keep = <T>(value: T | undefined, fallback: T | undefined, empty: T): T => (value === undefined ? (fallback ?? empty) : value);
+  // "No limit" forces the count to null; picking a number turns it off again.
+  const unlimited = patch.revisionsUnlimited ?? (patch.revisionsIncluded !== undefined && patch.revisionsIncluded !== null ? false : base.revisionsUnlimited === true);
+  const revisionsIncluded = unlimited ? null : patch.revisionsIncluded === undefined ? base.revisionsIncluded : patch.revisionsIncluded;
+  // Kept only when set, so older deals read back exactly as they were stored.
+  const extras = {
+    ...(unlimited ? { revisionsUnlimited: true } : {}),
+    ...pick("usageFeeMinor", patch.usageFeeMinor, base.usageFeeMinor),
+    ...pick("contactName", patch.contactName === undefined ? undefined : text(patch.contactName, null), base.contactName),
+    ...pick("resultsDueDays", patch.resultsDueDays, base.resultsDueDays),
+    ...pick("collabWith", patch.collabWith === undefined ? undefined : text(patch.collabWith, null), base.collabWith),
+  };
   return {
-    deliverables: patch.deliverables ?? base.deliverables,
+    deliverables: (patch.deliverables ?? base.deliverables).map(normalizeDeliverable),
     usage: text(patch.usage, base.usage),
     usageEndsAt: keep(patch.usageEndsAt, base.usageEndsAt, null),
     exclusivity: text(patch.exclusivity, base.exclusivity),
     exclusivityEndsAt: keep(patch.exclusivityEndsAt, base.exclusivityEndsAt, null),
-    revisionsIncluded: patch.revisionsIncluded === undefined ? base.revisionsIncluded : patch.revisionsIncluded,
+    revisionsIncluded,
+    ...extras,
     advancePercent: patch.advancePercent === undefined ? base.advancePercent : patch.advancePercent,
     paymentDays: patch.paymentDays === undefined ? base.paymentDays : patch.paymentDays,
     notes: text(patch.notes, base.notes),
     disclosure: patch.disclosure === undefined ? (base.disclosure ?? []) : [...new Set(patch.disclosure)].filter(isDisclosureItem),
+    // Kept only when set, so older deals read back exactly as they were stored.
+    ...(patch.brief !== undefined ? { brief: patch.brief && normalizeBrief(patch.brief) } : base.brief !== undefined ? { brief: base.brief } : {}),
   };
 }
+
+/** A field kept only once it is set: the patch's value, else the stored one, else absent. */
+function pick<K extends string, T>(key: K, value: T | undefined, stored: T | undefined): { [P in K]?: T } {
+  const kept = value === undefined ? stored : value;
+  return (kept === undefined ? {} : { [key]: kept }) as { [P in K]?: T };
+}
+
+/** A piece's ticks keep only the brief items DealDock knows, once each. */
+function normalizeDeliverable(item: DealDeliverable): DealDeliverable {
+  if (!item.checked) return item;
+  return { ...item, checked: [...new Set(item.checked)].filter((id) => BRIEF_ITEM_IDS.includes(id as BriefItemId)) };
+}
+
+/** Tidy a brief: hashtags start with #, mentions with @, no repeats, and only known ticks. */
+export function normalizeBrief(brief: DealBriefTerms): DealBriefTerms {
+  const unique = (values: string[]) => [...new Map(values.map((value) => [value.toLowerCase(), value])).values()];
+  const prefixed = (values: string[], mark: string) => unique(values.map((value) => `${mark}${value.replace(/^[#@]+/, "").replace(/\s+/g, "")}`).filter((value) => value.length > 1));
+  return {
+    mustInclude: unique(brief.mustInclude),
+    hashtags: prefixed(brief.hashtags, "#"),
+    mentions: prefixed(brief.mentions, "@"),
+    links: unique(brief.links),
+    promoCode: brief.promoCode?.trim() || null,
+    avoid: unique(brief.avoid),
+    productShipped: brief.productShipped,
+    productReceived: brief.productReceived,
+    checked: [...new Set(brief.checked)].filter((id) => BRIEF_ITEM_IDS.includes(id as BriefItemId)),
+  };
+}
+
+/** What the brief checklist can ask to tick before posting, beside the disclosure items. */
+export const BRIEF_ITEM_IDS = ["must_include", "hashtags", "mentions", "links", "promo_code", "avoid"] as const;
+export type BriefItemId = (typeof BRIEF_ITEM_IDS)[number];
 
 function ms(at: Date | number | string): number {
   return typeof at === "number" ? at : typeof at === "string" ? Date.parse(at) : at.getTime();
@@ -118,6 +206,14 @@ function ms(at: Date | number | string): number {
 
 export function isDealOpen(deal: Pick<DealDto, "stage">): boolean {
   return deal.stage === "agreed" || deal.stage === "invoiced";
+}
+
+/**
+ * Money can still arrive on it: an open deal, or a cancelled one whose issued invoice was kept open on purpose ("they'll
+ * still pay for work done"). Lists of owed money use this; everything about the work itself uses isDealOpen.
+ */
+export function isMoneyOpen(deal: Pick<DealDto, "stage" | "invoices">): boolean {
+  return isDealOpen(deal) || (deal.stage === "cancelled" && (deal.invoices ?? []).some((invoice) => invoice.status === "issued"));
 }
 
 /** Open, with a due date that has passed. */
@@ -168,25 +264,54 @@ export function byDealUrgency(a: Pick<DealDto, "dueAt" | "agreedAt">, b: Pick<De
   return (dueA === dueB ? 0 : dueA - dueB) || ms(b.agreedAt) - ms(a.agreedAt);
 }
 
+/** What's left to pay on the issued invoices (those past `dueBefore` only, when given). */
+function openInvoicesMinor(invoices: DealDto["invoices"], dueBefore = Infinity): number {
+  return (invoices ?? [])
+    .filter((invoice) => invoice.status === "issued" && (dueBefore === Infinity || ms(invoice.dueAt) < dueBefore))
+    .reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - (invoice.paidGrossMinor ?? 0)), 0);
+}
+
 /**
- * What the other side still owes on a deal: its unpaid invoices in full (tax included, as the
- * brand pays them), plus any part of the fee not invoiced yet. Before any invoice: the fee less
- * what was already paid. Void invoices don't count.
+ * What the other side still owes on a deal: its unpaid invoices (tax included, as the brand pays
+ * them) less any part that already arrived, plus any part of the fee not invoiced yet. Before any
+ * invoice: the fee less what was already paid. Void invoices don't count. A cancelled deal owes only
+ * what its kept-open invoices still ask for, never the rest of the fee.
  */
-export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | "invoices">): number {
+export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | "invoices"> & { stage?: DealStage }): number {
+  if (deal.stage === "cancelled") return openInvoicesMinor(deal.invoices);
   const invoices = (deal.invoices ?? []).filter((invoice) => invoice.status !== "void");
   if (invoices.length === 0) return Math.max(0, deal.amountMinor - (deal.paidMinor ?? 0));
-  const unpaid = invoices.filter((invoice) => invoice.status === "issued").reduce((sum, invoice) => sum + invoice.totalMinor, 0);
+  // A draft counts as owed at its total, as it will be once issued.
+  const unpaid = invoices.filter((invoice) => invoice.status === "issued" || invoice.status === "draft").reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - (invoice.paidGrossMinor ?? 0)), 0);
   const invoiced = invoices.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
   return unpaid + Math.max(0, deal.amountMinor - invoiced);
 }
 
-/** Today and Revenue totals over open deals, as dealOwedMinor counts them. One currency per org, so plain sums are safe. */
+/**
+ * "Owed to you", one meaning on every page: money asked for that hasn't arrived. That is what's left on the invoices
+ * sent; a deal with none counts its fee once payment was asked for at the deal level, or its own due date has passed.
+ * A fee agreed and not asked for yet is "agreed, not invoiced", never "owed".
+ */
+export function dealAskedMinor(deal: Pick<DealDto, "stage" | "dueAt" | "amountMinor" | "paidMinor" | "invoices">, now: Date | number): number {
+  if (!isMoneyOpen(deal)) return 0;
+  const sent = (deal.invoices ?? []).filter((invoice) => invoice.status !== "void" && invoice.status !== "draft");
+  if (sent.length > 0) return openInvoicesMinor(sent);
+  return deal.stage === "invoiced" || isDealOverdue(deal, now) ? Math.max(0, deal.amountMinor - (deal.paidMinor ?? 0)) : 0;
+}
+
+/** What is owed over open deals and kept-open invoices (dealAskedMinor), and the part that's late. One currency per org, so plain sums are safe. */
 export function owedTotals(deals: ReadonlyArray<Pick<DealDto, "stage" | "dueAt" | "amountMinor" | "paidMinor" | "invoices">>, now: Date | number) {
   let owedMinor = 0, overdueMinor = 0, openCount = 0, overdueCount = 0;
   for (const deal of deals) {
-    if (!isDealOpen(deal)) continue;
-    const owed = dealOwedMinor(deal);
+    if (!isMoneyOpen(deal)) continue;
+    const owed = dealAskedMinor(deal, now);
+    if (!isDealOpen(deal)) {
+      const late = openInvoicesMinor(deal.invoices, ms(now));
+      owedMinor += owed;
+      overdueMinor += late;
+      if (late > 0) overdueCount += 1;
+      continue;
+    }
     openCount += 1;
     owedMinor += owed;
     if (isDealOverdue(deal, now)) { overdueCount += 1; overdueMinor += owed; }

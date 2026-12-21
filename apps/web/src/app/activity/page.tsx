@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
-import { editRatio, isAuditAction, type AuditAction, type AuditRow } from "@dealdock/core";
+import { useMemo, useState } from "react";
+import { editRatio, type AuditRow } from "@dealdock/core";
 import { ChevronDown, ChevronRight, ScrollText } from "lucide-react";
 import { atHandle, dayKey, dayLabel, formatTime } from "../../lib/format";
 import { whoFrom } from "../../lib/deals";
 import { useMinuteClock } from "../../lib/keyboard";
 import { appStore, useApp, useAudit } from "../../lib/use-demo";
+import { describeAudit, type ActivityKind } from "../../components/activity-words";
 import { LargeTitle, Logo } from "../../components/kit";
 import { cx } from "../../components/ui/cx";
 import { EmptyState, ErrorState, Skeleton } from "../../components/ui/feedback";
@@ -15,8 +16,7 @@ import { Select } from "../../components/ui/field";
 import { Chip } from "../../components/ui/selection";
 import { Avatar } from "../../components/ui/sender";
 
-type Kind = "reply" | "sale" | "sorting" | "studio" | "settings";
-const FILTERS: Array<{ value: Kind | "all"; label: string }> = [
+const FILTERS: Array<{ value: ActivityKind | "all"; label: string }> = [
   { value: "all", label: "Everything" },
   { value: "reply", label: "Replies" },
   { value: "sale", label: "Sales & deals" },
@@ -24,89 +24,6 @@ const FILTERS: Array<{ value: Kind | "all"; label: string }> = [
   { value: "studio", label: "Voice & offers" },
   { value: "settings", label: "Settings & team" },
 ];
-
-type Described = { kind: Kind; text: (handle: ReactNode) => ReactNode };
-
-/**
- * A sentence for every action the backend writes (AUDIT_ACTIONS in
- * @dealdock/core): the Record type fails the build when an action has no words.
- */
-const ACTIONS: Record<AuditAction, Described> = {
-  "message.sent": { kind: "reply", text: (handle) => <>sent a reply to {handle}</> },
-  "classification.reviewed": { kind: "sorting", text: (handle) => <>sorted a message{handle ? <> from {handle}</> : null}</> },
-  "thread.state_changed": { kind: "sorting", text: (handle) => <>moved the conversation{handle ? <> with {handle}</> : null}</> },
-  "nudge.dismissed": { kind: "sorting", text: (handle) => <>skipped a follow-up{handle ? <> for {handle}</> : null}</> },
-  "comment_lead.sent": { kind: "reply", text: (handle) => <>sent a private reply to {handle ?? "a comment"}</> },
-  "comment_lead.skipped": { kind: "sorting", text: (handle) => <>skipped a comment{handle ? <> from {handle}</> : null}</> },
-  "comment_lead.cleared": { kind: "sorting", text: () => "cleared comments that were too late to answer" },
-  "thread.lead_stage_changed": { kind: "sorting", text: (handle) => <>moved {handle ?? "a conversation"} to a new stage</> },
-  "lead_event.matched": { kind: "sale", text: (handle) => <>matched a reported payment{handle ? <> to {handle}</> : null}</> },
-  "lead_event.dismissed": { kind: "sale", text: (handle) => <>dismissed a reported payment{handle ? <> from {handle}</> : null}</> },
-  "ledger.created": { kind: "sale", text: (handle) => <>recorded a sale from {handle}</> },
-  "ledger.updated": { kind: "sale", text: (handle) => <>edited a sale{handle ? <> from {handle}</> : null}</> },
-  "ledger.deleted": { kind: "sale", text: (handle) => <>deleted a sale{handle ? <> from {handle}</> : null}</> },
-  "deal.created": { kind: "sale", text: (handle) => <>recorded a deal{handle ? <> with {handle}</> : null}</> },
-  "deal.updated": { kind: "sale", text: (handle) => <>updated a deal{handle ? <> with {handle}</> : null}</> },
-  "deal.paid": { kind: "sale", text: (handle) => <>marked a deal paid{handle ? <> by {handle}</> : null}</> },
-  "deal.deleted": { kind: "sale", text: (handle) => <>deleted a deal{handle ? <> with {handle}</> : null}</> },
-  "deal.renewal_dismissed": { kind: "sale", text: (handle) => <>put off pitching {handle ?? "a brand"} again</> },
-  "deal.renewal_copied": { kind: "sale", text: (handle) => <>copied a pitch for {handle ?? "a brand"} to send outside DealDock</> },
-  "invoice.created": { kind: "sale", text: (handle) => <>created an invoice{handle ? <> for {handle}</> : null}</> },
-  "invoice.voided": { kind: "sale", text: (handle) => <>voided an invoice{handle ? <> for {handle}</> : null}</> },
-  "invoice.paid": { kind: "sale", text: (handle) => <>marked an invoice paid{handle ? <> by {handle}</> : null}</> },
-  "billing.updated": { kind: "settings", text: () => "updated the invoice details" },
-  "offer.created": { kind: "studio", text: () => "added an offer" },
-  "offer.updated": { kind: "studio", text: () => "edited an offer" },
-  "offer.deleted": { kind: "studio", text: () => "deleted an offer" },
-  "rate_card.link_created": { kind: "studio", text: () => "made a new rate card link" },
-  "rate_card.link_turned_off": { kind: "studio", text: () => "turned off a rate card link" },
-  "voice.consent_granted": { kind: "studio", text: () => "turned on voice learning" },
-  "voice.consent_revoked": { kind: "studio", text: () => "turned off voice learning" },
-  "voice.learning_paused": { kind: "studio", text: () => "paused voice learning" },
-  "voice.learning_resumed": { kind: "studio", text: () => "resumed voice learning" },
-  "voice.style_overridden": { kind: "studio", text: () => "adjusted the writing style" },
-  "voice.sample_excluded": { kind: "studio", text: () => "left a reply out of Your voice" },
-  "voice.sample_included": { kind: "studio", text: () => "put a reply back into Your voice" },
-  "voice.style_rebuilt": { kind: "studio", text: () => "rebuilt the writing style from the replies kept" },
-  "voice.rule_created": { kind: "studio", text: () => "added a rule to Your voice" },
-  "voice.rule_updated": { kind: "studio", text: () => "edited a rule in Your voice" },
-  "voice.rule_pinned": { kind: "studio", text: () => "pinned a rule in Your voice" },
-  "voice.rule_muted": { kind: "studio", text: () => "turned off a rule in Your voice" },
-  "voice.rule_deleted": { kind: "studio", text: () => "deleted a rule from Your voice" },
-  "voice.clone_created": { kind: "studio", text: () => "recorded a speaking voice" },
-  "voice.clone_failed": { kind: "studio", text: () => "recorded a speaking voice, but it couldn't be created" },
-  "voice.clone_revoked": { kind: "studio", text: () => "deleted the speaking voice" },
-  "voice.disclosure_enabled": { kind: "studio", text: () => "turned on the spoken AI disclosure for voice notes" },
-  "voice.disclosure_disabled": { kind: "studio", text: () => "turned off the spoken AI disclosure for voice notes" },
-  "voice.consent_person_set": { kind: "studio", text: () => "changed who can allow voice learning and the speaking voice for an account" },
-  "organization.created": { kind: "settings", text: () => "set up the workspace" },
-  "onboarding.profile_saved": { kind: "settings", text: () => "set up the business profile" },
-  "settings.region_changed": { kind: "settings", text: () => "changed region settings" },
-  "settings.goal_changed": { kind: "settings", text: () => "changed the monthly goal" },
-  "settings.ignore_list_changed": { kind: "settings", text: () => "updated people to skip" },
-  "settings.comment_keywords_changed": { kind: "settings", text: () => "changed the comment keywords" },
-  "settings.voice_enabled": { kind: "settings", text: () => "turned on drafts in your voice" },
-  "settings.voice_disabled": { kind: "settings", text: () => "turned off drafts in your voice" },
-  "seat.invited": { kind: "settings", text: () => "invited someone to the team" },
-  "seat.removed": { kind: "settings", text: () => "removed someone from the team" },
-  "ig.disconnected": { kind: "settings", text: () => "disconnected Instagram" },
-  "email.disconnected": { kind: "settings", text: () => "disconnected an email inbox" },
-  "lead_source.connected": { kind: "settings", text: () => "connected a booking or payment tool" },
-  "lead_source.removed": { kind: "settings", text: () => "removed a booking or payment tool" },
-  "billing.cancel_requested": { kind: "settings", text: () => "cancelled the plan" },
-  "account.deletion_requested": { kind: "settings", text: () => "scheduled account deletion" },
-  "account.deletion_cancelled": { kind: "settings", text: () => "cancelled account deletion" },
-  "nudge.due": { kind: "sorting", text: (handle) => <>flagged a follow-up as due{handle ? <> for {handle}</> : null}</> },
-  "digest.weekly_sent": { kind: "settings", text: () => "sent the weekly summary" },
-  "ig.deauthorized": { kind: "settings", text: () => "disconnected Instagram after it was removed in Instagram" },
-  "ig.data_deleted": { kind: "settings", text: () => "deleted an Instagram account's data, as asked through Instagram" },
-};
-
-/** Words for the row; an action this screen doesn't know yet (a newer API) still reads as plain words. */
-function describe(row: AuditRow): Described {
-  if (isAuditAction(row.action)) return ACTIONS[row.action];
-  return { kind: "settings", text: () => row.action.replace(/[._]/g, " ") };
-}
 
 /** Share of the draft that changed (core editRatio, the measure behind voice match); at least 1% when anything changed. */
 function changedPct(row: AuditRow): number | null {
@@ -121,7 +38,7 @@ export default function ActivityPage() {
   const { money, timezone } = useApp();
   const now = useMinuteClock();
   const locale = money.locale ?? "en-IN";
-  const [filter, setFilter] = useState<Kind | "all">("all");
+  const [filter, setFilter] = useState<ActivityKind | "all">("all");
   const [actor, setActor] = useState("");
   const rows = useMemo(() => audit.data ?? [], [audit.data]);
   const actors = useMemo(() => {
@@ -129,7 +46,7 @@ export default function ActivityPage() {
     for (const row of rows) if (row.actor) map.set(row.actor.seatId, row.actor.name ?? "Someone on your team");
     return [...map.entries()];
   }, [rows]);
-  const visible = rows.filter((row) => (filter === "all" || describe(row).kind === filter) && (!actor || row.actor?.seatId === actor));
+  const visible = rows.filter((row) => (filter === "all" || describeAudit(row).kind === filter) && (!actor || row.actor?.seatId === actor));
 
   const days: Array<{ key: string; label: string; rows: AuditRow[] }> = [];
   for (const row of visible) {
@@ -141,7 +58,7 @@ export default function ActivityPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[860px] pb-16">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-16 *:max-w-[900px]">
       <LargeTitle eyebrow="Settings" title="Activity" subtitle="Every reply that went out and who approved it, plus every change to sales, voice and settings." />
       <div className="px-4 md:px-8">
         <div>
@@ -163,7 +80,7 @@ export default function ActivityPage() {
           {audit.status === "error" && !audit.data ? (
             <ErrorState thing="activity" reason={audit.error} onRetry={() => void appStore.loadAudit(200)} />
           ) : !audit.data ? (
-            <div className="flex flex-col gap-3">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[72px] rounded-[20px]" />)}</div>
+            <div className="flex flex-col gap-3">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[72px] rounded-card" />)}</div>
           ) : visible.length === 0 ? (
             <EmptyState
               icon={ScrollText}
@@ -172,11 +89,15 @@ export default function ActivityPage() {
               action={rows.length > 0 ? <button type="button" onClick={() => { setFilter("all"); setActor(""); }} className="dd-press min-h-11 rounded-full bg-inset px-4 text-label font-semibold text-ink hover:bg-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info">Clear filters</button> : undefined}
             />
           ) : (
-            <div className="flex flex-col gap-6">
-              {days.map((day) => (
+            // One log: each day a quiet band inside the same card, not a card of its own.
+            <div className="overflow-hidden rounded-card bg-surface shadow-card">
+              {days.map((day, dayIndex) => (
                 <section key={day.key} aria-label={day.label}>
-                  <div className="mb-2 flex items-baseline justify-between gap-3 px-1"><h2 className="text-heading text-ink">{day.label}</h2><span className="text-caption text-ink-3">{day.rows.length} {day.rows.length === 1 ? "event" : "events"}</span></div>
-                  <ol className="overflow-hidden rounded-[20px] bg-surface shadow-card">
+                  <div className={cx("flex items-baseline justify-between gap-3 bg-[color-mix(in_oklab,var(--dd-inset)_55%,var(--dd-surface))] px-4 py-2 md:px-5", dayIndex > 0 && "border-t border-hairline")}>
+                    <h2 className="text-label font-semibold text-ink">{day.label}</h2>
+                    <span className="text-caption text-ink-3">{day.rows.length} {day.rows.length === 1 ? "event" : "events"}</span>
+                  </div>
+                  <ol className="border-t border-hairline">
                     {day.rows.map((row, index) => <ActivityRow key={row.id} row={row} first={index === 0} locale={locale} timezone={timezone} />)}
                   </ol>
                 </section>
@@ -191,7 +112,7 @@ export default function ActivityPage() {
 
 function ActivityRow({ row, first, locale, timezone }: { row: AuditRow; first: boolean; locale: string; timezone: string }) {
   const [open, setOpen] = useState(false);
-  const { text } = describe(row);
+  const { text } = describeAudit(row);
   const name = row.actor?.name ?? (row.actor ? "Someone on your team" : "DealDock");
   // A deal agreed outside DealDock has no conversation, and may be with a name rather than a handle.
   const handle = row.handle ? <bdi className="font-semibold text-ink">{whoFrom(row.handle, row.threadId !== null)}</bdi> : null;
@@ -202,7 +123,7 @@ function ActivityRow({ row, first, locale, timezone }: { row: AuditRow; first: b
   return (
     <li className={cx("px-4 py-3 md:px-5", !first && "border-t border-hairline")}>
       <div className="flex items-start gap-3">
-        {row.actor ? <Avatar handle={row.actor.name ?? row.actor.seatId} name={row.actor.name} size={32} /> : <Logo size={32} />}
+        {row.actor ? <Avatar handle={row.actor.name ?? row.actor.seatId} name={row.actor.name} size={32} /> : <Logo size={32} variant="tile" />}
         <div className="min-w-0 flex-1">
           {/* One line: who did what, with the time on the right like a message list. */}
           <div className="flex items-baseline gap-3">
@@ -233,7 +154,7 @@ function ActivityRow({ row, first, locale, timezone }: { row: AuditRow; first: b
                 <p className="mt-1 whitespace-pre-wrap break-words text-[14px] leading-5 text-ink-2">{row.originalDraft}</p>
               </div>
               <div className="rounded-2xl bg-brand-tint p-3">
-                <p className="text-micro uppercase text-recovered">Sent</p>
+                <p className="text-micro uppercase text-brand">Sent</p>
                 <p className="mt-1 whitespace-pre-wrap break-words text-[14px] leading-5 text-ink">{row.finalText}</p>
               </div>
             </div>

@@ -25,10 +25,12 @@ export * from "./style-retrieval";
 export * from "./style-text";
 export * from "./draft-context";
 export * from "./comment-reply";
+export { LEAVE_TO_ME_MODEL, withLeaveToMe } from "./leave-to-me";
 
 import { ClaudePipeline } from "./claude-pipeline";
 import { HeuristicPipeline } from "./heuristic-pipeline";
 import { GroqPipeline } from "./groq-pipeline";
+import { withLeaveToMe } from "./leave-to-me";
 import { configuredFallbackProvider, configuredModelProvider, type ModelProvider } from "./provider";
 import type { AiPipeline } from "./types";
 
@@ -66,16 +68,17 @@ export function createPipeline(options: { allowHeuristic?: boolean } = {}): AiPi
   if (provider) {
     const fallback = configuredFallbackProvider();
     const primary = pipelineFor(provider);
-    return fallback && fallback !== provider ? withFallback(primary, pipelineFor(fallback)) : primary;
+    return withLeaveToMe(fallback && fallback !== provider ? withFallback(primary, pipelineFor(fallback)) : primary);
   }
 
   const explicitlyAllowed =
     process.env.NODE_ENV !== "production" &&
     (options.allowHeuristic === true || process.env.DEALDOCK_AI_MODE === "heuristic");
-  if (explicitlyAllowed) return new HeuristicPipeline();
+  if (explicitlyAllowed) return withLeaveToMe(new HeuristicPipeline());
 
   throw new Error(
     "AI model is not configured. Set GROQ_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY and model names; " +
       "heuristic mode is development/test-only (DEALDOCK_AI_MODE=heuristic)."
   );
 }
+export { readDealHeuristically, mergeDealRead, isReadLabel, type DealReadInput } from "./deal-read";

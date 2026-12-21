@@ -97,7 +97,7 @@ async function main(){
  const closes=await Promise.all([request('POST',`/threads/${threadId}/close`,closePayload,{'idempotency-key':`close-${nonce}`}),request('POST',`/threads/${threadId}/close`,closePayload,{'idempotency-key':`close-${nonce}`})]);
  for(const response of closes)assert.equal(response.statusCode,200,response.body);
  const ledger=(await request('GET','/ledger')).json();assert.equal(ledger.entries.length,1);assert.equal(ledger.totalMinor,123456);assert.equal(ledger.currencyCode,'INR');
- const csv=await request('GET','/ledger/export.csv');assert.equal(csv.statusCode,200);assert.match(csv.body,/INR/);assert.match(csv.body,/""not estimated""/);
+ const csv=await request('GET','/ledger/export.csv');assert.equal(csv.statusCode,200);assert.match(csv.body,/fee_inr/);assert.match(csv.body,/""not estimated""/);
  assert.equal((await request('PUT','/settings/region',{currencyCode:'USD'})).statusCode,409,'Frozen currency enforced');
  assert.equal((await request('PUT','/settings/region',{timezone:'Mars/Olympus'})).statusCode,400,'Invalid timezone rejected before it can break ledger reads');
  assert.equal((await request('POST','/settings/export')).statusCode,200,'Authenticated archive export works');

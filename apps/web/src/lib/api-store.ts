@@ -3,13 +3,27 @@
 import {
   checkScam,
   DEAL_TYPES,
+  nextStep as stepFor,
   EMPTY_DEAL_TERMS,
   isDealType,
   type AudioPreviewResponse,
+  type CreatorKnowledge,
+  type KnowledgeResponse,
+  type LeaveToMe,
+  type LeaveToMeResponse,
+  type BrandPage,
+  type BrandPageResponse,
+  type CreatorNoteDto,
+  type CreatorNotesResponse,
+  type CreatorPatch,
+  type CreatorsResponse,
+  type PublicInvoiceDto,
+  type PublicShortlist,
+  type ShortlistDto,
+  type ShortlistRequest,
   type AuditRow,
   type BillingProfileDto,
   type BillingProfileInput,
-  type BillingProfileResponse,
   type ChooseAlternativeRequest,
   type ClassificationLabel,
   type CommentLeadDto,
@@ -18,10 +32,20 @@ import {
   type CurrencyCode,
   type DealCreateRequest,
   type DealDto,
+  type DealHistoryEntry,
   type DealPaidRequest,
   type DealSuggestion,
   type DealType,
   type DealUpdateRequest,
+  type DealBriefTerms,
+  type PublicReviewDto,
+  type PaymentHintDto,
+  type ReportRange,
+  type RevenueReportDto,
+  type PostSuggestionDto,
+  type ReviewDecision,
+  type ReviewLinkDto,
+  type ReviewLinkRequest,
   type DraftDto,
   type DraftRequest,
   type InboxResponse,
@@ -31,6 +55,7 @@ import {
   type InvoiceDto,
   type InvoicePaidRequest,
   type InvoicePaidResponse,
+  type InvoiceVoidRequest,
   type LeadEventDto,
   type LeadSourceCreated,
   type LeadSourceCreateRequest,
@@ -66,6 +91,7 @@ import {
 import { emptySnapshot, errorMessage, errorStatus, failed, IDLE, loading, ready } from "./snapshot";
 import type {
   AppSnapshot,
+  DeliverablePatch,
   AppStoreApi,
   BillingView,
   CommentLeadsView,
@@ -111,9 +137,9 @@ const CORE_PARTS = Object.keys(CORE) as CorePart[];
 type ListPart = "inbox" | "waiting" | "review";
 
 /** Slices derived from threads and the ledger: a full refresh after the first marks them stale. */
-const CORE_DERIVED: SliceKey[] = ["insights", "ledgerView", "closed", "audit", "roster"];
-/** Every write adds an audit row or moves the stored-data counts. */
-const WRITE_TOUCHED: SliceKey[] = ["audit", "dataSummary"];
+const CORE_DERIVED: SliceKey[] = ["insights", "ledgerView", "closed", "audit", "roster", "creators"];
+/** Every write adds an audit row or moves the stored-data counts, and nearly every one changes a creator's row. */
+const WRITE_TOUCHED: SliceKey[] = ["audit", "dataSummary", "creators", "creatorActivity"];
 
 const REQUEST_FAILURES = {
   offline: "You are offline. DealDock does not queue sends or edits; reconnect and try again.",
@@ -345,6 +371,22 @@ export class ApiStore implements AppStoreApi {
     }
   }
 
+  /**
+   * A light refresh for the page that is open (Today): threads, dashboard and ledger again,
+   * deals and what Docky noticed marked stale. Never sets `state` to loading and never throws:
+   * a failure keeps the last data and shows nothing.
+   */
+  async refreshLive(): Promise<void> {
+    if (!this.identity || this.snapshot.state !== "ready" || this.refreshing) return;
+    const requestedFor = this.identity;
+    try {
+      const { next } = await this.fetchCore(["dashboard", "inbox", "waiting", "review", "ledger"]);
+      if (this.identity !== requestedFor) return;
+      this.patch(next);
+      this.markStale("deals", "paymentHints", "postSuggestions");
+    } catch { /* keep the last data on screen; the next tick tries again */ }
+  }
+
   /** After a write: refetch only the core parts it changed, keeping everything on screen meanwhile. Never throws. */
   private async refreshParts(parts: CorePart[]): Promise<void> {
     if (!parts.length || !this.identity) return;
@@ -483,8 +525,8 @@ export class ApiStore implements AppStoreApi {
    */
   private markStale(...changed: SliceKey[]) {
     const next: Partial<Record<SliceKey, Slice<unknown>>> = {};
-    // Whatever changes deals can change which brands are due a renewal pitch.
-    const keys = changed.includes("deals") && !changed.includes("renewals") ? [...changed, "renewals" as const] : changed;
+    // Whatever changes deals can change which brands are due a renewal pitch, and which posts and payments are still questions.
+    const keys = changed.includes("deals") ? [...new Set<SliceKey>([...changed, "renewals", "postSuggestions", "paymentHints"])] : changed;
     for (const key of keys) {
       this.staleAt.set(key, this.seq);
       this.forget(key);
@@ -707,6 +749,14 @@ export class ApiStore implements AppStoreApi {
     await this.settle({ parts: unlisted, thread: threadId, stale: ["closed", "insights", "roster"] });
     return result;
   }
+  async markSentElsewhere(threadId: string) {
+    const result = await this.write<{ state: ThreadState; waitingSince: string | null }>(`/threads/${enc(threadId)}/sent-elsewhere`, { method: "POST" });
+    // Answered outside DealDock: it leaves Needs you and waits, with a fresh follow-up clock; its draft is gone.
+    this.patchRow(threadId, (row) => ({ ...row, state: result.state, waitingSince: ms(result.waitingSince), unreplied: false, nudgeDue: false, draftReady: false }));
+    this.patchDetail(threadId, (thread) => ({ ...thread, state: result.state, waitingSince: ms(result.waitingSince), unreplied: false, draft: null, draftReady: false }));
+    await this.settle({ thread: threadId, stale: ["insights", "roster"] });
+    return result;
+  }
   async dismissNudge(threadId: string) {
     const result = await this.write<{ dismissed: boolean }>(`/threads/${enc(threadId)}/nudge/dismiss`, { method: "POST" });
     // Dismissing restarts the waiting clock (PRD §6.5); the follow-up draft is discarded with it.
@@ -744,12 +794,14 @@ export class ApiStore implements AppStoreApi {
     const path = `/ledger${query ? `?${query}` : ""}`;
     return this.loadSlice("ledgerView", path, (raw) => toLedgerView(obj(raw), this.snapshot.money.currency));
   }
-  async updateLedger(entryId: string, body: Partial<Pick<DemoLedgerEntry, "amountMinor" | "dealType" | "note">>) {
+  async updateLedger(entryId: string, body: Partial<Pick<DemoLedgerEntry, "amountMinor" | "dealType" | "note">> & { closedOn?: string }) {
     const thisMonth = this.snapshot.ledger.some((entry) => entry.id === entryId);
-    const result = await this.write<{ id: string; amountMinor: number }>(`/ledger/${enc(entryId)}`, jsonInit("PATCH", body));
+    const result = await this.write<{ id: string; amountMinor: number; closedAt?: string }>(`/ledger/${enc(entryId)}`, jsonInit("PATCH", body));
     // Fields left undefined were not sent, so the server kept them.
-    const changes = Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)) as Partial<DemoLedgerEntry>;
-    const update = (entry: DemoLedgerEntry) => (entry.id === entryId ? { ...entry, ...changes, amountMinor: result.amountMinor } : entry);
+    const { closedOn: _closedOn, ...fields } = body;
+    const changes = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Partial<DemoLedgerEntry>;
+    const closedAt = dateMs(result.closedAt);
+    const update = (entry: DemoLedgerEntry) => (entry.id === entryId ? { ...entry, ...changes, amountMinor: result.amountMinor, ...(closedAt !== null ? { closedAt } : {}) } : entry);
     this.patchLedger((entries) => entries.map(update));
     this.patchSlice("ledgerView", (view) => ({ ...view, entries: view.entries.map(update) }));
     // Totals are the server's: the month's dashboard comes back, the ledger view and insights reload.
@@ -771,15 +823,7 @@ export class ApiStore implements AppStoreApi {
       if (!response.ok) throw new Error(attachment ? "This file couldn't be downloaded. Try again." : "DealDock could not prepare that export.");
       return response.blob();
     }, attachment ? ATTACHMENT_FAILURES : EXPORT_FAILURES);
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = fallbackName;
-      link.click();
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
+    saveBlob(blob, fallbackName);
   }
   loadInsights(months = 6) {
     return this.loadSlice("insights", `/insights?months=${months}`, toInsights);
@@ -808,6 +852,7 @@ export class ApiStore implements AppStoreApi {
   }
   /** A write's answer, applied where the deal shows: its conversation and the deals slice. */
   private applyDeal(deal: DealDto) {
+    this.refreshHistory(deal.id);
     const replace = (deals: DealDto[]) => deals.some((item) => item.id === deal.id) ? deals.map((item) => (item.id === deal.id ? deal : item)) : [deal, ...deals];
     if (deal.threadId) this.patchDetail(deal.threadId, (thread) => ({ ...thread, deals: replace(thread.deals) }));
     this.patchSlice("deals", (deals) => deals.map((item) => (item.id === deal.id ? deal : item)));
@@ -932,11 +977,56 @@ export class ApiStore implements AppStoreApi {
     await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
     return invoice;
   }
-  async voidInvoice(invoiceId: string) {
-    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/void`, { method: "POST" });
+  async voidInvoice(invoiceId: string, request: InvoiceVoidRequest = {}) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/void`, jsonInit("POST", request));
+    const deal = this.applyInvoice(invoice);
+    await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    this.refreshHistory(invoice.dealId);
+    return invoice;
+  }
+  async markInvoiceReminded(invoiceId: string, via: "sent" | "copied" = "sent") {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/reminded`, jsonInit("POST", { via }));
+    const deal = this.applyInvoice(invoice);
+    await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    this.refreshHistory(invoice.dealId);
+    return invoice;
+  }
+  async issueInvoice(invoiceId: string) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/issue`, jsonInit("POST", {}));
+    const deal = this.applyInvoice(invoice);
+    await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    this.refreshHistory(invoice.dealId);
+    return invoice;
+  }
+  async deleteDraftInvoice(invoiceId: string) {
+    const owner = (this.snapshot.deals.data ?? []).find((deal) => deal.invoices?.some((item) => item.id === invoiceId));
+    await this.write<{ deleted: boolean }>(`/invoices/${enc(invoiceId)}`, { method: "DELETE" });
+    if (owner) this.applyDeal({ ...owner, invoices: (owner.invoices ?? []).filter((item) => item.id !== invoiceId) });
+    await this.settle({ thread: owner?.threadId ?? undefined, stale: ["deals"] });
+  }
+  async markInvoiceSent(invoiceId: string) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/sent`, jsonInit("POST", {}));
+    const deal = this.applyInvoice(invoice);
+    await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    this.refreshHistory(invoice.dealId);
+    return invoice;
+  }
+  async setInvoiceLink(invoiceId: string, on: boolean) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/link`, on ? jsonInit("POST", {}) : { method: "DELETE" });
     const deal = this.applyInvoice(invoice);
     await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
     return invoice;
+  }
+  async loadPublicInvoice(token: string): Promise<PublicInvoiceDto | null> {
+    const response = await fetch(this.publicUrl(`/public/invoices/${enc(token)}`), { cache: "no-store", credentials: "omit" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("This invoice didn't load. Try again in a moment.");
+    return (await response.json()) as PublicInvoiceDto;
+  }
+  async downloadPublicInvoice(token: string, fileName: string) {
+    const response = await fetch(this.publicUrl(`/public/invoices/${enc(token)}/pdf`), { cache: "no-store", credentials: "omit" });
+    if (!response.ok) throw new Error("The PDF couldn't be downloaded. Try again.");
+    saveBlob(await response.blob(), fileName);
   }
   async markInvoicePaid(invoiceId: string, request: InvoicePaidRequest) {
     const result = await this.write<InvoicePaidResponse>(`/invoices/${enc(invoiceId)}/paid`, jsonInit("POST", request));
@@ -944,6 +1034,45 @@ export class ApiStore implements AppStoreApi {
     // Each paid invoice is a Revenue entry, as paying a deal is.
     await this.settle({ parts: ["ledger", "dashboard"], thread: result.deal.threadId ?? undefined, stale: ["deals", "insights", "ledgerView", "roster"] });
     return result;
+  }
+
+  // ── A deal's History and notes (flag dealsWorkspace) ───────────────────
+
+  /** GET /deals/:id/history into `dealHistory`; never throws (the outcome lives in the slice). */
+  async loadDealHistory(dealId: string): Promise<DealHistoryEntry[] | null> {
+    if (!this.identity) return null;
+    const requestedFor = this.identity;
+    const current = this.snapshot.dealHistory[dealId];
+    if (!current?.data) this.setHistory(dealId, loading(current ?? IDLE));
+    try {
+      const raw = await this.request<{ entries?: unknown }>(`/deals/${enc(dealId)}/history`);
+      if (this.identity !== requestedFor) return null;
+      const entries = arr(raw?.entries) as DealHistoryEntry[];
+      this.setHistory(dealId, ready(entries));
+      return entries;
+    } catch (error) {
+      if (this.identity === requestedFor) this.setHistory(dealId, failed(this.snapshot.dealHistory[dealId] ?? IDLE, errorMessage(error), errorStatus(error)));
+      return null;
+    }
+  }
+  private setHistory(dealId: string, slice: Slice<DealHistoryEntry[]>) {
+    this.patch({ dealHistory: { ...this.snapshot.dealHistory, [dealId]: slice } });
+  }
+  /** A write changed what a deal's History tells: when it is open, read it again. */
+  private refreshHistory(dealId: string) {
+    if (this.snapshot.dealHistory[dealId]) void this.loadDealHistory(dealId);
+  }
+  async addDealNote(dealId: string, body: string) {
+    await this.write(`/deals/${enc(dealId)}/notes`, jsonInit("POST", { body, idempotencyKey: crypto.randomUUID() }));
+    await this.loadDealHistory(dealId);
+  }
+  async updateDealNote(dealId: string, noteId: string, body: string) {
+    await this.write(`/deals/${enc(dealId)}/notes/${enc(noteId)}`, jsonInit("PATCH", { body }));
+    await this.loadDealHistory(dealId);
+  }
+  async deleteDealNote(dealId: string, noteId: string) {
+    await this.write(`/deals/${enc(dealId)}/notes/${enc(noteId)}`, { method: "DELETE" });
+    await this.loadDealHistory(dealId);
   }
 
   // ── Offers ─────────────────────────────────────────────────────────────
@@ -967,9 +1096,7 @@ export class ApiStore implements AppStoreApi {
   }
   /** The public rate card: no session and no account, so it never goes through authorizedFetch. */
   async loadPublicRateCard(token: string): Promise<PublicRateCard | null> {
-    const base = this.localDevelopment ? "/api/dev" : process.env.NEXT_PUBLIC_API_URL;
-    if (!base) throw new Error("DealDock is not configured for this environment.");
-    const response = await fetch(`${base.replace(/\/$/, "")}/public/rate-cards/${enc(token)}`, { cache: "no-store", credentials: "omit" });
+    const response = await fetch(this.publicUrl(`/public/rate-cards/${enc(token)}`), { cache: "no-store", credentials: "omit" });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error("This rate card didn't load. Try again in a moment.");
     return (await response.json()) as PublicRateCard;
@@ -988,6 +1115,162 @@ export class ApiStore implements AppStoreApi {
     this.applyDeal(deal);
     await this.settle({ stale: ["deals"] });
     return deal;
+  }
+  async updateDeliverable(dealId: string, deliverableId: string, patch: DeliverablePatch) {
+    const deal = await this.write<DealDto>(`/deals/${enc(dealId)}/deliverables/${enc(deliverableId)}`, jsonInit("PATCH", patch));
+    this.applyDeal(deal);
+    await this.settle({ thread: deal.threadId ?? undefined, stale: ["deals"] });
+    return deal;
+  }
+  async saveDealBrief(dealId: string, brief: DealBriefTerms) {
+    const deal = await this.write<DealDto>(`/deals/${enc(dealId)}/brief`, jsonInit("PUT", brief));
+    this.applyDeal(deal);
+    await this.settle({ stale: ["deals"] });
+    return deal;
+  }
+
+  // ── Brand review (flag brandReview) ────────────────────────────────────
+
+  async createReviewLink(dealId: string, deliverableId: string, body: ReviewLinkRequest) {
+    const made = await this.write<{ link: ReviewLinkDto; deal: DealDto }>(`/deals/${enc(dealId)}/deliverables/${enc(deliverableId)}/review-links`, jsonInit("POST", body));
+    this.applyDeal(made.deal);
+    await this.settle({ thread: made.deal.threadId ?? undefined, stale: ["deals"] });
+    return made;
+  }
+  async revokeReviewLink(dealId: string, linkId: string) {
+    const deal = await this.write<DealDto>(`/deals/${enc(dealId)}/review-links/${enc(linkId)}`, { method: "DELETE" });
+    this.applyDeal(deal);
+    await this.settle({ thread: deal.threadId ?? undefined, stale: ["deals"] });
+    return deal;
+  }
+  /** The brand's page: no session and no account, so it never goes through authorizedFetch. */
+  private publicReviewUrl(token: string, path = "") {
+    return this.publicUrl(`/public/reviews/${enc(token)}${path}`);
+  }
+  private publicUrl(path: string) {
+    const base = this.localDevelopment ? "/api/dev" : process.env.NEXT_PUBLIC_API_URL;
+    if (!base) throw new Error("DealDock is not configured for this environment.");
+    return `${base.replace(/\/$/, "")}${path}`;
+  }
+  async loadPublicReview(token: string): Promise<PublicReviewDto | null> {
+    const response = await fetch(this.publicReviewUrl(token), { cache: "no-store", credentials: "omit" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("This page didn't load. Try again in a moment.");
+    return (await response.json()) as PublicReviewDto;
+  }
+  async decideReview(token: string, decision: ReviewDecision): Promise<PublicReviewDto> {
+    const response = await fetch(this.publicReviewUrl(token, "/decision"), { ...jsonInit("POST", decision), headers: { "content-type": "application/json" }, cache: "no-store", credentials: "omit" });
+    if (response.ok) return (await response.json()) as PublicReviewDto;
+    const message = response.status === 409 ? "This draft has already been answered, or the link has expired."
+      : response.status === 404 ? "This link was turned off. Ask the creator for a new one."
+      : response.status === 429 ? "Too many tries. Wait a minute, then try again."
+      : "That didn't go through. Try again in a moment.";
+    throw Object.assign(new Error(message), { status: response.status });
+  }
+
+  // ── Posts and payments noticed (flags postDetection, paymentDetection) ──
+
+  loadPostSuggestions() {
+    return this.loadSlice("postSuggestions", "/posts/suggestions", (raw) => arr(obj(raw).suggestions) as PostSuggestionDto[]);
+  }
+  async scanPosts() {
+    const result = await this.request<{ suggestions?: unknown }>("/posts/scan", jsonInit("POST", {}));
+    const suggestions = arr(result?.suggestions) as PostSuggestionDto[];
+    this.replaceSlice("postSuggestions", suggestions);
+    return suggestions;
+  }
+  async confirmPostSuggestion(id: string) {
+    const deal = await this.write<DealDto>(`/posts/suggestions/${enc(id)}/confirm`, jsonInit("POST", {}), (saved) => {
+      this.patchSlice("postSuggestions", (items) => items.filter((item) => item.id !== id));
+      this.applyDeal(saved);
+    });
+    await this.settle({ thread: deal.threadId ?? undefined, stale: ["deals"] });
+    return deal;
+  }
+  async dismissPostSuggestion(id: string) {
+    await this.write(`/posts/suggestions/${enc(id)}/dismiss`, jsonInit("POST", {}), () => this.patchSlice("postSuggestions", (items) => items.filter((item) => item.id !== id)));
+  }
+  async restorePostSuggestion(id: string) {
+    await this.write(`/posts/suggestions/${enc(id)}/restore`, jsonInit("POST", {}), () => undefined);
+    await this.settle({ stale: ["postSuggestions"] });
+  }
+  loadPaymentHints() {
+    return this.loadSlice("paymentHints", "/deals/payment-hints", (raw) => arr(obj(raw).hints) as PaymentHintDto[]);
+  }
+  async dismissPaymentHint(id: string) {
+    await this.write(`/deals/payment-hints/${enc(id)}/dismiss`, jsonInit("POST", {}), () => this.patchSlice("paymentHints", (items) => items.filter((item) => item.id !== id)));
+  }
+
+  async restorePaymentHint(id: string) {
+    await this.write(`/deals/payment-hints/${enc(id)}/restore`, jsonInit("POST", {}), () => undefined);
+    await this.settle({ stale: ["paymentHints"] });
+  }
+
+  loadRevenueReport(range: ReportRange, igAccountId?: string) {
+    const query = new URLSearchParams({ from: range.from, to: range.to });
+    if (igAccountId) query.set("igAccountId", igAccountId);
+    return this.request<RevenueReportDto>(`/ledger/report?${query}`);
+  }
+
+  // ── About you ──────────────────────────────────────────────────────────
+
+  loadKnowledge(igAccountId?: string) {
+    return this.loadSlice("knowledge", `/knowledge${igAccountId ? `?igAccountId=${enc(igAccountId)}` : ""}`, (raw) => raw as KnowledgeResponse);
+  }
+  saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge) {
+    return this.write<KnowledgeResponse>("/knowledge", jsonInit("PUT", { igAccountId, knowledge }), (saved) => this.replaceSlice("knowledge", saved));
+  }
+  // ── Leave to me ────────────────────────────────────────────────────────
+
+  loadLeaveToMe(igAccountId?: string) {
+    return this.loadSlice("leaveToMe", `/leave-to-me${igAccountId ? `?igAccountId=${enc(igAccountId)}` : ""}`, (raw) => raw as LeaveToMeResponse);
+  }
+  saveLeaveToMe(igAccountId: string, settings: LeaveToMe) {
+    return this.write<LeaveToMeResponse>("/leave-to-me", jsonInit("PUT", { igAccountId, settings }), (saved) => this.replaceSlice("leaveToMe", saved));
+  }
+
+  // ── Creators, what brands see and shortlists (flags creatorPages, brandPage, brandShortlist) ──
+
+  loadCreators() { return this.loadSlice("creators", "/creators", (raw) => raw as CreatorsResponse); }
+  async updateCreator(igAccountId: string, patch: CreatorPatch) {
+    const everyone = await this.write<CreatorsResponse>(`/creators/${enc(igAccountId)}`, jsonInit("PUT", patch));
+    this.replaceSlice("creators", everyone);
+    return everyone;
+  }
+  loadCreatorNotes(igAccountId: string) { return this.loadSlice("creatorNotes", `/creators/${enc(igAccountId)}/notes`, (raw) => raw as CreatorNotesResponse); }
+  addCreatorNote(igAccountId: string, body: string, idempotencyKey: string) {
+    return this.write<CreatorNoteDto>(`/creators/${enc(igAccountId)}/notes`, jsonInit("POST", { body, idempotencyKey }), (note) =>
+      this.patchSlice("creatorNotes", (view) => (view.igAccountId === igAccountId ? { ...view, notes: [note, ...view.notes.filter((item) => item.id !== note.id)] } : view)));
+  }
+  async deleteCreatorNote(igAccountId: string, noteId: string) {
+    await this.write(`/creators/${enc(igAccountId)}/notes/${enc(noteId)}`, { method: "DELETE" }, () =>
+      this.patchSlice("creatorNotes", (view) => ({ ...view, notes: view.notes.filter((item) => item.id !== noteId) })));
+  }
+  loadCreatorActivity(igAccountId: string) { return this.loadSlice("creatorActivity", `/creators/${enc(igAccountId)}/activity`, (raw) => rows(raw) as AuditRow[]); }
+  loadBrandPage(igAccountId: string) { return this.loadSlice("brandPage", `/creators/${enc(igAccountId)}/brand-page`, (raw) => raw as BrandPageResponse); }
+  saveBrandPage(igAccountId: string, page: BrandPage) {
+    return this.write<BrandPageResponse>(`/creators/${enc(igAccountId)}/brand-page`, jsonInit("PUT", page), (saved) => this.replaceSlice("brandPage", saved));
+  }
+  loadShortlists() { return this.loadSlice("shortlists", "/shortlists", (raw) => (raw as { shortlists: ShortlistDto[] }).shortlists); }
+  createShortlist(request: ShortlistRequest) {
+    return this.write<ShortlistDto>("/shortlists", jsonInit("POST", request), (made) => this.patchSlice("shortlists", (list) => [made, ...list]));
+  }
+  revokeShortlist(id: string) {
+    return this.write<ShortlistDto>(`/shortlists/${enc(id)}`, { method: "DELETE" }, (off) => this.patchSlice("shortlists", (list) => list.map((item) => (item.id === off.id ? off : item))));
+  }
+  /** The brand's page: no session and no account, so it never goes through authorizedFetch. */
+  async loadPublicShortlist(token: string): Promise<PublicShortlist | null> {
+    const response = await fetch(this.publicUrl(`/public/shortlists/${enc(token)}`), { cache: "no-store", credentials: "omit" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("This page didn't load. Try again in a moment.");
+    return (await response.json()) as PublicShortlist;
+  }
+  refreshInstagramProfile(igAccountId?: string) {
+    return this.write<KnowledgeResponse>("/knowledge/instagram/refresh", jsonInit("POST", igAccountId ? { igAccountId } : {}), (saved) => this.replaceSlice("knowledge", saved));
+  }
+  async setRateCardStats(igAccountId: string, show: boolean) {
+    await this.write<{ igAccountId: string; show: boolean }>(`/offers/rate-card/${enc(igAccountId)}/stats`, jsonInit("PUT", { show }), (result) =>
+      this.patchSlice("settings", (settings) => ({ ...settings, accounts: settings.accounts.map((account) => (account.id === result.igAccountId ? { ...account, rateCardStats: result.show } : account)) })));
   }
 
   // ── Your voice ─────────────────────────────────────────────────────────
@@ -1190,9 +1473,9 @@ export class ApiStore implements AppStoreApi {
   }
   startLeakScan() { return this.request<{ enqueued: number }>("/onboarding/leak-scan", { method: "POST" }); }
   async getLeakScan(): Promise<LeakScanSummary> {
-    const summary = await this.request<Omit<LeakScanSummary, "status"> & Partial<Pick<LeakScanSummary, "status">>>("/onboarding/leak-scan");
+    const summary = await this.request<Omit<LeakScanSummary, "status" | "byLabel"> & Partial<Pick<LeakScanSummary, "status" | "byLabel">>>("/onboarding/leak-scan");
     // An API from before `status`: the scan reads as running until it has counted something.
-    return { ...summary, status: summary.status ?? (summary.scannedCount > 0 ? "done" : "running") };
+    return { ...summary, byLabel: summary.byLabel ?? [], status: summary.status ?? (summary.scannedCount > 0 ? "done" : "running") };
   }
 }
 
@@ -1221,6 +1504,8 @@ const FRIENDLY_CODES: Record<string, string> = {
   insights_unavailable: "Instagram didn't share this post's results. Type them in from its insights.",
   instagram_reconnect_required: "Reconnect Instagram in Settings, then try again.",
   instagram_busy: "Instagram is busy right now. Try again in a minute.",
+  ai_busy: "Drafting is busy right now. Try again in a minute.",
+  review_needs_a_label: "Pick what this message is, or skip it for now.",
   billing_profile_required: "Add your billing details in Settings before making an invoice.",
   deal_has_no_advance: "This deal has no advance. Make a full invoice instead.",
   advance_must_be_first_invoice: "An advance invoice has to come first. Invoice the balance instead.",
@@ -1234,7 +1519,7 @@ const FRIENDLY_CODES: Record<string, string> = {
   invoice_prefix_in_use: "Another billing profile uses this prefix. Pick a different one.",
   deal_has_open_invoices: "This deal has an unpaid invoice. Mark that invoice paid instead.",
   deal_has_invoices: "This deal has invoices. Void them before changing the amount.",
-  void_invoices_first: "This deal has an unpaid invoice. Void it before cancelling the deal.",
+  void_invoices_first: "This deal has an unpaid invoice. Void it, or keep it open, when you cancel the deal.",
   deal_has_no_conversation: "This deal wasn't agreed in DealDock, so there's no conversation to send it from.",
   voice_not_supported: "An invoice goes as text with its PDF, not as a voice note.",
   public_media_url_unconfigured: "Nothing was sent: Instagram can't fetch the PDF from this server. Download it and share it in the chat yourself.",
@@ -1266,12 +1551,24 @@ function httpError(status: number, code: string, detail: string, fields?: unknow
   else if (status === 403) message = code === "no_seat_in_org" || detail === "no_seat_in_org" ? "Your workspace needs setup. Open onboarding to continue." : FRIENDLY_CODES[code] ?? "This account is read-only or your seat does not have permission for that action.";
   else if (status === 404) message = "This isn't available. It may belong to another account or have been removed.";
   else if (status === 409) message = FRIENDLY_CODES[code] ?? (plain || "This action is no longer available. Refresh and try again.");
-  else if (status === 429) message = "DealDock is temporarily rate limited. Wait a moment, then try again.";
+  else if (status === 429) message = FRIENDLY_CODES[code] ?? "DealDock is temporarily rate limited. Wait a moment, then try again.";
   else message = FRIENDLY_CODES[code] ?? (plain || `DealDock could not complete that request (${status}).`);
   return Object.assign(new Error(message), { status, code: code || detail, ...(fields === undefined ? {} : { detail: fields }) });
 }
 function jsonInit(method: string, body: unknown): RequestInit {
   return { method, body: JSON.stringify(body) };
+}
+/** Saves a file the browser already has. */
+function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 function enc(value: string) { return encodeURIComponent(value); }
 
@@ -1334,6 +1631,8 @@ export function fromInboxRow(row: InboxRow): DemoThread {
     subject: row.subject ?? null,
     scamReason: row.scamReason ?? null,
     leadStage: row.leadStage ?? null,
+    // An API from before the Inbox redesign sends none; lib/next-step falls back to the row's own rules.
+    ...(row.nextStep !== undefined ? { nextStep: row.nextStep } : {}),
     messages: row.preview ? [{
       id: row.threadId, direction: row.previewOutbound ? "outbound" : "inbound", text: row.preview, sentAt: lastMessageAt,
       contentType: "text", origin: null, audio: null,
@@ -1426,6 +1725,20 @@ export function inboxRowFromDetail(detail: ThreadDetail): InboxRow {
     subject: detail.subject,
     scamReason: detail.scamReason,
     leadStage: detail.leadStage ?? null,
+    // As GET /inbox works it out: the read (absent while dealRead is off) and the live draft's missing facts.
+    nextStep: stepFor({
+      state: detail.state,
+      scamReason: detail.scamReason,
+      dealSignal: detail.dealSignal !== null && detail.dealSignal.messageId === lastInbound?.id,
+      channel: detail.channel,
+      windowClosed: detail.replyWindow.status === "closed",
+      unreplied: inboundAt !== null && (lastOutbound === undefined || inboundAt > (ms(lastOutbound.sentAt) ?? 0)),
+      draftReady: detail.currentDraft !== null,
+      nudgeDue: detail.nudgeDue,
+      read: detail.scamReason ? null : detail.dealRead ?? null,
+      missingFacts: detail.currentDraft?.context?.missingFacts ?? [],
+      leftToYou: Boolean(detail.currentDraft?.context?.leftToYou),
+    }),
   };
 }
 
@@ -1456,6 +1769,8 @@ export function fromThreadDetail(detail: ThreadDetail): DemoThread {
     deals: detail.deals ?? [],
     leadPayments: detail.leadPayments ?? [],
     exclusivities: detail.exclusivities ?? [],
+    // Absent while the dealRead flag is off (or from an API without it).
+    ...(detail.dealRead !== undefined ? { dealRead: detail.dealRead } : {}),
     canSendVoice: detail.canSendVoice,
     detail: true,
     messages: detail.messages.map(fromMessage),
@@ -1491,6 +1806,14 @@ function toLedgerEntry(raw: unknown): DemoLedgerEntry {
     id: str(item.id), threadId: str(item.threadId) || null, channel: item.channel === "instagram" || item.channel === "email" ? item.channel : null, handle: str(item.handle) || "unknown",
     dealType: dealType(item.dealType),
     amountMinor: num(item.amountMinor) ?? 0, closedAt: dateMs(item.closedAt) ?? Date.now(), note: typeof item.note === "string" ? item.note : undefined,
+    ...(str(item.dealId) ? { dealId: str(item.dealId) } : {}),
+    ...(str(item.invoiceId) ? { invoiceId: str(item.invoiceId) } : {}),
+    counterpartyName: str(item.counterpartyName) || null,
+    dealTitle: str(item.dealTitle) || null,
+    invoiceNumber: str(item.invoiceNumber) || null,
+    tdsMinor: num(item.tdsMinor),
+    daysToPay: num(item.daysToPay),
+    ...(str(item.igAccountId) ? { igAccountId: str(item.igAccountId) } : {}),
   };
 }
 function toLedger(raw: Json): DemoLedgerEntry[] {
@@ -1547,7 +1870,7 @@ function toSettings(raw: unknown): SettingsView {
     accounts: arr(row.accounts).filter((item) => obj(item).provider !== "gmail").map((item) => {
       const account = obj(item);
       const status = account.status === "disconnected" || account.status === "token_expired" ? account.status : "active";
-      return { id: str(account.id), handle: str(account.handle), status, provider: str(account.provider) || "instagram_graph", rateCardToken: str(account.rateCardToken) || null };
+      return { id: str(account.id), handle: str(account.handle), status, provider: str(account.provider) || "instagram_graph", rateCardToken: str(account.rateCardToken) || null, rateCardStats: account.rateCardStats === true };
     }),
     voiceConsent: arr(row.voiceConsent).map((item) => { const consent = obj(item); return { igAccountId: str(consent.igAccountId), consented: Boolean(consent.consented) }; }),
     deletionRequestedAt: iso(row.deletionRequestedAt),
@@ -1603,7 +1926,7 @@ function toOnboarding(row: Json): OnboardingView {
     igAccounts: arr(row.igAccounts).map((item) => {
       const account = obj(item);
       const voice = account.voice ? obj(account.voice) : null;
-      return { id: str(account.id), handle: str(account.handle), voice: voice ? { enabled: Boolean(voice.enabled), consentedAt: iso(voice.consentedAt), revokedAt: iso(voice.revokedAt) } : null };
+      return { id: str(account.id), handle: str(account.handle), platform: account.platform === "email" ? "email" as const : "instagram" as const, ownerAccountId: str(account.ownerAccountId) || null, voice: voice ? { enabled: Boolean(voice.enabled), consentedAt: iso(voice.consentedAt), revokedAt: iso(voice.revokedAt) } : null };
     }),
     voiceConsent: arr(row.voiceConsent).map((item) => { const consent = obj(item); return { igAccountId: str(consent.igAccountId), consented: Boolean(consent.consented) }; }),
     complete: Boolean(row.complete),

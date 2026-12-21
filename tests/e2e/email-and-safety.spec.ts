@@ -7,7 +7,7 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
   test.use({ reducedMotion: "reduce" });
 
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
@@ -46,16 +46,19 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     test.setTimeout(90_000);
     await page.goto("/inbox?q=winter");
     const row = page.locator('[data-thread-row="e-lumen"]').first();
-    await expect(row).toContainText("Winter glow campaign: brief and ₹1,50,000 budget");
-    await expect(row.getByRole("img", { name: "Email" })).toBeVisible();
+    await expect(row).toContainText("Winter glow campaign: brief and budget");
+    // The mail badge on the avatar is decorative; the row's name says the channel.
+    await expect(row).toHaveAttribute("data-channel", "email");
+    await expect(row).toHaveAccessibleName(/, email\b/);
 
     await page.goto("/thread/e-lumen");
     // The conversation pane (on desks the inbox list sits beside it).
     const thread = page.locator("#desk-detail");
     await expect(thread.getByRole("heading", { level: 1, name: /Lumen Skincare/ })).toBeVisible();
-    await expect(thread.locator("header").getByText("partnerships@lumenskin.example", { exact: true })).toBeVisible();
+    // The header says which inbox replies (Inbox guide 05 · A5); the subject sits on its first message (08).
+    await expect(thread.locator("header").getByText("as collabs@diyamehra.example", { exact: false })).toBeVisible();
     await expect(page.getByText("@partnerships@lumenskin.example")).toHaveCount(0);
-    await expect(thread.locator("header").getByText("Winter glow campaign: brief and ₹1,50,000 budget", { exact: true })).toBeVisible();
+    await expect(thread.getByText("Winter glow campaign: brief and budget", { exact: true }).first()).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: /Lumen-winter-brief\.pdf/ }).click();
     expect((await download).suggestedFilename()).toBe("Lumen-winter-brief.pdf");
@@ -66,16 +69,22 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     await expect(page.getByRole("button", { name: "Approve & send email" })).toBeVisible();
     await expect(page.getByRole("switch", { name: /voice note/i })).toHaveCount(0);
     await page.getByRole("button", { name: "More actions for partnerships@lumenskin.example" }).click();
-    await expect(page.getByRole("menuitem", { name: "Sender details" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Open in Instagram" })).toHaveCount(0);
+    // Sender details open from the name, once, not from the menu too.
+    await expect(page.getByRole("menuitem", { name: "Sender details" })).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Lumen Skincare/ }).click();
+    // The sender's own address is in About this sender, without an @.
+    await expect(page.getByRole("dialog", { name: "About this sender" })).toContainText("partnerships@lumenskin.example");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "About this sender" })).toHaveCount(0);
     await noOverflow(page);
     await noAxeViolations(page);
   });
 
   test("a deal from an email shows the sender's address without an @", async ({ page }) => {
     await page.goto("/thread/e-lumen");
-    await page.getByRole("button", { name: "Record a deal", exact: true }).click();
+    await page.getByRole("button", { name: "Record deal", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Record a deal" });
     await expect(sheet).toContainText("What you agreed with partnerships@lumenskin.example");
     await sheet.getByRole("button", { name: "Fill from conversation" }).click();
@@ -83,7 +92,8 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     await sheet.getByRole("button", { name: "Save deal" }).click();
     await expect(sheet).toBeHidden();
     await page.goto("/");
-    const row = page.locator("#deals").getByRole("link", { name: /partnerships@lumenskin\.example/ });
+    // Today names the deal by the brand; the address never gains an @.
+    const row = page.locator("#deals").getByRole("link", { name: /Lumen Skincare/ });
     await expect(row).toContainText("₹1.5L");
     await expect(page.locator("#deals").getByText("@partnerships@lumenskin.example")).toHaveCount(0);
   });
@@ -96,14 +106,15 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     await page.goto("/thread/r-scam");
     const warning = page.getByRole("note").filter({ hasText: "Possible scam" });
     await expect(warning).toContainText("They're asking you to pay to take part.");
-    await expect(page.getByRole("button", { name: "Record a deal", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Record deal", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Generate draft" })).toHaveCount(0);
     await expect(page.getByText("est.", { exact: true })).toHaveCount(0);
     await noOverflow(page);
     await noAxeViolations(page);
 
+    // Check names it plainly (Inbox guide 09 · B), with Docky's reason under it.
     await page.goto("/review?item=r-scam");
-    await expect(page.getByRole("note").filter({ hasText: "Possible scam" })).toBeVisible();
+    await expect(page.getByText("Looks like spam or a scam", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Yes, spam/ })).toBeVisible();
   });
 
@@ -134,7 +145,8 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
   });
 
   test("an Indian workspace can't switch off the spoken AI disclosure", async ({ page }) => {
-    await page.goto("/voice");
+    // Studio's Workbench opens Speaking voice in its pane from the address.
+    await page.goto("/voice#speaking");
     await expect(page.getByRole("heading", { name: "Speaking voice" })).toBeVisible();
     // Demo setup: a ready speaking voice, without recording three takes through the microphone.
     await page.addInitScript(() => {

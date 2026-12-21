@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import type { DraftContextSummary } from "@dealdock/core";
+import { draftNotes } from "../src/lib/draft-notes";
+
+const empty: DraftContextSummary = { rules: [], exemplars: [], offers: [], lessons: [], missingFacts: [] };
+
+describe("draftNotes", () => {
+  it("returns nothing without a draft context", () => {
+    expect(draftNotes(null, "Hi")).toEqual([]);
+    expect(draftNotes(empty, "Hi")).toEqual([]);
+  });
+
+  it("lists gaps first, a missing price pointing at Offers in the creator's scope", () => {
+    const notes = draftNotes({ ...empty, rules: [{ id: "r1", text: "Sign off with – D" }], missingFacts: ["your price for brand deal"] }, "Hi", { igAccountId: "ig 1" });
+    expect(notes[0]).toEqual({ tone: "missing", text: "No price for brand deal yet", fix: { label: "Add price", href: "/offers?account=ig%201" } });
+    expect(notes[1]).toEqual({ tone: "used", text: "1 rule from Your voice" });
+  });
+
+  it("keeps 'check …' facts as things to confirm, with no fix link", () => {
+    const [note] = draftNotes({ ...empty, missingFacts: ["check this brand doesn't compete with your exclusivity with @nykaa (until 3 Jan)."] }, "Hi");
+    expect(note).toEqual({ tone: "check", text: "Check this brand doesn't compete with your exclusivity with @nykaa (until 3 Jan)" });
+  });
+
+  it("sends a non-price gap to Your voice", () => {
+    const [note] = draftNotes({ ...empty, missingFacts: ["your usual turnaround"] }, "Hi");
+    expect(note!.fix).toEqual({ label: "Add", href: "/voice" });
+  });
+
+  it("names the offer and the rate card link, and caps what it used at three", () => {
+    const context = {
+      ...empty,
+      offers: [{ id: "o1", name: "Reel + 3 Stories" }],
+      rules: [{ id: "r1", text: "a" }, { id: "r2", text: "b" }],
+      exemplars: [{ messageId: "m1", text: "x", inboundText: null }],
+    };
+    const notes = draftNotes(context, "My rates: https://app.example/rates/abc123", { rateCardUrl: "https://app.example/rates/abc123" });
+    expect(notes.map((note) => note.text)).toEqual(["Your offer: Reel + 3 Stories", "Your rate card link", "2 rules from Your voice"]);
+  });
+
+  it("doesn't count again the rule the composer's header names; the others count as more", () => {
+    const rules = [{ id: "r1", text: "Never quote prices in the first reply to a brand." }, { id: "r2", text: "Sign off with – D" }];
+    const kept = "never quote prices in the first reply to a brand";
+    expect(draftNotes({ ...empty, rules }, "Hi", { keptRule: kept }).map((note) => note.text)).toEqual(["1 more rule from Your voice"]);
+    expect(draftNotes({ ...empty, rules: [rules[0]!] }, "Hi", { keptRule: kept })).toEqual([]);
+    // A kept rule that isn't among the draft's own: every one of them is "more".
+    expect(draftNotes({ ...empty, rules: [rules[1]!] }, "Hi", { keptRule: kept }).map((note) => note.text)).toEqual(["1 more rule from Your voice"]);
+  });
+});

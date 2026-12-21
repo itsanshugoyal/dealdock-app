@@ -1,28 +1,32 @@
 @import "tailwindcss";
 
 /*
- * DealDock design tokens (DESIGN.md v3 — "Native money messaging").
+ * DealDock design tokens (DESIGN.md v4 — "Crisp workspace", evolved from v3's native money messaging).
  * One token set for light and dark: components use the Tailwind classes that
  * @theme generates below (bg-canvas, text-ink-2, bg-brand …), never raw hex
  * and never `dark:` utilities. The look follows the platform: iOS-grade
- * neutrals, one emerald brand colour that means money, system colours for
+ * neutrals, the D mark's orange as the brand, emerald only for money, system colours for
  * state, Geist for every word and number.
  */
 
 :root {
   color-scheme: light;
   /* Surfaces and lines */
-  --dd-canvas: #F3F3F6;
+  --dd-canvas: #F5F5F7;
   --dd-surface: #FFFFFF;
   --dd-surface-raised: #FFFFFF;
-  --dd-inset: #ECECF0;
-  --dd-fill: #E4E4EA;
+  --dd-inset: #F1F1F4;
+  --dd-fill: #E6E6EB;
   --dd-hairline: rgba(18, 18, 28, 0.08);
   --dd-separator: rgba(18, 18, 28, 0.10);
+  /* Outlines of controls: secondary buttons, inputs, segmented tracks. */
+  --dd-border: rgba(18, 18, 28, 0.13);
   --dd-control: rgba(18, 18, 28, 0.18);
   --dd-scrim: rgba(10, 10, 16, 0.40);
   --dd-chart-muted: #D6D6DE;
   --dd-glass: rgba(255, 255, 255, 0.92);
+  /* The desk's top bar: the page's own grey, see-through (design guides, frame). */
+  --dd-glass-canvas: rgba(245, 245, 247, 0.86);
   /* Text and primary action */
   --dd-text-1: #0B0B10;
   --dd-text-2: #4A4A55;
@@ -31,10 +35,16 @@
   --dd-on-ink: #FFFFFF;
   /* Brand = money. Emerald on every confirmed amount and money action. Light values are
      deep enough for AA small text on white, canvas and tints (axe-checked). */
-  --dd-brand: #077A51;
-  --dd-brand-strong: #05673F;
-  --dd-brand-tint: #E3F5EC;
+  /* Brand: the orange of the D mark and Docky (selection, links, toggles, progress). Never money. */
+  --dd-brand: #B63D0A;
+  --dd-brand-strong: #9A3412;
+  --dd-brand-tint: #FFF1E8;
   --dd-on-brand: #FFFFFF;
+  /* Money: emerald, only for money (estimates, recovered, paid, recording a deal). */
+  --dd-money: #077A51;
+  --dd-money-strong: #05673F;
+  --dd-money-tint: #E3F5EC;
+  --dd-on-money: #FFFFFF;
   --dd-recovered: #06744D;
   --dd-recovered-tint: #E3F5EC;
   --dd-estimate: #4A4A55;
@@ -43,6 +53,10 @@
   --dd-waiting-tint: #FFF3DF;
   --dd-review: #5B4FD6;
   --dd-review-tint: #EEECFC;
+  /* Docky: his avatar, his note header and tint. Never money, never a send button. */
+  --dd-docky: #F2661F;
+  --dd-docky-ink: #A3410B;
+  --dd-docky-tint: #FFF1E8;
   --dd-danger: #C8232F;
   --dd-danger-tint: #FDEBEC;
   --dd-on-danger: #FFFFFF;
@@ -75,12 +89,18 @@
   --dd-hero-money: #3BDD98;
   --dd-hero-accent: #2FD58E;
   --dd-hero-accent-strong: #4BE3A1;
+  /* The brand orange on the hero, for heroes that aren't money (Your voice). */
+  --dd-hero-brand: #FF8A4C;
   --dd-on-hero-accent: #04130D;
   --dd-hero-alert: #FF9AA0;
+  /* Money that's late, on the dark band (Revenue 03 · C): amber, never red. Same in light and dark (the band is always dark). */
+  --dd-hero-waiting: #F5B544;
   --dd-hero-alert-tint: rgba(255, 107, 114, 0.15);
   --dd-hero-cool: #6EA8FF;
   /* Elevation */
-  --dd-shadow-1: 0 1px 2px rgba(16, 16, 28, 0.05), 0 0 0 1px rgba(16, 16, 28, 0.04);
+  /* Cards: a hairline edge plus a soft lift, so a card reads as a crisp surface on the canvas. */
+  --dd-shadow-1: 0 1px 2px rgba(16, 16, 28, 0.04), 0 0 0 1px rgba(16, 16, 28, 0.075);
+  --dd-shadow-control: 0 1px 2px rgba(16, 16, 28, 0.06);
   --dd-shadow-2: 0 2px 6px -2px rgba(16, 16, 28, 0.08), 0 12px 32px -8px rgba(16, 16, 28, 0.16);
   --dd-shadow-3: 0 4px 12px -4px rgba(16, 16, 28, 0.10), 0 28px 64px -16px rgba(16, 16, 28, 0.32);
   /* Motion */
@@ -97,9 +117,24 @@
   --dd-fs-button: 16px; --dd-lh-button: 22px;
   --dd-fs-money-hero: 44px; --dd-lh-money-hero: 48px;
   --dd-fs-money-row: 15px; --dd-lh-money-row: 20px;
-  /* Shell metrics */
+  /* Shell metrics: the phone's tab bar; the desk's rail and top bar (md and up). */
   --dd-tabbar-h: 58px;
-  --dd-sidebar-w: 240px;
+  --dd-rail-w: 78px;
+  --dd-topbar-h: 56px;
+  /* Every page shares one width, so its left edge lines up with the top bar: 1440 px less the rail. */
+  --dd-page-w: 1362px;
+  /* The desk's rail (frame, 16 Dec): near-black in both themes, like the hero cards. Idle items are
+     light text at about 58%, the active one white on a lighter tile with its icon in the brand orange
+     (the dark theme's, which reads on near-black). In the dark theme the rail sits a step lighter than
+     the page, with a hairline edge, so it never merges into the canvas. */
+  --dd-rail: #0F0F13;
+  --dd-rail-edge: transparent;
+  --dd-on-rail: #FFFFFF;
+  --dd-rail-idle: rgba(255, 255, 255, 0.58);
+  --dd-rail-hover: rgba(255, 255, 255, 0.07);
+  --dd-rail-active: rgba(242, 102, 31, 0.18);
+  --dd-rail-accent: #FF9A5C;
+  --dd-rail-focus: #6EA8FF;
 }
 
 @media (min-width: 768px) {
@@ -130,19 +165,25 @@
     --dd-fill: #2A2A31;
     --dd-hairline: rgba(255, 255, 255, 0.07);
     --dd-separator: rgba(255, 255, 255, 0.09);
+    --dd-border: rgba(255, 255, 255, 0.13);
     --dd-control: rgba(255, 255, 255, 0.18);
     --dd-scrim: rgba(0, 0, 0, 0.64);
     --dd-chart-muted: #33333B;
     --dd-glass: rgba(20, 20, 23, 0.92);
+    --dd-glass-canvas: rgba(9, 9, 11, 0.86);
     --dd-text-1: #F4F4F6;
     --dd-text-2: #ABABB6;
     --dd-text-3: #8C8C98;
     --dd-ink: #F4F4F6;
     --dd-on-ink: #0B0B10;
-    --dd-brand: #2FD58E;
-    --dd-brand-strong: #4BE3A1;
-    --dd-brand-tint: #0E2A1F;
-    --dd-on-brand: #04130D;
+    --dd-brand: #FF8A4C;
+    --dd-brand-strong: #FFA370;
+    --dd-brand-tint: #2B1A10;
+    --dd-on-brand: #1A0B03;
+    --dd-money: #2FD58E;
+    --dd-money-strong: #4BE3A1;
+    --dd-money-tint: #0E2A1F;
+    --dd-on-money: #04130D;
     --dd-recovered: #3BDD98;
     --dd-recovered-tint: #0E2A1F;
     --dd-estimate: #ABABB6;
@@ -150,6 +191,9 @@
     --dd-waiting-tint: #2E2112;
     --dd-review: #A79BFF;
     --dd-review-tint: #221F3D;
+    --dd-docky: #FF8A4C;
+    --dd-docky-ink: #FFA370;
+    --dd-docky-tint: #2B1A10;
     --dd-danger: #FF6B72;
     --dd-danger-tint: #35171A;
     --dd-on-danger: #12060A;
@@ -174,9 +218,12 @@
     --dd-label-personal-tint: #1F1F25;
     --dd-label-uncertain: #A79BFF;
     --dd-label-uncertain-tint: #221F3D;
-    --dd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --dd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --dd-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.35);
     --dd-shadow-2: 0 2px 8px -2px rgba(0, 0, 0, 0.6), 0 16px 40px -8px rgba(0, 0, 0, 0.7);
     --dd-shadow-3: 0 4px 16px -4px rgba(0, 0, 0, 0.7), 0 32px 80px -16px rgba(0, 0, 0, 0.8);
+    --dd-rail: #141418;
+    --dd-rail-edge: rgba(255, 255, 255, 0.08);
   }
 }
 :root[data-theme="dark"] {
@@ -188,19 +235,25 @@
   --dd-fill: #2A2A31;
   --dd-hairline: rgba(255, 255, 255, 0.07);
   --dd-separator: rgba(255, 255, 255, 0.09);
+  --dd-border: rgba(255, 255, 255, 0.13);
   --dd-control: rgba(255, 255, 255, 0.18);
   --dd-scrim: rgba(0, 0, 0, 0.64);
   --dd-chart-muted: #33333B;
   --dd-glass: rgba(20, 20, 23, 0.92);
+    --dd-glass-canvas: rgba(9, 9, 11, 0.86);
   --dd-text-1: #F4F4F6;
   --dd-text-2: #ABABB6;
   --dd-text-3: #8C8C98;
   --dd-ink: #F4F4F6;
   --dd-on-ink: #0B0B10;
-  --dd-brand: #2FD58E;
-  --dd-brand-strong: #4BE3A1;
-  --dd-brand-tint: #0E2A1F;
-  --dd-on-brand: #04130D;
+  --dd-brand: #FF8A4C;
+  --dd-brand-strong: #FFA370;
+  --dd-brand-tint: #2B1A10;
+  --dd-on-brand: #1A0B03;
+  --dd-money: #2FD58E;
+  --dd-money-strong: #4BE3A1;
+  --dd-money-tint: #0E2A1F;
+  --dd-on-money: #04130D;
   --dd-recovered: #3BDD98;
   --dd-recovered-tint: #0E2A1F;
   --dd-estimate: #ABABB6;
@@ -208,6 +261,10 @@
   --dd-waiting-tint: #2E2112;
   --dd-review: #A79BFF;
   --dd-review-tint: #221F3D;
+  /* Docky (his surfaces only, never money) */
+  --dd-docky: #FF8A4C;
+  --dd-docky-ink: #FFA370;
+  --dd-docky-tint: #2B1A10;
   --dd-danger: #FF6B72;
   --dd-danger-tint: #35171A;
   --dd-on-danger: #12060A;
@@ -232,19 +289,25 @@
   --dd-label-personal-tint: #1F1F25;
   --dd-label-uncertain: #A79BFF;
   --dd-label-uncertain-tint: #221F3D;
-  --dd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --dd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --dd-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.35);
   --dd-shadow-2: 0 2px 8px -2px rgba(0, 0, 0, 0.6), 0 16px 40px -8px rgba(0, 0, 0, 0.7);
   --dd-shadow-3: 0 4px 16px -4px rgba(0, 0, 0, 0.7), 0 32px 80px -16px rgba(0, 0, 0, 0.8);
+  --dd-rail: #141418;
+  --dd-rail-edge: rgba(255, 255, 255, 0.08);
 }
 
 @theme inline {
   --color-canvas: var(--dd-canvas);
   --color-surface: var(--dd-surface);
   --color-surface-raised: var(--dd-surface-raised);
+  /* The inbox list column: a step lighter than the canvas, so the selected row reads as a card (Inbox redesign). */
+  --color-list: color-mix(in oklab, var(--dd-canvas) 40%, var(--dd-surface));
   --color-inset: var(--dd-inset);
   --color-fill: var(--dd-fill);
   --color-hairline: var(--dd-hairline);
   --color-separator: var(--dd-separator);
+  --color-edge: var(--dd-border);
   --color-control: var(--dd-control);
   --color-scrim: var(--dd-scrim);
   --color-chart-muted: var(--dd-chart-muted);
@@ -258,6 +321,10 @@
   --color-brand-strong: var(--dd-brand-strong);
   --color-brand-tint: var(--dd-brand-tint);
   --color-on-brand: var(--dd-on-brand);
+  --color-money: var(--dd-money);
+  --color-money-strong: var(--dd-money-strong);
+  --color-money-tint: var(--dd-money-tint);
+  --color-on-money: var(--dd-on-money);
   --color-recovered: var(--dd-recovered);
   --color-recovered-tint: var(--dd-recovered-tint);
   --color-estimate: var(--dd-estimate);
@@ -265,6 +332,9 @@
   --color-waiting-tint: var(--dd-waiting-tint);
   --color-review: var(--dd-review);
   --color-review-tint: var(--dd-review-tint);
+  --color-docky: var(--dd-docky);
+  --color-docky-ink: var(--dd-docky-ink);
+  --color-docky-tint: var(--dd-docky-tint);
   --color-danger: var(--dd-danger);
   --color-danger-tint: var(--dd-danger-tint);
   --color-on-danger: var(--dd-on-danger);
@@ -278,8 +348,10 @@
   --color-hero-money: var(--dd-hero-money);
   --color-hero-accent: var(--dd-hero-accent);
   --color-hero-accent-strong: var(--dd-hero-accent-strong);
+  --color-hero-brand: var(--dd-hero-brand);
   --color-on-hero-accent: var(--dd-on-hero-accent);
   --color-hero-alert: var(--dd-hero-alert);
+  --color-hero-waiting: var(--dd-hero-waiting);
   --color-hero-alert-tint: var(--dd-hero-alert-tint);
   --color-label-brand: var(--dd-label-brand);
   --color-label-brand-tint: var(--dd-label-brand-tint);
@@ -297,18 +369,31 @@
   --color-label-personal-tint: var(--dd-label-personal-tint);
   --color-label-uncertain: var(--dd-label-uncertain);
   --color-label-uncertain-tint: var(--dd-label-uncertain-tint);
+  --color-rail: var(--dd-rail);
+  --color-rail-edge: var(--dd-rail-edge);
+  --color-on-rail: var(--dd-on-rail);
+  --color-rail-idle: var(--dd-rail-idle);
+  --color-rail-hover: var(--dd-rail-hover);
+  --color-rail-active: var(--dd-rail-active);
+  --color-rail-accent: var(--dd-rail-accent);
+  --color-rail-focus: var(--dd-rail-focus);
 
   --font-sans: var(--font-geist-sans), var(--font-noto-devanagari), -apple-system, "Segoe UI", system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), var(--font-noto-devanagari), ui-monospace, monospace;
   --font-display: var(--font-sans);
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
-  --radius-2xl: 28px;
+  /* v4: crisper corners. Cards (rounded-card) 16, wells and notes inside them 12, controls 8–10.
+     Chips, toggles, avatars and dots stay round (rounded-full). */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 12px;
+  --radius-card: 16px;
+  --radius-sheet: 20px;
 
   --shadow-card: var(--dd-shadow-1);
+  --shadow-control: var(--dd-shadow-control);
   --shadow-raised: var(--dd-shadow-2);
   --shadow-overlay: var(--dd-shadow-3);
 
@@ -350,6 +435,11 @@
   --text-button--font-weight: 600;
   --text-caption: 12px;
   --text-caption--line-height: 16px;
+  /* The small capitals over a figure, a group or a kicker. Written with `uppercase`. */
+  --text-eyebrow: 11px;
+  --text-eyebrow--line-height: 16px;
+  --text-eyebrow--font-weight: 700;
+  --text-eyebrow--letter-spacing: 0.07em;
   --text-micro: 11px;
   --text-micro--line-height: 14px;
   --text-micro--font-weight: 600;
@@ -392,6 +482,10 @@
   @media (display-mode: standalone) {
     html { overscroll-behavior-y: contain; }
   }
+  /* The desk's top bar is sticky: an anchor (/settings#billing, Today's finds) lands below it, not under it. */
+  @media (min-width: 768px) {
+    html { scroll-padding-top: calc(var(--dd-topbar-h) + 8px); }
+  }
   :focus-visible {
     outline: 2px solid var(--dd-focus);
     outline-offset: 2px;
@@ -402,6 +496,11 @@
   button, [role="button"], a { touch-action: manipulation; }
   button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
   :root:has(dialog[open]:modal) { overflow: hidden; }
+  /* On a phone a comment takes the whole screen, like a conversation: no tab bar under its send button. */
+  @media (max-width: 767.98px) {
+    :root:has([data-whole-screen]) [data-tab-bar] { display: none; }
+    :root:has([data-whole-screen]) [data-tab-room] { padding-bottom: 0; }
+  }
   * { scrollbar-width: thin; scrollbar-color: var(--dd-fill) transparent; }
   ::selection { background: color-mix(in oklab, var(--dd-brand) 26%, transparent); }
 }
@@ -420,6 +519,7 @@
 
   /* HeroCard's corner glows; the component sizes and places them. */
   .dd-hero-glow { background: radial-gradient(closest-side, color-mix(in oklab, var(--dd-hero-accent) 32%, transparent), transparent); }
+  .dd-hero-glow-brand { background: radial-gradient(closest-side, color-mix(in oklab, var(--dd-hero-brand) 30%, transparent), transparent); }
   .dd-hero-glow-cool { background: radial-gradient(closest-side, color-mix(in oklab, var(--dd-hero-cool) 15%, transparent), transparent); }
 
   .dd-skeleton {
@@ -441,6 +541,49 @@
   @media (prefers-reduced-transparency: reduce) {
     .dd-glass { background: var(--dd-surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
   }
+
+  .dd-glass-canvas { background: var(--dd-glass-canvas); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+  @media (prefers-reduced-transparency: reduce) { .dd-glass-canvas { background: var(--dd-canvas); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+
+  /* A card's toolbar (Deals guide 01): quiet outlined controls, and a switch whose chosen side is a
+     white segment. They sit on the card, so they never carry a menu's shadow. */
+  .dd-tool {
+    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; border-radius: 9px;
+    background: var(--dd-surface); color: var(--dd-text-2); font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap;
+    box-shadow: inset 0 0 0 1px var(--dd-border);
+  }
+  .dd-tool:hover { background: var(--dd-inset); color: var(--dd-text-1); }
+  .dd-tool[data-on="true"] { background: var(--dd-ink); color: var(--dd-on-ink); box-shadow: none; }
+  /* Docky's open find: a peach card with a hairline of his orange (Deals guide 01 · 3). */
+  .dd-find {
+    background: color-mix(in oklab, var(--dd-docky-tint) 55%, var(--dd-surface));
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--dd-docky) 20%, transparent), 0 6px 14px -10px color-mix(in oklab, var(--dd-docky) 45%, transparent);
+  }
+  /* A page's title: one size on every screen (design guides, foundations). */
+  .dd-page-title { font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -0.035em; }
+  .dd-tool-input:focus-visible { outline: 2px solid var(--dd-info); outline-offset: 1px; }
+  /* Every search field draws its own "Clear search" button, so the browser's blue × would be a second one. */
+  input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+  .dd-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--dd-inset); }
+  .dd-seg > button, .dd-seg > a {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 8px;
+    color: var(--dd-text-2); font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap;
+  }
+  .dd-seg > button:hover, .dd-seg > a:hover { color: var(--dd-text-1); }
+  .dd-seg > [aria-pressed="true"], .dd-seg > [aria-checked="true"], .dd-seg > [aria-current="true"] { background: var(--dd-surface); color: var(--dd-text-1); box-shadow: var(--dd-shadow-1); }
+  /* Ticks and choices: ink when on, never a colour that means something else. `dd-check-round` is for checklists. */
+  .dd-check { appearance: none; display: inline-grid; place-content: center; flex-shrink: 0; width: 18px; height: 18px; margin: 0; border-radius: 5px; background: var(--dd-surface); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--dd-text-3) 72%, transparent); cursor: pointer; transition: background-color var(--dd-dur-fade) var(--ease-dd-standard), box-shadow var(--dd-dur-fade) var(--ease-dd-standard); }
+  .dd-check[type="radio"], .dd-check-round { border-radius: 99px; }
+  .dd-check:hover { box-shadow: inset 0 0 0 1.5px var(--dd-text-3); }
+  .dd-check::before { content: ""; width: 10px; height: 10px; transform: scale(0); background: var(--dd-on-ink); clip-path: polygon(14% 46%, 4% 58%, 39% 90%, 97% 22%, 85% 12%, 37% 67%); transition: transform var(--dd-dur-fade) var(--ease-dd-out); }
+  .dd-check[type="radio"]::before { width: 8px; height: 8px; border-radius: 99px; clip-path: none; }
+  .dd-check:checked { background: var(--dd-ink); box-shadow: none; }
+  .dd-check:checked::before { transform: scale(1); }
+  .dd-check:disabled { opacity: 0.5; cursor: default; }
+  @media (pointer: coarse) { .dd-tool { height: 40px; } .dd-seg > button, .dd-seg > a { height: 36px; } }
+
+  /* A piece's drawn cover: light from the top left, weight at the foot (deal/cover-tile.tsx). */
+  .dd-cover::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 24% 16%, rgba(255, 255, 255, 0.42), transparent 40%), radial-gradient(circle at 82% 88%, rgba(0, 0, 0, 0.30), transparent 48%), linear-gradient(180deg, transparent 45%, rgba(0, 0, 0, 0.36)); }
 
   /* Press feedback: a quick, physical squeeze. */
   .dd-press { transition: transform var(--dd-dur-press) var(--ease-dd-out), background-color var(--dd-dur-fade) var(--ease-dd-standard), color var(--dd-dur-fade) var(--ease-dd-standard), box-shadow var(--dd-dur-fade) var(--ease-dd-standard), opacity var(--dd-dur-fade); }
@@ -465,14 +608,15 @@
   /* Text inputs, selects, textareas: filled, platform-style. */
   .dd-input {
     width: 100%;
-    min-height: 44px;
-    border: 1px solid var(--dd-hairline);
-    border-radius: var(--radius-md);
-    background: var(--dd-inset);
+    min-height: 40px;
+    border: 1px solid var(--dd-border);
+    border-radius: 10px;
+    background: var(--dd-surface);
+    box-shadow: var(--dd-shadow-control);
     color: var(--dd-text-1);
-    padding: 10px 14px;
+    padding: 8px 12px;
     font: inherit;
-    font-size: var(--dd-fs-body);
+    font-size: 14px;
     line-height: var(--dd-lh-body);
     transition: border-color var(--dd-dur-fade), background-color var(--dd-dur-fade), box-shadow var(--dd-dur-fade);
   }
@@ -481,8 +625,17 @@
   .dd-input:focus-visible { outline: none; background: var(--dd-surface); border-color: var(--dd-focus); box-shadow: 0 0 0 4px color-mix(in oklab, var(--dd-focus) 18%, transparent); }
   .dd-input[aria-invalid="true"] { border-color: var(--dd-danger); }
   .dd-input:disabled { opacity: 0.45; }
-  @media (pointer: coarse) { .dd-input { font-size: 16px; } }
+  @media (pointer: coarse) { .dd-input { min-height: 44px; font-size: 16px; } }
   select.dd-input { appearance: none; padding-right: 36px; }
+
+  /* The way out of a sheet is an outlined button beside the filled one (Deals guide 05, 09): never bare words. */
+  .dd-sheet-foot [data-variant="ghost"] { border-color: var(--dd-border); background: var(--dd-surface); color: var(--dd-text-1); box-shadow: inset 0 0 0 1px var(--dd-border); }
+  .dd-sheet-foot [data-variant="ghost"]:hover { background: var(--dd-inset); }
+  /* A sheet's buttons share the phone's width (Revenue guide 11 · B): big targets, no gap to miss. */
+  @media (max-width: 767.98px) {
+    .dd-sheet-foot > button, .dd-sheet-foot > a, .dd-sheet-foot [data-foot-row] > button, .dd-sheet-foot [data-foot-row] > a:not([data-foot-link]) { flex: 1 1 auto; }
+    .dd-sheet-foot [data-foot-link] { flex: 1 0 100%; justify-content: center; }
+  }
 
   /* Sheets and dialogs: native <dialog> + showModal(). */
   .dd-sheet {
@@ -498,36 +651,50 @@
     width: 100%;
     max-width: 100%;
     max-height: 92dvh;
-    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    /* The closed state is the exit state: without it a closing sheet stayed fully visible for the
+       transition's length and then vanished, which read as a lag before it closed. */
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(100%);
     transition:
       transform var(--dd-dur-sheet) var(--ease-dd-sheet),
       opacity var(--dd-dur-fade) var(--ease-dd-standard),
       overlay var(--dd-dur-sheet) allow-discrete,
       display var(--dd-dur-sheet) allow-discrete;
   }
-  .dd-sheet[open] { display: flex; flex-direction: column; }
+  .dd-sheet[open] { display: flex; flex-direction: column; transform: translateY(0); }
   .dd-sheet::backdrop {
     background: var(--dd-scrim);
-    opacity: 1;
+    opacity: 0;
     transition: opacity var(--dd-dur-sheet) var(--ease-dd-standard), overlay var(--dd-dur-sheet) allow-discrete, display var(--dd-dur-sheet) allow-discrete;
   }
+  .dd-sheet[open]::backdrop { opacity: 1; }
   @starting-style {
     .dd-sheet[open] { transform: translateY(100%); }
     .dd-sheet[open]::backdrop { opacity: 0; }
   }
+  /* Record a deal is a form of its own: full screen on phones (11 · B6), a panel from the right on larger screens. */
+  @media (max-width: 767.98px) {
+    .dd-sheet[data-placement="drawer"] { height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  }
   @media (min-width: 768px) {
     .dd-sheet { border: 1px solid var(--dd-hairline); }
-    .dd-sheet[data-placement="side"] {
+    .dd-sheet[data-placement="side"],
+    .dd-sheet[data-placement="drawer"] {
       inset: 0 0 0 auto;
       width: 460px;
       height: 100dvh;
       max-height: 100dvh;
-      border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+      border-radius: var(--radius-card) 0 0 var(--radius-card);
+      transform: translateX(32px);
+      opacity: 0;
     }
+    .dd-sheet[data-placement="drawer"] { width: 560px; }
+    .dd-sheet[data-placement="side"][open],
+    .dd-sheet[data-placement="drawer"][open] { transform: none; opacity: 1; }
     @starting-style {
-      .dd-sheet[data-placement="side"][open] { transform: translateX(32px); opacity: 0; }
+      .dd-sheet[data-placement="side"][open],
+      .dd-sheet[data-placement="drawer"][open] { transform: translateX(32px); opacity: 0; }
     }
     .dd-sheet[data-placement="center"],
     .dd-sheet[data-placement="dialog"],
@@ -538,8 +705,13 @@
       max-width: 500px;
       height: fit-content;
       max-height: 84vh;
-      border-radius: var(--radius-xl);
+      border-radius: var(--radius-sheet);
+      transform: scale(0.97);
+      opacity: 0;
     }
+    .dd-sheet[data-placement="center"][open],
+    .dd-sheet[data-placement="dialog"][open],
+    .dd-sheet[data-placement="palette"][open] { transform: none; opacity: 1; }
     .dd-sheet[data-placement="dialog"] { max-width: 420px; }
     .dd-sheet[data-placement="palette"] { max-width: 640px; margin-top: 14vh; }
     @starting-style {
@@ -550,7 +722,10 @@
   @media (max-width: 767.98px) {
     .dd-sheet[data-placement="palette"] { inset: 0; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   }
-  .dd-sheet[data-placement="palette"][open] { transition: none; }
+  /* The palette opens and closes at once, in both directions. */
+  .dd-sheet[data-placement="palette"],
+  .dd-sheet[data-placement="palette"][open],
+  .dd-sheet[data-placement="palette"]::backdrop { transition: none; }
 
   .dd-popover {
     margin: 0;
@@ -570,21 +745,22 @@
   .dd-cv { content-visibility: auto; contain-intrinsic-size: auto 76px; }
 
   /* Scroll containers that hide their bar (chip rails). */
-  .dd-scroll-x { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  /* position: relative keeps absolutely placed children (sr-only labels) inside the scroller, so a wide table never widens the page. */
+  .dd-scroll-x { position: relative; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
   .dd-scroll-x::-webkit-scrollbar { display: none; }
 
   /* <details> disclosures draw their own chevron (group-open), never the browser's triangle. */
   .dd-summary { list-style: none; cursor: pointer; }
   .dd-summary::-webkit-details-marker { display: none; }
 
-  /* Conversation bubbles. The draft is the reply about to go out: an outgoing bubble with the
-     emerald "in your voice" ring, so it reads as "this is what they'll get" before approval. */
+  /* Conversation bubbles. A draft (comment replies, hand-offs) sits on a neutral surface with a
+     hairline ring: plainly not sent yet, and never in money green or the brand orange. */
   .dd-bubble-in { background: var(--dd-surface); box-shadow: var(--dd-shadow-1); border-radius: 20px 20px 20px 6px; }
   .dd-bubble-out { background: var(--dd-ink); color: var(--dd-on-ink); border-radius: 20px 20px 6px 20px; }
   .dd-bubble-draft {
     background: var(--dd-surface);
     border-radius: 20px 20px 6px 20px;
-    box-shadow: 0 0 0 1.5px var(--dd-brand), 0 10px 30px -14px color-mix(in oklab, var(--dd-brand) 55%, transparent);
+    box-shadow: 0 0 0 1px var(--dd-hairline), var(--dd-shadow-1);
   }
 
   /* Slide-to-send track. */
@@ -634,4 +810,47 @@
   }
   .dd-skeleton, .dd-slide-hint { animation: none !important; }
   .dd-drain { animation-duration: var(--dd-drain, 5s) !important; }
+}
+
+/* Today's hero: a warm wash of Docky's colour from the bottom left, where he stands, fading into the surface (DESIGN §4). */
+.dd-today-hero {
+  background-color: var(--dd-surface);
+  background-image:
+    radial-gradient(110% 160% at 0% 100%, color-mix(in oklab, var(--dd-docky) 17%, var(--dd-surface)) 0%, transparent 50%),
+    linear-gradient(110deg, color-mix(in oklab, var(--dd-docky-tint) 75%, var(--dd-surface)) 0%, var(--dd-surface) 62%);
+}
+/* Docky's finds: his tint behind the header only, so the rows stay a plain list. */
+.dd-finds-head { background-image: linear-gradient(90deg, color-mix(in oklab, var(--dd-docky-tint) 75%, var(--dd-surface)) 0%, var(--dd-surface) 50%); }
+
+/* Inbox redesign (design guide 10 · D): a pill appearing (140 ms), rows sliding in after "Show" (340 ms) and tinted for 2 s, and the
+   next conversation fading in. Reduced motion: the global rule above shortens every animation, so these become a plain fade. */
+@keyframes dd-fade-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes dd-row-in { from { opacity: 0; transform: translateY(-10px); max-height: 0; } to { opacity: 1; transform: none; max-height: 12rem; } }
+@keyframes dd-row-tint { from { background-color: var(--dd-brand-tint); } to { background-color: transparent; } }
+.dd-fade-in { animation: dd-fade-in var(--dd-dur-fade) var(--ease-dd-standard) both; }
+/* Revenue (10 · E): bars and the goal bar grow on first load only; month, tab and creator changes cross-fade; a paid row holds pale green, then folds. */
+@keyframes dd-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes dd-grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes dd-xfade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dd-fold { from { opacity: 1; max-height: 6rem; } to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } }
+.dd-grow-x { transform-origin: left; animation: dd-grow-x 520ms var(--ease-dd-out) both; }
+.dd-grow-y { transform-origin: bottom; animation: dd-grow-y 520ms var(--ease-dd-out) both; }
+.dd-xfade { animation: dd-xfade var(--dd-dur-fade) var(--ease-dd-standard) both; }
+.dd-paid-hold { background-color: var(--dd-money-tint); }
+.dd-fold { animation: dd-fold 340ms var(--ease-dd-standard) both; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .dd-grow-x, .dd-grow-y, .dd-xfade { animation: none; }
+  .dd-fold { animation: dd-xfade 140ms reverse both; }
+}
+.dd-row-new { animation: dd-row-in var(--dd-dur-sheet) var(--ease-dd-standard) both; }
+.dd-row-new > a { animation: dd-row-tint 2s var(--ease-dd-standard) both; }
+@media (prefers-reduced-motion: reduce) {
+  .dd-row-new { animation-name: dd-fade-in; }
+}
+
+/* Today (design guide 09 · H): what Docky found joins the money line over 520 ms; reduced motion shows the final state. */
+@keyframes dd-found-in { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 0.9; } }
+.dd-found-bar { transform-box: fill-box; transform-origin: bottom; animation: dd-found-in 520ms var(--ease-dd-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .dd-found-bar { animation: none; }
 }

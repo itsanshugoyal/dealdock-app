@@ -44,6 +44,8 @@ function invoiceOf(supplier: InvoiceSupplier, billTo: InvoiceParty, kind: Invoic
     receivedMinor: null,
     tdsMinor: null,
     voidedAt: null,
+    payments: [],
+    paidGrossMinor: 0,
     createdAt: "2026-11-04T06:30:00.000Z",
     updatedAt: "2026-11-04T06:30:00.000Z",
   };
@@ -263,6 +265,12 @@ describe("invoice PDF", () => {
     }
     expect(text).not.toMatch(/UPI|GSTIN|Place of supply|Reverse charge/);
     expect(Buffer.compare(Buffer.from(bytes), Buffer.from(await renderInvoicePdf(invoice)))).toBe(0);
+  });
+
+  it("asks only for what's left once part of it is paid, and for nothing once it's paid", async () => {
+    const invoice = invoiceOf(gstSupplier, glow, "advance", 2_625_000);
+    expect(await pdfText(await renderInvoicePdf({ ...invoice, paidGrossMinor: 1_000_000 }))).toContain("Scan to pay ₹20,975.00 with any UPI app");
+    expect(await pdfText(await renderInvoicePdf({ ...invoice, status: "paid", paidGrossMinor: invoice.totalMinor }))).not.toContain("Scan to pay");
   });
 
   it("marks a void invoice", async () => {

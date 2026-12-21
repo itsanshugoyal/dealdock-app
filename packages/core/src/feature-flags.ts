@@ -35,6 +35,81 @@ export const FEATURE_FLAGS = {
     default: false,
     description: "On once Meta grants Advanced Access: any professional account can connect, so onboarding drops the private-pilot Instagram Tester steps.",
   },
+  dealRead: {
+    env: "FEATURE_DEAL_READ_ENABLED",
+    default: false,
+    description: "Docky's read of a money message (what they asked, what's missing, what to watch), extracted during classification; the price and exclusivity checks are computed in core.",
+  },
+  dealsWorkspace: {
+    env: "FEATURE_DEALS_WORKSPACE_ENABLED",
+    default: false,
+    description: "The Deals tab and deal pages: deliverables with status and dates, the brief checklist, and Due this week on Today.",
+  },
+  creatorKnowledge: {
+    env: "FEATURE_CREATOR_KNOWLEDGE_ENABLED",
+    default: false,
+    description: "About you: niche, audience, default terms, what you won't promote and FAQs that drafts use, plus its optional setup item.",
+  },
+  instagramProfileSync: {
+    env: "FEATURE_INSTAGRAM_PROFILE_SYNC_ENABLED",
+    default: false,
+    description: "Reads the creator's own Instagram profile (bio, website, followers, recent posts' likes and comments) with instagram_business_basic, so About you and the rate card fill themselves.",
+  },
+  brandReview: {
+    env: "FEATURE_BRAND_REVIEW_ENABLED",
+    default: false,
+    description: "A private link a creator puts in their reply so a brand can approve a draft or ask for changes without signing in; approvals move the deliverable on.",
+  },
+  postDetection: {
+    env: "FEATURE_POST_DETECTION_ENABLED",
+    default: false,
+    description: "Reads the creator's recent reels and posts (instagram_business_basic, in the API) and asks whether one is a deal's deliverable; a yes sets it live and ticks what the caption shows.",
+  },
+  paymentDetection: {
+    env: "FEATURE_PAYMENT_DETECTION_ENABLED",
+    default: false,
+    description: "Reads recent messages for a payment (\"payment done, UTR…\", a bank's credit alert) matched to the deal it pays, and offers Mark paid; nothing is recorded until the creator confirms.",
+  },
+  draftQueue: {
+    env: "FEATURE_DRAFT_QUEUE_ENABLED",
+    default: false,
+    description: "Today's \"Review ready drafts\": one money message and its draft after another, with Approve & send, Skip or Open conversation. Each send is still approved one by one through the send route.",
+  },
+  revenueReports: {
+    env: "FEATURE_REVENUE_REPORTS_ENABLED",
+    default: false,
+    description: "Revenue › Year and tax: a financial year, a quarter or any months, revenue by brand with days to pay, GST charged and TDS withheld, and an export for a chartered accountant. Off until an accountant reviews the figures.",
+  },
+  leaveToMe: {
+    env: "FEATURE_LEAVE_TO_ME_ENABLED",
+    default: false,
+    description: "Leave to me in Studio: on topics the creator keeps (contracts, payment disputes, legal, health, their own), the draft is only their holding line and the conversation is marked for them.",
+  },
+  creatorPages: {
+    env: "FEATURE_CREATOR_PAGES_ENABLED",
+    default: false,
+    description: "Creators redesign: the desk of creators, a page per creator with the manager's tools, and Your page on Solo and Studio. Off keeps the older All creators page.",
+  },
+  brandPage: {
+    env: "FEATURE_BRAND_PAGE_ENABLED",
+    default: false,
+    description: "More on the public rate card link: live posts, the next free date and brands worked with, each picked by the creator. Off until what it shows is reviewed.",
+  },
+  brandShortlist: {
+    env: "FEATURE_BRAND_SHORTLIST_ENABLED",
+    default: false,
+    description: "A shortlist of creators for one brand: a private page with their prices and free dates, made by a manager. Off until what it shows is reviewed.",
+  },
+  invoiceLinks: {
+    env: "FEATURE_INVOICE_LINKS_ENABLED",
+    default: false,
+    description: "Copy invoice link: a private page with one invoice, how to pay it and its PDF, that the creator pastes to the brand. Needs invoices. Off until what it shows is reviewed.",
+  },
+  dockyPage: {
+    env: "FEATURE_DOCKY_PAGE_ENABLED",
+    default: false,
+    description: "Docky's own page: everything he found, drafted and isn't sure of, what he's watching and what he writes from. Off keeps his finds on Today. Reads what other screens already load; no routes of its own.",
+  },
 } as const satisfies Record<string, { env: string; default: boolean; description: string }>;
 
 export type FeatureName = keyof typeof FEATURE_FLAGS;

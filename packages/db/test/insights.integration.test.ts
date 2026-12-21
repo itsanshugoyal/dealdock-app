@@ -124,6 +124,37 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Inbox v2, o
     expect(detail).toMatchObject({ dealSignal: null, participant: { closedTotalMinor: 75_000_00 }, rationale: "brand brief" });
   });
 
+  it("loads each row's next-step inputs in batches: the newest live draft's missing facts and, only when asked, the stored read", async () => {
+    const org = await organization("next-step");
+    const read = {
+      summary: "Launch campaign: 2 reels", asks: ["2 reels"], missing: ["Usage rights"], flags: [],
+      deliverables: [{ format: "reel" as const, count: 2 }], usage: null, exclusivity: null, budgetMinor: null, giftingOnly: false, dates: [],
+    };
+    const inbound = await db.upsertInboundMessage(org.orgId, {
+      igAccountId: org.igAccount.id, igThreadId: "thread-read", participantHandle: "buyer_read", participantIgId: `buyer-read-${org.nonce}`,
+      igMessageId: `message-read-${org.nonce}`, direction: "inbound", text: "Launch campaign, 2 reels. Rates?", sentAt: new Date(),
+    });
+    if ("skipped" in inbound) throw new Error("inbound fixture failed");
+    await db.saveClassification(org.orgId, {
+      messageId: inbound.messageId, label: "brand_deal", confidence: 0.95, language: "en", valueMinMinor: 80_000_00, valueMaxMinor: 150_000_00,
+      rationale: "brand brief", modelVersion: "test", promptVersion: "test", routedTo: "inbox", dealRead: read,
+    });
+    const plain = await commerceThread(org, "plain", "Collab?", { min: 1_000_00, max: 2_000_00 });
+    await db.setVoiceConsent(org.orgId, org.igAccount.id, org.seat.id, true);
+    await createFixtureDraft(org.orgId, { threadId: inbound.threadId, body: "Older draft", modelVersion: "test", promptVersion: "test", generationContext: { missingFacts: ["old fact"] } });
+    // A newer draft replaces it: its facts are the ones the row carries, strings only.
+    await createFixtureDraft(org.orgId, { threadId: inbound.threadId, body: "Hi!", modelVersion: "test", promptVersion: "test", generationContext: { missingFacts: ["your price for a brand deal", 42, "a delivery date"] } });
+
+    const without = await db.listInboxPage(org.orgId);
+    const row = without.rows.find((item) => item.threadId === inbound.threadId)!;
+    expect(row).toMatchObject({ draftReady: true, draftMissingFacts: ["your price for a brand deal", "a delivery date"], dealRead: null, lastOutboundAt: null });
+    expect(without.rows.find((item) => item.threadId === plain.threadId)).toMatchObject({ draftReady: false, draftMissingFacts: [], dealRead: null });
+
+    const withRead = await db.listInboxPage(org.orgId, { withDealRead: true });
+    expect(withRead.rows.find((item) => item.threadId === inbound.threadId)!.dealRead).toEqual({ extract: read, label: "brand_deal" });
+    expect(withRead.rows.find((item) => item.threadId === plain.threadId)!.dealRead).toBeNull();
+  });
+
   it("reads a row's deal signal from the same last 8 messages as the thread banner", async () => {
     const org = await organization("signal");
     const start = Date.now() - 60 * 60_000;
@@ -154,7 +185,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Inbox v2, o
   it("reports the leak scan idle, running until its history is classified, then done", async () => {
     const org = await organization("leak");
     const other = await organization("leak-other");
-    expect(await db.getLeakScanSummary(org.orgId)).toEqual({ status: "idle", scannedCount: 0, commerceCount: 0, totalMinMinor: 0, topThreads: [] });
+    expect(await db.getLeakScanSummary(org.orgId)).toEqual({ status: "idle", scannedCount: 0, commerceCount: 0, totalMinMinor: 0, topThreads: [], byLabel: [] });
     await expect(db.markLeakScanStarted(org.orgId, other.igAccount.id)).rejects.toThrow("ig_account_not_in_org");
 
     await db.markLeakScanStarted(org.orgId, org.igAccount.id);
@@ -175,6 +206,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Inbox v2, o
     expect(await db.getLeakScanSummary(org.orgId)).toEqual({
       status: "done", scannedCount: 1, commerceCount: 1, totalMinMinor: 10_000_00,
       topThreads: [{ threadId: scanned.threadId, handle: "brand_leak", label: "brand_deal", estValueMaxMinor: 30_000_00 }],
+      byLabel: [{ label: "brand_deal", count: 1, totalMinMinor: 10_000_00 }],
     });
     expect((await db.getInsights(org.orgId)).leak.baselineMinMinor).toBe(10_000_00);
   });
@@ -185,7 +217,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Inbox v2, o
     expect(await db.getOrgSettings(org.orgId)).toEqual({
       currencyCode: "INR", locale: "en-IN", timezone: "Asia/Kolkata", nudgeDelayDays: 3, tier: "solo", deletionRequestedAt: null,
       monthlyGoalMinor: 50_000_00,
-      accounts: [{ id: org.igAccount.id, handle: org.igAccount.handle, status: "active", provider: "mock", rateCardToken: null }],
+      accounts: [{ id: org.igAccount.id, handle: org.igAccount.handle, status: "active", provider: "mock", rateCardToken: null, rateCardStats: false }],
       voiceConsent: [{ igAccountId: org.igAccount.id, consented: false }],
     });
     expect(await db.getOrgSettings(db.asOrgId(`missing-${org.nonce}`))).toBeNull();

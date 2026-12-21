@@ -84,7 +84,8 @@ describe("reply window clock copy", () => {
   it("hands closed windows to Instagram and shows extended windows under a day on rows", () => {
     expect(replyWindowInfo(window("closed", -HOUR), NOW, "row")).toMatchObject({ closed: true, text: "Reply in Instagram" });
     expect(replyWindowInfo(window("closed", -HOUR), NOW, "header").text).toBe("Reply window closed");
-    expect(replyWindowInfo(window("extended", -HOUR, 20 * HOUR), NOW, "row")).toMatchObject({ visible: true, text: "20h left" });
+    expect(replyWindowInfo(window("extended", -HOUR, 20 * HOUR), NOW, "row").visible).toBe(false);
+    expect(replyWindowInfo(window("extended", -HOUR, 5 * HOUR), NOW, "row")).toMatchObject({ visible: true, text: "5h left", tone: "strong" });
     expect(replyWindowInfo(window("extended", -HOUR, 4 * 24 * HOUR), NOW, "row").visible).toBe(false);
     expect(replyWindowInfo(window("extended", -HOUR, 4 * 24 * HOUR), NOW, "header")).toMatchObject({ text: "Extended window · 4d left", extended: true });
     expect(replyWindowInfo({ ...window("unknown", 0), standardClosesAt: null }, NOW, "header").visible).toBe(false);

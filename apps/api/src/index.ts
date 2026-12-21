@@ -11,6 +11,7 @@ import { threadRoutes } from "./routes/threads";
 import { reviewRoutes } from "./routes/review";
 import { ledgerRoutes } from "./routes/ledger";
 import { dealRoutes } from "./routes/deals";
+import { dealHistoryRoutes } from "./routes/deal-history";
 import { invoiceRoutes } from "./routes/invoices";
 import { onboardingRoutes } from "./routes/onboarding";
 import { settingsRoutes } from "./routes/settings";
@@ -23,6 +24,12 @@ import { rosterRoutes } from "./routes/roster";
 import { notificationRoutes } from "./routes/notifications";
 import { threadDetailRoutes } from "./routes/thread-detail";
 import { offerRoutes } from "./routes/offers";
+import { brandReviewRoutes } from "./routes/brand-review";
+import { detectionRoutes } from "./routes/detection";
+import { knowledgeRoutes } from "./routes/knowledge";
+import { leaveToMeRoutes } from "./routes/leave-to-me";
+import { creatorRoutes } from "./routes/creators";
+import { shortlistRoutes } from "./routes/shortlists";
 import { insightRoutes } from "./routes/insights";
 import { auditRoutes } from "./routes/audit";
 import { speakingRoutes } from "./routes/speaking";
@@ -34,6 +41,7 @@ import { commentLeadRoutes } from "./routes/comment-leads";
 import { startGraphMaintenance } from "./graph-maintenance";
 import { startEmailSync } from "./email-sync";
 import { faultFields, isDomainError } from "@dealdock/core";
+import { GroqRateLimitError } from "@dealdock/ai";
 import { checkDatabaseReadiness, setOutboxTraceSource } from "@dealdock/db";
 import { getIngestionQueue } from "./queues";
 import { bootstrapRoutes } from "./routes/bootstrap";
@@ -115,6 +123,11 @@ export function buildServer() {
   });
 
   app.setErrorHandler((error, req, reply) => {
+    // The AI provider is rate-limiting this key (drafting on demand): say so, and when to retry, instead of a bare 500.
+    if (error instanceof GroqRateLimitError) {
+      if (error.retryAfterMs !== null) reply.header("retry-after", String(Math.ceil(error.retryAfterMs / 1000)));
+      return reply.code(429).send({ error: "ai_busy" });
+    }
     const { status, body } = errorResponse(error);
     // Fastify stops logging errors once a handler is set, so server faults are logged and reported here.
     if (status >= 500) {
@@ -132,6 +145,7 @@ export function buildServer() {
   app.register(reviewRoutes);
   app.register(ledgerRoutes);
   app.register(dealRoutes);
+  app.register(dealHistoryRoutes);
   app.register(invoiceRoutes);
   app.register(onboardingRoutes);
   app.register(settingsRoutes);
@@ -144,6 +158,12 @@ export function buildServer() {
   app.register(notificationRoutes);
   app.register(threadDetailRoutes);
   app.register(offerRoutes);
+  app.register(brandReviewRoutes);
+  app.register(detectionRoutes);
+  app.register(knowledgeRoutes);
+  app.register(leaveToMeRoutes);
+  app.register(creatorRoutes);
+  app.register(shortlistRoutes);
   app.register(insightRoutes);
   app.register(auditRoutes);
   app.register(speakingRoutes);

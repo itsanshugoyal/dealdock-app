@@ -3,10 +3,11 @@ import { redactSecretPaths } from "@dealdock/core";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { AUTH_PAGES } from "./lib/auth-pages";
 
-// A creator's rate-card link is opened by brands without an account: the token in the address is the access.
+// A creator's rate-card, approval and invoice links and a shortlist (/s) are opened by brands without an account: the token in the address is the access.
 // /pay is Paddle's payment link: Paddle emails it to payers (card updates) who may be signed out.
-// /welcome is the public front page; /robots.txt says what crawlers may read.
-const isPublicRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)", "/rates/(.*)", "/pay", "/welcome", "/robots.txt"]);
+// /welcome is the public front page; /robots.txt says what crawlers may read. /approve, /s and /invoice are a brand's
+// review link, a brand's shortlist and an invoice's private link.
+const isPublicRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)", "/rates/(.*)", "/approve/(.*)", "/s/(.*)", "/invoice/(.*)", "/pay", "/welcome", "/robots.txt"]);
 
 /**
  * Next 16 proxy (formerly middleware.ts). Auth is ON by default and fails CLOSED. It's disabled only when

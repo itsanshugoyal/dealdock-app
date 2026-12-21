@@ -91,6 +91,12 @@ export function useFeatures(): FeatureFlags {
   return useAppSelector(selectFeatures, sameFeatures);
 }
 
+/** The flags come with the first answer. Until then a route that shows one page or another by flag shows neither. */
+export function useFlagsReady(): boolean {
+  const { state, loadedAt } = useApp();
+  return loadedAt !== null || (state !== "idle" && state !== "loading");
+}
+
 /** Whether one feature is on. Gate every entry point to a flagged feature with this. */
 export function useFeature(name: FeatureName): boolean {
   return useFeatures()[name];
@@ -148,6 +154,10 @@ export const useEmailAccounts = (enabled = true) => useLazy("emailAccounts", () 
 export const useCommentLeads = () => useLazy("commentLeads", () => appStore.loadCommentLeads());
 export const useDeals = (status: "open" | "all" = "open", igAccountId?: string) => useLazy("deals", () => appStore.loadDeals({ status, igAccountId }), [status, igAccountId]);
 export const useRenewals = () => useLazy("renewals", () => appStore.loadRenewals());
+/** Flag postDetection: posts waiting for a yes or no (read from Instagram by the API). */
+export const usePostSuggestions = (enabled = true) => useLazy("postSuggestions", () => appStore.loadPostSuggestions(), [], enabled);
+/** Flag paymentDetection: messages that read like a payment, matched to a deal. */
+export const usePaymentHints = (enabled = true) => useLazy("paymentHints", () => appStore.loadPaymentHints(), [], enabled);
 /** Needs manage_settings: pass `enabled` false for seats that can't read it (the API answers 403). */
 export const useLeadSources = (enabled = true) => useLazy("leadSources", () => appStore.loadLeadSources(), [], enabled);
 /** Needs manage_settings: pass `enabled` false for seats that can't read it (the API answers 403). */
@@ -155,6 +165,16 @@ export const useBillingProfile = (igAccountId?: string, enabled = true) => useLa
 /** Closed threads load on demand (e.g. the Inbox "Closed" group's first expand). */
 export const useClosedThreads = (enabled = true) => useLazy("closed", () => appStore.loadClosed(), [], enabled);
 export const useSettings = () => useLazy("settings", () => appStore.loadSettings());
+/** About you (flag creatorKnowledge): the asked-for creator, else the solo one. */
+export const useKnowledge = (igAccountId?: string, enabled = true) => useLazy("knowledge", () => appStore.loadKnowledge(igAccountId), [igAccountId], enabled);
+/** Leave to me (flag leaveToMe): the asked-for creator, else the solo one. */
+export const useLeaveToMe = (igAccountId?: string, enabled = true) => useLazy("leaveToMe", () => appStore.loadLeaveToMe(igAccountId), [igAccountId], enabled);
+/** Creators (flag creatorPages): everyone in one read, kept fresh by every write. */
+export const useCreators = (enabled = true) => useLazy("creators", () => appStore.loadCreators(), [], enabled);
+export const useCreatorNotes = (igAccountId: string, enabled = true) => useLazy("creatorNotes", () => appStore.loadCreatorNotes(igAccountId), [igAccountId], enabled);
+export const useCreatorActivity = (igAccountId: string, enabled = true) => useLazy("creatorActivity", () => appStore.loadCreatorActivity(igAccountId), [igAccountId], enabled);
+export const useBrandPage = (igAccountId: string, enabled = true) => useLazy("brandPage", () => appStore.loadBrandPage(igAccountId), [igAccountId], enabled);
+export const useShortlists = (enabled = true) => useLazy("shortlists", () => appStore.loadShortlists(), [], enabled);
 export const useMe = () => useLazy("me", () => appStore.loadMe());
 export const useNotificationPrefs = () => useLazy("notificationPrefs", () => appStore.loadNotificationPrefs());
 export const useBilling = () => useLazy("billing", () => appStore.loadBilling());
@@ -183,6 +203,15 @@ export function useThread(threadId: string | null | undefined) {
     error: slice?.error ?? null,
     notFound: slice?.errorStatus === 404,
   } satisfies { thread: DemoThread | null; row: DemoThread | null; status: string; error: string | null; notFound: boolean };
+}
+
+/** A deal's History (flag dealsWorkspace), loaded when the card mounts and kept fresh by the store's own writes. */
+export function useDealHistory(dealId: string, enabled = true) {
+  const snapshot = useApp();
+  useEffect(() => {
+    if (enabled) void appStore.loadDealHistory(dealId);
+  }, [dealId, enabled, snapshot.epoch]);
+  return snapshot.dealHistory[dealId] ?? IDLE;
 }
 
 /** Permission check for the signed-in seat; `undefined` until GET /me answers (hide, never show-then-refuse). */

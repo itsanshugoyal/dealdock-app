@@ -1,5 +1,20 @@
 import type {
+  NextStep,
   AudioAttachment,
+  CreatorKnowledge,
+  KnowledgeResponse,
+  LeaveToMe,
+  LeaveToMeResponse,
+  BrandPage,
+  BrandPageResponse,
+  CreatorNoteDto,
+  CreatorNotesResponse,
+  CreatorPatch,
+  CreatorsResponse,
+  PublicInvoiceDto,
+  PublicShortlist,
+  ShortlistDto,
+  ShortlistRequest,
   FeatureFlags,
   AuditRow,
   BillingProfileDto,
@@ -23,11 +38,24 @@ import type {
   DraftDto,
   DraftRequest,
   ExclusivityNote,
+  DealReadDto,
+  DealBriefTerms,
+  PublicReviewDto,
+  PostSuggestionDto,
+  PaymentHintDto,
+  ReportRange,
+  RevenueReportDto,
+  ReviewDecision,
+  ReviewLinkDto,
+  ReviewLinkRequest,
+  DeliverableStatus,
   Insights,
+  DealHistoryEntry,
   InvoiceCreateRequest,
   InvoiceDto,
   InvoicePaidRequest,
   InvoicePaidResponse,
+  InvoiceVoidRequest,
   LeadEventDto,
   LeadSourceCreated,
   LeadSourceCreateRequest,
@@ -58,6 +86,18 @@ import type {
   VoiceRuleStatus,
   VoiceStudio,
 } from "@dealdock/core";
+
+/** A deliverable's progress and dates (PATCH /deals/:id/deliverables/:deliverableId); null clears a date. */
+export interface DeliverablePatch {
+  status?: DeliverableStatus;
+  draftDueAt?: string | null;
+  goLiveAt?: string | null;
+  revisionsUsed?: number | null;
+  /** How an approval marked by hand arrived. Required with status approved: the API refuses it without. */
+  approvedVia?: "chat" | "call" | "email";
+  /** Brief items ticked for this piece. */
+  checked?: string[];
+}
 
 /**
  * Web view-models shared by the API store and the demo store. Both stores
@@ -163,6 +203,13 @@ export interface DemoThread {
   leadPayments?: LeadEventDto[];
   /** Brand conversations: exclusivities this creator agreed with other brands that are still running (thread detail only). */
   exclusivities?: ExclusivityNote[];
+  /** Docky's read of the newest money message (thread detail only; absent while the dealRead flag is off). */
+  dealRead?: DealReadDto | null;
+  /**
+   * The row's next step as the API (or the demo store) worked it out with core nextStep, Docky's read and the
+   * draft's missing facts included; absent from an older API. Read it through lib/next-step rowNextStep.
+   */
+  nextStep?: NextStep | null;
   messages: DemoMessage[];
   draft: DraftDto | null;
 }
@@ -183,6 +230,14 @@ export interface DemoLedgerEntry {
   dealId?: string;
   /** The invoice this payment settled (demo store): deleting the entry reopens it, as the API does. */
   invoiceId?: string;
+  /** Revenue redesign (GET /ledger): the deal's brand or client name and title, the invoice it settled, the TDS held, and days to pay. Null without a deal. */
+  counterpartyName?: string | null;
+  dealTitle?: string | null;
+  invoiceNumber?: string | null;
+  tdsMinor?: number | null;
+  daysToPay?: number | null;
+  /** The creator account the money counts for. */
+  igAccountId?: string;
 }
 
 export interface DashboardView {
@@ -240,7 +295,7 @@ export interface SettingsView {
   timezone: string;
   nudgeDelayDays: number;
   /** rateCardToken: the creator's private rate-card link (/rates/<token>); null when off. */
-  accounts: Array<{ id: string; handle: string; status: AccountStatus; provider: string; rateCardToken?: string | null }>;
+  accounts: Array<{ id: string; handle: string; status: AccountStatus; provider: string; rateCardToken?: string | null; /** Flag instagramProfileSync: the rate card shows their Instagram numbers. */ rateCardStats?: boolean }>;
   voiceConsent: Array<{ igAccountId: string; consented: boolean }>;
   deletionRequestedAt: string | null;
   monthlyGoalMinor: number | null;
@@ -301,7 +356,8 @@ export interface OnboardingView {
   locale: string;
   timezone: string;
   businessContext: Record<string, unknown> | null;
-  igAccounts: Array<{ id: string; handle: string; voice: { enabled: boolean; consentedAt: string | null; revokedAt: string | null } | null }>;
+  /** Creator accounts first (Instagram, then a Gmail-first creator's inbox), then inboxes a creator owns. */
+  igAccounts: Array<{ id: string; handle: string; platform: "instagram" | "email"; ownerAccountId: string | null; voice: { enabled: boolean; consentedAt: string | null; revokedAt: string | null } | null }>;
   voiceConsent: Array<{ igAccountId: string; consented: boolean }>;
   complete: boolean;
 }
@@ -368,12 +424,18 @@ export interface AppSnapshot {
   loadedAt: number | null;
   /** GET /threads/:id per thread id. */
   details: Record<string, Slice<DemoThread>>;
+  /** GET /deals/:id/history per deal id (flag dealsWorkspace), loaded when a deal is opened. */
+  dealHistory: Record<string, Slice<DealHistoryEntry[]>>;
   closed: Slice<DemoThread[]>;
   ledgerView: Slice<LedgerView>;
   /** GET /deals: open (or all) deals, optionally for one creator. */
   deals: Slice<DealDto[]>;
   /** GET /renewals: brands to pitch again (Today). */
   renewals: Slice<RenewalDto[]>;
+  /** GET /posts/suggestions (flag postDetection): recent posts that look like a deal's deliverable. */
+  postSuggestions: Slice<PostSuggestionDto[]>;
+  /** GET /deals/payment-hints (flag paymentDetection): messages that read like a payment, matched to a deal. */
+  paymentHints: Slice<PaymentHintDto[]>;
   /** GET /lead-sources: connected booking and payment tools, and what they reported that matched no conversation. */
   leadSources: Slice<LeadSourcesResponse>;
   /** GET /settings/billing-profile: the workspace's, or one creator's (falling back to the workspace's). */
@@ -384,6 +446,20 @@ export interface AppSnapshot {
   insights: Slice<Insights>;
   offers: Slice<OfferDto[]>;
   voice: Slice<VoiceStudio>;
+  /** About you (flag creatorKnowledge) for the account last asked for. */
+  knowledge: Slice<KnowledgeResponse>;
+  /** Leave to me (flag leaveToMe) for the account last asked for. */
+  leaveToMe: Slice<LeaveToMeResponse>;
+  /** Creators (flag creatorPages): one row per creator, and how many the plan includes. */
+  creators: Slice<CreatorsResponse>;
+  /** The team's notes on the creator last asked for (flag creatorPages). */
+  creatorNotes: Slice<CreatorNotesResponse>;
+  /** One creator's part of the activity log, for the creator last asked for (flag creatorPages). */
+  creatorActivity: Slice<AuditRow[]>;
+  /** What the public link shows of the creator last asked for (flag brandPage). */
+  brandPage: Slice<BrandPageResponse>;
+  /** Shortlist links made for brands, newest first (flag brandShortlist). */
+  shortlists: Slice<ShortlistDto[]>;
   audit: Slice<AuditRow[]>;
   settings: Slice<SettingsView>;
   me: Slice<MeView>;
@@ -422,6 +498,8 @@ export interface AppStoreApi {
   getSnapshot(): AppSnapshot;
   init(): Promise<void>;
   refresh(): Promise<void>;
+  /** A light, silent refetch of what the open page reads; never throws, never shows loading. */
+  refreshLive(): Promise<void>;
 
   // Threads
   loadThread(threadId: string): Promise<DemoThread | null>;
@@ -430,13 +508,16 @@ export interface AppStoreApi {
   chooseAlternative(threadId: string, request: ChooseAlternativeRequest): Promise<DraftDto>;
   send(threadId: string, finalText: string, options?: { asVoice?: boolean; voiceClipId?: string }): Promise<SendResult>;
   setState(threadId: string, state: ThreadState): Promise<unknown>;
+  /** "I sent it in Instagram": records that the creator answered outside DealDock and moves the conversation to waiting. Sends nothing. */
+  markSentElsewhere(threadId: string): Promise<unknown>;
   dismissNudge(threadId: string): Promise<unknown>;
   closeDeal(threadId: string, amountMinor: number, dealType: DealType, options?: { note?: string; idempotencyKey?: string }): Promise<unknown>;
   review(classificationOrThreadId: string, outcome: "confirmed" | "overridden", label?: ClassificationLabel): Promise<unknown>;
 
   // Ledger, insights, goal
   loadLedger(month?: string, igAccountId?: string): Promise<LedgerView | null>;
-  updateLedger(entryId: string, body: Partial<Pick<DemoLedgerEntry, "amountMinor" | "dealType" | "note">>): Promise<unknown>;
+  /** closedOn: "YYYY-MM-DD", the day the money arrived (stored at 12:00 org time); never in the future. */
+  updateLedger(entryId: string, body: Partial<Pick<DemoLedgerEntry, "amountMinor" | "dealType" | "note">> & { closedOn?: string }): Promise<unknown>;
   deleteLedger(entryId: string): Promise<unknown>;
   download(path: string, fallbackName: string): Promise<void>;
   loadInsights(months?: number): Promise<Insights | null>;
@@ -485,8 +566,29 @@ export interface AppStoreApi {
   loadBillingProfile(igAccountId?: string): Promise<BillingProfileResponse | null>;
   saveBillingProfile(input: BillingProfileInput, igAccountId?: string): Promise<BillingProfileDto>;
   createInvoice(dealId: string, request: InvoiceCreateRequest): Promise<InvoiceDto>;
-  voidInvoice(invoiceId: string): Promise<InvoiceDto>;
+  /** Withdraws an unpaid invoice, with an optional private reason. */
+  voidInvoice(invoiceId: string, request?: InvoiceVoidRequest): Promise<InvoiceDto>;
   markInvoicePaid(invoiceId: string, request: InvoicePaidRequest): Promise<InvoicePaidResponse>;
+  /** "Mark reminded" (sent) or Copy reminder (copied): records when and how; nothing is sent. */
+  markInvoiceReminded(invoiceId: string, via?: "sent" | "copied"): Promise<InvoiceDto>;
+  /** A draft takes the next number now. */
+  issueInvoice(invoiceId: string): Promise<InvoiceDto>;
+  /** Throws away a draft (it never had a number). */
+  deleteDraftInvoice(invoiceId: string): Promise<void>;
+  /** Mark as sent: the creator sent the invoice themselves. */
+  markInvoiceSent(invoiceId: string): Promise<InvoiceDto>;
+  /** The invoice's private page (flag invoiceLinks): on makes it once and keeps it, off ends the old address. Sends nothing. */
+  setInvoiceLink(invoiceId: string, on: boolean): Promise<InvoiceDto>;
+  /** The invoice behind a private link; null when it's off or never existed. No sign-in. */
+  loadPublicInvoice(token: string): Promise<PublicInvoiceDto | null>;
+  /** Downloads that invoice's PDF. */
+  downloadPublicInvoice(token: string, fileName: string): Promise<void>;
+
+  // A deal's History and the dated notes in it (flag dealsWorkspace)
+  loadDealHistory(dealId: string): Promise<DealHistoryEntry[] | null>;
+  addDealNote(dealId: string, body: string): Promise<void>;
+  updateDealNote(dealId: string, noteId: string, body: string): Promise<void>;
+  deleteDealNote(dealId: string, noteId: string): Promise<void>;
 
   // Offers
   loadOffers(): Promise<OfferDto[] | null>;
@@ -503,6 +605,63 @@ export interface AppStoreApi {
   setUsageHandled(dealId: string, handled: boolean): Promise<DealDto>;
   /** "Fetch from Instagram": a posted deliverable's results, saved on the deal. */
   fetchInsights(dealId: string, deliverableId: string): Promise<DealDto>;
+  /** Deals workspace (flag dealsWorkspace): a deliverable's status and dates. Nothing goes to the brand. */
+  updateDeliverable(dealId: string, deliverableId: string, patch: DeliverablePatch): Promise<DealDto>;
+  /** Deals workspace: the brand's brief and the boxes ticked before posting. */
+  saveDealBrief(dealId: string, brief: DealBriefTerms): Promise<DealDto>;
+  /** Brand review (flag brandReview): a private approval link for a deliverable's draft; the creator puts it in their own reply. */
+  createReviewLink(dealId: string, deliverableId: string, body: ReviewLinkRequest): Promise<{ link: ReviewLinkDto; deal: DealDto }>;
+  /** Turn an approval link off: whoever opens it sees that it's gone. */
+  revokeReviewLink(dealId: string, linkId: string): Promise<DealDto>;
+  /** The brand's page behind a link, without a session; null when the link is off or unknown. */
+  loadPublicReview(token: string): Promise<PublicReviewDto | null>;
+  /** The brand's answer on that page, without a session. */
+  decideReview(token: string, decision: ReviewDecision): Promise<PublicReviewDto>;
+  /** Flag postDetection: posts waiting for a yes or no. */
+  loadPostSuggestions(): Promise<PostSuggestionDto[] | null>;
+  /** Flag postDetection: read the creator's recent posts (the API reads each account at most every 30 minutes), then list what's waiting. */
+  scanPosts(): Promise<PostSuggestionDto[]>;
+  /** Yes: the deliverable goes live with that post, and what its caption shows is ticked. Nothing is sent. */
+  confirmPostSuggestion(id: string): Promise<DealDto>;
+  /** No: the post isn't asked about again. */
+  dismissPostSuggestion(id: string): Promise<void>;
+  /** Undo of dismissPostSuggestion: Docky asks about the post again. */
+  restorePostSuggestion(id: string): Promise<void>;
+  /** Flag paymentDetection: messages that read like a payment, matched to the deal they pay. */
+  loadPaymentHints(): Promise<PaymentHintDto[] | null>;
+  /** "Not a payment": the message isn't read for one again. */
+  dismissPaymentHint(id: string): Promise<void>;
+  /** Undo of dismissPaymentHint: the message is read for a payment again. */
+  restorePaymentHint(id: string): Promise<void>;
+  /** Revenue › Year and tax (flag revenueReports): a range of months, for one creator when given. Not a slice: each range loads on its own. */
+  loadRevenueReport(range: ReportRange, igAccountId?: string): Promise<RevenueReportDto>;
+  /** About you (flag creatorKnowledge); without an account, the solo creator's. */
+  loadKnowledge(igAccountId?: string): Promise<KnowledgeResponse | null>;
+  saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge): Promise<KnowledgeResponse>;
+  /** Leave to me (flag leaveToMe): the topics this creator answers themselves. Shapes drafts; sends nothing. */
+  loadLeaveToMe(igAccountId?: string): Promise<LeaveToMeResponse | null>;
+  saveLeaveToMe(igAccountId: string, settings: LeaveToMe): Promise<LeaveToMeResponse>;
+  /** Creators (flag creatorPages). Who looks after a creator is a label: it changes no permission. */
+  loadCreators(): Promise<CreatorsResponse | null>;
+  updateCreator(igAccountId: string, patch: CreatorPatch): Promise<CreatorsResponse>;
+  loadCreatorNotes(igAccountId: string): Promise<CreatorNotesResponse | null>;
+  /** Private to the team: never given to Docky, never shown to a brand. */
+  addCreatorNote(igAccountId: string, body: string, idempotencyKey: string): Promise<CreatorNoteDto>;
+  deleteCreatorNote(igAccountId: string, noteId: string): Promise<void>;
+  loadCreatorActivity(igAccountId: string): Promise<AuditRow[] | null>;
+  /** What brands see on the public link (flag brandPage): posts, free dates and brands, each off until picked. */
+  loadBrandPage(igAccountId: string): Promise<BrandPageResponse | null>;
+  saveBrandPage(igAccountId: string, page: BrandPage): Promise<BrandPageResponse>;
+  /** Shortlist for a brand (flag brandShortlist). Making a link sends nothing. */
+  loadShortlists(): Promise<ShortlistDto[] | null>;
+  createShortlist(request: ShortlistRequest): Promise<ShortlistDto>;
+  revokeShortlist(id: string): Promise<ShortlistDto>;
+  /** The brand's page behind a shortlist link, without a session; null when the link is off, ran out or never existed. */
+  loadPublicShortlist(token: string): Promise<PublicShortlist | null>;
+  /** Flag instagramProfileSync: read the creator's Instagram profile again (at most every ten minutes); answers with About you. */
+  refreshInstagramProfile(igAccountId?: string): Promise<KnowledgeResponse>;
+  /** Flag instagramProfileSync: show or hide the creator's Instagram numbers on their rate card. */
+  setRateCardStats(igAccountId: string, show: boolean): Promise<void>;
 
   // Your voice (writing style)
   loadVoice(igAccountId?: string): Promise<VoiceStudio | null>;

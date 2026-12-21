@@ -1,12 +1,14 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LABEL_FOR_DEAL_TYPE, OFFER_ADD_ONS, parseMoneyInput, type DealType, type OfferAddOnKey, type OfferAddOns, type OfferDto, type OfferInput } from "@dealdock/core";
+import { creatorPricesFor, LABEL_FOR_DEAL_TYPE, OFFER_ADD_ONS, offersForCreator, parseMoneyInput, type DealType, type OfferAddOnKey, type OfferAddOns, type OfferDto, type OfferInput } from "@dealdock/core";
 import { ChevronDown, Copy, ExternalLink, Link2, LockKeyhole, Pencil, Plus, Tags } from "lucide-react";
 import { dealTypeText } from "../../lib/format";
 import { errorMessage } from "../../lib/snapshot";
-import { appStore, useCan, useMoneyContext, useOffers, useSettings } from "../../lib/use-demo";
+import { appStore, useCan, useFeature, useMoneyContext, useOffers, useSettings } from "../../lib/use-demo";
 import { LargeTitle } from "../../components/kit";
+import { StudioTabs } from "../../components/studio-tabs";
 import { Disclosure } from "../../components/sheet-parts";
 import { Button, buttonClasses } from "../../components/ui/button";
 import { formatMoney } from "../../components/ui/money-value";
@@ -27,7 +29,8 @@ const STARTERS: Array<{ name: string; dealType: DealType }> = [
   { name: "Workshop", dealType: "other" },
 ];
 
-type Editing = { offer: OfferDto | null; preset?: { name: string; dealType: DealType } } | null;
+/** `copyOf`: a creator's own price for a shared offer, starting from the shared one. */
+type Editing = { offer: OfferDto | null; preset?: { name: string; dealType: DealType }; copyOf?: OfferDto } | null;
 
 function hostOf(link: string): string {
   try { return new URL(link).host.replace(/^www\./, ""); } catch { return link; }
@@ -40,13 +43,18 @@ export default function OffersPage() {
   const [editing, setEditing] = useState<Editing>(null);
   // The command palette's "Add an offer…" opens /offers#new.
   useEffect(() => { if (window.location.hash === "#new") setEditing({ offer: null }); }, []);
-  const list = [...(offers.data ?? [])].sort((a, b) => Number(b.active) - Number(a.active) || a.sortOrder - b.sortOrder);
+  const all = [...(offers.data ?? [])].sort((a, b) => Number(b.active) - Number(a.active) || a.sortOrder - b.sortOrder);
   const accounts = settings.data?.accounts ?? [];
+  // Roster: one creator's rate card as their drafts see it (their own prices replace shared ones), or only the shared offers.
+  const [scope, setScope] = useState("");
+  const list = scope === "shared" ? all.filter((offer) => offer.igAccountId === null) : scope ? offersForCreator(all, scope) : all;
+  const handleOf = (id: string | null) => (id ? accounts.find((account) => account.id === id)?.handle ?? null : null);
   const loading = !offers.data && offers.status !== "error";
 
   return (
-    <div className="mx-auto w-full max-w-[1180px] pb-12">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-12">
       <LargeTitle
+        nav={<StudioTabs />}
         eyebrow="Your rate card"
         title="Offers"
         subtitle="Keep prices, availability and links ready for the replies you approve."
@@ -54,25 +62,43 @@ export default function OffersPage() {
       />
       <div className="px-4 md:px-8">
         {settings.data && accounts.length > 0 && <RateCardLink accounts={accounts} roster={settings.data.tier === "roster"} />}
+        {accounts.length > 1 && all.length > 0 && (
+          <div className="mb-3 w-full max-w-xs">
+            <Select label="Offers for" value={scope} onChange={(event) => setScope(event.target.value)} helper={scope && scope !== "shared" ? "What this creator's drafts and rate card quote." : undefined}>
+              <option value="">Every offer</option>
+              {accounts.map((account) => <option key={account.id} value={account.id}>@{account.handle}</option>)}
+              <option value="shared">Shared offers only</option>
+            </Select>
+          </div>
+        )}
         {offers.data && list.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-caption text-ink-3"><p><span className="font-semibold text-ink-2">{list.filter((offer) => offer.active).length} active</span>{list.some((offer) => !offer.active) && <> · {list.filter((offer) => !offer.active).length} paused</>}</p><p className="inline-flex items-center gap-1.5"><LockKeyhole aria-hidden size={13} />Only your team sees these, until you share your rate card link</p></div>}
         <div className="min-w-0">
           {offers.status === "error" && !offers.data ? (
             <ErrorState thing="your offers" reason={offers.error} onRetry={() => void appStore.loadOffers()} />
           ) : loading ? (
-            <div className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[188px] rounded-[22px]" />)}</div>
+            <div className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[188px] rounded-card" />)}</div>
           ) : list.length === 0 ? (
             <EmptyOffers onStart={(preset) => setEditing({ offer: null, preset })} />
           ) : (
             <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {list.map((offer) => (
-                <li key={offer.id}><OfferCard offer={offer} accountHandle={offer.igAccountId ? accounts.find((account) => account.id === offer.igAccountId)?.handle ?? null : null} onOpen={() => setEditing({ offer })} /></li>
+                <li key={offer.id}>
+                  <OfferCard
+                    offer={offer}
+                    accountHandle={handleOf(offer.igAccountId)}
+                    ownPrices={accounts.length > 1 ? creatorPricesFor(offer, all).map((own) => handleOf(own.igAccountId)).filter((handle): handle is string => Boolean(handle)) : []}
+                    replaces={offer.igAccountId !== null && all.some((shared) => creatorPricesFor(shared, [offer]).length > 0)}
+                    onOpen={() => setEditing({ offer })}
+                    onPricePerCreator={accounts.length > 1 && offer.igAccountId === null ? () => setEditing({ offer: null, copyOf: offer }) : undefined}
+                  />
+                </li>
               ))}
             </ul>
           )}
         </div>
         <HowDraftsUse />
       </div>
-      <OfferSheet key={editing ? editing.offer?.id ?? `new-${editing.preset?.name ?? ""}` : "closed"} editing={editing} accounts={accounts} accountsReady={Boolean(settings.data)} onClose={() => setEditing(null)} />
+      <OfferSheet key={editing ? editing.offer?.id ?? `new-${editing.copyOf?.id ?? editing.preset?.name ?? ""}` : "closed"} editing={editing} accounts={accounts} accountsReady={Boolean(settings.data)} onClose={() => setEditing(null)} />
     </div>
   );
 }
@@ -83,9 +109,14 @@ export default function OffersPage() {
  * and turn off; turning off (or making a new one) ends the old link at once.
  * Creators to pick from show on Roster only.
  */
-function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; handle: string; rateCardToken?: string | null }>; roster: boolean }) {
+function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; handle: string; rateCardToken?: string | null; rateCardStats?: boolean }>; roster: boolean }) {
   const canManage = useCan("manage_settings");
-  const [chosen, setChosen] = useState(accounts[0]!.id);
+  // Media kit (flag instagramProfileSync): the creator's Instagram numbers on the card, only when they turn it on.
+  const mediaKit = useFeature("instagramProfileSync");
+  const [showingStats, setShowingStats] = useState(false);
+  // A creator's page links here with ?account=: start on that creator.
+  const asked = useSearchParams()?.get("account");
+  const [chosen, setChosen] = useState(accounts.find((item) => item.id === asked)?.id ?? accounts[0]!.id);
   const [busy, setBusy] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
   const account = accounts.find((item) => item.id === chosen) ?? accounts[0]!;
@@ -110,30 +141,49 @@ function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; hand
   };
 
   return (
-    <section aria-labelledby="rate-card-title" className="mb-5 rounded-[22px] bg-surface p-4 shadow-card sm:p-5">
-      <div className="flex items-start gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-inset text-ink-2"><Link2 aria-hidden size={20} /></span>
-        <div className="min-w-0 flex-1">
-          <h2 id="rate-card-title" className="text-heading text-ink">Rate card link</h2>
-          <p className="mt-0.5 text-caption text-ink-3">A page with {roster && accounts.length > 1 ? "this creator's" : "your"} active offers and add-on prices, for brands that ask for your rates. Only people with the link can open it.</p>
+    <section id="rate-card" aria-labelledby="rate-card-title" className="mb-5 scroll-mt-6 rounded-card bg-surface p-4 shadow-card sm:p-5">
+      {/* Wide screens: what it is on the left, the creator and the one action on the right. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex min-w-0 flex-1 basis-[300px] items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-inset text-ink-2"><Link2 aria-hidden size={20} /></span>
+          <div className="min-w-0 flex-1">
+            <h2 id="rate-card-title" className="text-heading text-ink">Rate card link</h2>
+            <p className="mt-0.5 text-caption text-ink-3">A page with {roster && accounts.length > 1 ? "this creator's" : "your"} active offers and add-on prices, for brands that ask for your rates. Only people with the link can open it.</p>
+          </div>
         </div>
+        {((roster && accounts.length > 1) || (!url && canManage !== false)) && (
+          <div className="flex items-center gap-2 max-sm:w-full">
+            {roster && accounts.length > 1 && (
+              <Select label="Creator" hideLabel className="min-w-0 flex-1 sm:w-52" value={account.id} onChange={(event) => setChosen(event.target.value)}>
+                {accounts.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}
+              </Select>
+            )}
+            {!url && canManage !== false && <Button className="shrink-0" variant="secondary" icon={Link2} loading={busy} loadingLabel="Making it…" onClick={() => void change(true)}>Create link</Button>}
+          </div>
+        )}
       </div>
-      {roster && accounts.length > 1 && (
-        <Select label="Creator" className="mt-3 max-w-[320px]" value={account.id} onChange={(event) => setChosen(event.target.value)}>
-          {accounts.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}
-        </Select>
-      )}
       {url ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <p className="min-w-0 basis-full truncate rounded-xl bg-inset px-3 py-2 text-[14px] text-ink sm:flex-1 sm:basis-0" title={url}>{url}</p>
+          <p className="min-w-0 basis-full truncate rounded-lg border border-hairline bg-inset px-3 py-1.5 font-mono text-[13px] text-ink sm:flex-1 sm:basis-0" title={url}>{url}</p>
           <Button size="sm" variant="primary" icon={Copy} onClick={copy}>Copy</Button>
           <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary", size: "sm" })}><ExternalLink aria-hidden size={16} className="shrink-0" />Open</a>
           {canManage !== false && <Button size="sm" variant="danger-ghost" onClick={() => setConfirmOff(true)}>Turn off</Button>}
         </div>
       ) : canManage === false ? (
         <p className="mt-3 text-[14px] text-ink-2">No link yet. The workspace owner can make one here.</p>
-      ) : (
-        <Button className="mt-3" size="sm" variant="secondary" icon={Link2} loading={busy} loadingLabel="Making it…" onClick={() => void change(true)}>Create link</Button>
+      ) : null}
+      {mediaKit && url && canManage !== false && (
+        <Switch
+          className="mt-3"
+          checked={Boolean(account.rateCardStats)}
+          disabled={showingStats}
+          label="Show my Instagram numbers"
+          description="Followers, engagement, average likes and posts a week from your profile, so the card works as a media kit. Never your audience details."
+          onChange={(show) => {
+            setShowingStats(true);
+            void toastAction(() => appStore.setRateCardStats(account.id, show), { success: show ? "Your numbers are on the card." : "Numbers taken off the card.", fallback: "That didn't save. Try again." }).finally(() => setShowingStats(false));
+          }}
+        />
       )}
       <ConfirmDialog open={confirmOff} onClose={() => setConfirmOff(false)} title="Turn off this link?" confirmLabel="Turn off link" cancelLabel="Keep it" destructive busy={busy} busyLabel="Turning off…" onConfirm={() => void change(false)}>
         Anyone who opens it sees that it&apos;s gone. You can make a new link any time; the old one won&apos;t come back.
@@ -142,7 +192,16 @@ function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; hand
   );
 }
 
-function OfferCard({ offer, accountHandle, onOpen }: { offer: OfferDto; accountHandle: string | null; onOpen: () => void }) {
+function OfferCard({ offer, accountHandle, ownPrices = [], replaces = false, onOpen, onPricePerCreator }: {
+  offer: OfferDto;
+  accountHandle: string | null;
+  /** Shared offer: creators with their own price for it. */
+  ownPrices?: string[];
+  /** Creator offer: it replaces a shared one with the same name. */
+  replaces?: boolean;
+  onOpen: () => void;
+  onPricePerCreator?: () => void;
+}) {
   const style = LABEL_META[LABEL_FOR_DEAL_TYPE[offer.dealType]];
   const Icon = style.icon;
   const [updating, setUpdating] = useState(false);
@@ -157,14 +216,18 @@ function OfferCard({ offer, accountHandle, onOpen }: { offer: OfferDto; accountH
     } finally { setUpdating(false); }
   };
   return (
-    <article className={cx("flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] transition-shadow", offer.active ? "bg-surface shadow-card hover:shadow-raised focus-within:shadow-raised" : "border border-dashed border-control bg-surface/60")}>
+    <article className={cx("flex h-full min-w-0 flex-col overflow-hidden rounded-card transition-shadow", offer.active ? "bg-surface shadow-card hover:shadow-raised focus-within:shadow-raised" : "border border-dashed border-control bg-surface/60")}>
       <button type="button" onClick={onOpen} className="dd-press group flex min-w-0 flex-1 flex-col p-4 text-left outline-offset-[-4px] sm:p-5" aria-label={`Edit ${offer.name}`}>
         <div className="flex w-full items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-caption font-semibold text-ink-2"><span className={cx("flex h-8 w-8 items-center justify-center rounded-[10px]", style.tint)}><Icon aria-hidden size={16} className={style.accent} /></span>{dealTypeText(offer.dealType)}</span>
           <span className="inline-flex items-center gap-2 text-caption text-ink-3 group-hover:text-ink">{!offer.active && <span className="rounded-full bg-inset px-2 py-0.5 font-semibold text-ink-2">Paused</span>}<Pencil aria-hidden size={13} /><span>Edit</span></span>
         </div>
         <h2 className="mt-4 break-words text-[17px] font-semibold leading-6 tracking-[-0.015em] text-ink">{offer.name}</h2>
-        <p className="mt-1 text-caption text-ink-3">{offer.igAccountId === null ? "Shared across all creators" : accountHandle ? `For @${accountHandle}` : "Creator details unavailable"}</p>
+        <p className="mt-1 text-caption text-ink-3">
+          {offer.igAccountId === null ? "Shared across all creators" : accountHandle ? `For @${accountHandle}` : "Creator details unavailable"}
+          {replaces && " · replaces the shared price"}
+          {ownPrices.length > 0 && <> · {ownPrices.map((handle) => `@${handle}`).join(", ")} {ownPrices.length === 1 ? "has their" : "have their"} own price</>}
+        </p>
         <p className="mt-3 text-[26px] font-semibold leading-8 tracking-[-0.03em] text-ink">
           <span className="sr-only">Rate: </span>
           {offer.priceMinMinor === null ? <span className="text-[16px] text-ink-2">Price on request</span> : <MoneyValue minor={offer.priceMinMinor} maxMinor={offer.priceMaxMinor ?? undefined} mode={offer.priceMaxMinor ? "range" : "exact"} />}
@@ -173,8 +236,9 @@ function OfferCard({ offer, accountHandle, onOpen }: { offer: OfferDto; accountH
         {offer.details && <p className="mt-2 line-clamp-2 text-[14px] leading-5 text-ink-2">{offer.details}</p>}
         {offer.link && <p className="mt-3 inline-flex max-w-full items-center gap-1.5 text-caption text-ink-3"><Link2 aria-hidden size={13} className="shrink-0" /><span className="truncate">{hostOf(offer.link)}</span></p>}
       </button>
-      <div className="border-t border-hairline px-4 py-3 sm:px-5">
-        <Switch checked={offer.active} disabled={updating} onChange={(active) => void toggle(active)} label={<span className="text-label font-medium">{updating ? "Updating…" : "Use in drafts"}<span className="sr-only"> for {offer.name}</span></span>} className="items-center" />
+      <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-2 border-t border-hairline px-4 py-3 sm:px-5">
+        {onPricePerCreator && <Button size="sm" variant="ghost" className="order-2 -mr-2 ml-auto shrink-0" onClick={onPricePerCreator} aria-label={`Set a creator's own price for ${offer.name}`}>Price per creator</Button>}
+        <Switch checked={offer.active} disabled={updating} onChange={(active) => void toggle(active)} label={<span className="whitespace-nowrap text-label font-medium">{updating ? "Updating…" : "Use in drafts"}<span className="sr-only"> for {offer.name}</span></span>} className="items-center" />
       </div>
     </article>
   );
@@ -182,8 +246,8 @@ function OfferCard({ offer, accountHandle, onOpen }: { offer: OfferDto; accountH
 
 function EmptyOffers({ onStart }: { onStart: (preset: { name: string; dealType: DealType }) => void }) {
   return (
-    <section aria-labelledby="empty-offers" className="rounded-[26px] bg-surface p-6 shadow-card md:p-8">
-      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-tint text-recovered"><Tags aria-hidden size={22} /></span>
+    <section aria-labelledby="empty-offers" className="rounded-card bg-surface p-6 shadow-card md:p-8">
+      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-tint text-brand"><Tags aria-hidden size={22} /></span>
       <h2 id="empty-offers" className="mt-4 text-title text-ink">Add what you sell</h2>
       <p className="mt-1 max-w-md text-body text-ink-2">When someone asks for your rate, the draft quotes your real price and link instead of guessing. Start with one:</p>
       <div className="mt-5 flex flex-wrap gap-2">
@@ -209,17 +273,19 @@ function HowDraftsUse() {
 
 function OfferSheet({ editing, accounts, accountsReady, onClose }: { editing: Editing; accounts: Array<{ id: string; handle: string }>; accountsReady: boolean; onClose: () => void }) {
   const offer = editing?.offer ?? null;
+  // A creator's own price starts from the shared offer, with the creator still to choose.
+  const source = offer ?? editing?.copyOf ?? null;
   const initial = {
-    name: offer?.name ?? editing?.preset?.name ?? "",
-    dealType: offer?.dealType ?? editing?.preset?.dealType ?? ("brand" as DealType),
-    priceMin: moneyFieldText(offer?.priceMinMinor),
-    priceMax: moneyFieldText(offer?.priceMaxMinor),
-    link: offer?.link ?? "",
-    availability: offer?.availability ?? "",
-    details: offer?.details ?? "",
+    name: source?.name ?? editing?.preset?.name ?? "",
+    dealType: source?.dealType ?? editing?.preset?.dealType ?? ("brand" as DealType),
+    priceMin: moneyFieldText(source?.priceMinMinor),
+    priceMax: moneyFieldText(source?.priceMaxMinor),
+    link: source?.link ?? "",
+    availability: source?.availability ?? "",
+    details: source?.details ?? "",
     igAccountId: offer ? offer.igAccountId ?? "shared" : accounts.length === 1 ? accounts[0]!.id : "",
-    active: offer?.active ?? true,
-    addOns: Object.fromEntries(OFFER_ADD_ONS.map(({ key }) => [key, moneyFieldText(offer?.addOns?.[key])])) as Record<OfferAddOnKey, string>,
+    active: source?.active ?? true,
+    addOns: Object.fromEntries(OFFER_ADD_ONS.map(({ key }) => [key, moneyFieldText(source?.addOns?.[key])])) as Record<OfferAddOnKey, string>,
   };
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<Partial<Record<"name" | "priceMin" | "priceMax" | "link" | "igAccountId", string>>>({});
@@ -299,7 +365,7 @@ function OfferSheet({ editing, accounts, accountsReady, onClose }: { editing: Ed
       <Sheet
         open={editing !== null && !confirmDelete}
         onClose={onClose}
-        title={offer ? "Edit offer" : "Add an offer"}
+        title={offer ? "Edit offer" : editing?.copyOf ? `A creator's price for ${editing.copyOf.name}` : "Add an offer"}
         dirty={dirty && !busy}
         footer={
           <>
@@ -316,9 +382,10 @@ function OfferSheet({ editing, accounts, accountsReady, onClose }: { editing: Ed
             <Select label="Creator" value={form.igAccountId} onChange={(event) => set("igAccountId", event.target.value)} error={errors.igAccountId} helper={form.igAccountId === "shared" ? "Every creator in this workspace can quote this offer." : form.igAccountId ? "Only this creator's drafts can quote the offer." : "Choose whose drafts can quote this offer."}>
               <option value="" disabled>Choose a creator…</option>
               {accounts.map((account) => <option key={account.id} value={account.id}>@{account.handle}</option>)}
-              <option value="shared">Shared across every creator</option>
+              {!editing?.copyOf && <option value="shared">Shared across every creator</option>}
             </Select>
           )}
+          {editing?.copyOf && <p className="rounded-2xl bg-info-tint px-3.5 py-2.5 text-[14px] text-ink-2">Keep the same name and this price replaces the shared one in the creator&apos;s drafts and rate card. Everyone else keeps the shared price.</p>}
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_140px]">
             <TextField label="Name" value={form.name} maxLength={80} onChange={(event) => set("name", event.target.value)} error={errors.name} />
             <DealTypeSelect label="Type" value={form.dealType} onChange={(type) => set("dealType", type)} />

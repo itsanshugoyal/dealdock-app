@@ -90,3 +90,30 @@ describe("Instagram media insights", () => {
     expect(scopes([IG_INSIGHTS_SCOPE])).toContain("instagram_business_manage_insights");
   });
 });
+
+describe("recent posts for post detection", () => {
+  it("lists captions, links and dates in one read, and leaves out media it can't trust", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: RequestInfo | URL) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify({ data: [
+        { id: "1790001", caption: "#ad with @punerunexpo", permalink: "https://www.instagram.com/reel/EXPO1/", timestamp: "2026-12-14T08:00:00+0000", media_type: "VIDEO", media_product_type: "REELS" },
+        { id: "1790002", permalink: "https://www.instagram.com/p/RUN2/", timestamp: "not a date", media_type: "IMAGE", media_product_type: "FEED" },
+        { id: "../me", permalink: "https://www.instagram.com/p/BAD/" },
+        { id: "1790004", permalink: "http://www.instagram.com/p/PLAIN/" },
+      ] }), { status: 200 });
+    }) as typeof fetch;
+    const posts = await new InstagramGraphAdapter({ appSecret: "s", fetchImpl }).listRecentPosts(ACCOUNT);
+    expect(posts).toEqual([
+      { mediaId: "1790001", permalink: "https://www.instagram.com/reel/EXPO1/", caption: "#ad with @punerunexpo", postedAt: "2026-12-14T08:00:00.000Z", mediaType: "VIDEO", productType: "REELS" },
+      { mediaId: "1790002", permalink: "https://www.instagram.com/p/RUN2/", caption: null, postedAt: null, mediaType: "IMAGE", productType: "FEED" },
+    ]);
+    expect(calls).toHaveLength(1);
+    expect(decodeURIComponent(calls[0]!)).toContain("fields=id,caption,permalink,timestamp,media_type,media_product_type");
+  });
+
+  it("has a fixed pair in the mock: a sponsored reel and an everyday photo", async () => {
+    const posts = await new MockInstagramAdapter().listRecentPosts(ACCOUNT);
+    expect(posts.map((post) => post.productType)).toEqual(["REELS", "FEED"]);
+  });
+});

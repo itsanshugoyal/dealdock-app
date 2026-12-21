@@ -8,6 +8,8 @@
  * are ISO-8601 strings; ids are opaque strings; nullable means "unknown".
  */
 import type { ClassificationLabel, ThreadState, DraftStatus } from "./index";
+import type { PublicBrandPage } from "./creators";
+import type { InvoiceProof } from "./deals";
 import type { CurrencyCode } from "./money";
 
 export type DealType = "brand" | "coaching" | "course" | "other";
@@ -85,6 +87,12 @@ export interface InboxRow {
   scamReason: string | null;
   /** Coach pipeline stage as stored; null shows as "lead" on coaching and course conversations (core pipelineStage). Absent from older APIs. */
   leadStage?: LeadStage | null;
+  /**
+   * The one next step this row suggests (core nextStep), as a code: the web owns the words. Worked out from the row,
+   * Docky's stored read (only while dealRead is on, never for a likely scam) and the latest draft's missing facts.
+   * Never "reconnect": accounts aren't on the row, so the web adds that rule. Absent from older APIs.
+   */
+  nextStep?: import("./next-step").NextStep | null;
 }
 
 /** GET /inbox?state=open|waiting|closed&label=&q=&limit=(1-200, default 100)&cursor= */
@@ -129,6 +137,8 @@ export interface LeakScanSummary {
   totalMinMinor: number;
   /** Up to 3, largest estimate first. */
   topThreads: Array<{ threadId: string; handle: string; label: ClassificationLabel | null; estValueMaxMinor: number | null }>;
+  /** The same opportunities by label, biggest total first: the counts add up to `commerceCount`, the totals to `totalMinMinor`. */
+  byLabel: Array<{ label: ClassificationLabel; count: number; totalMinMinor: number }>;
 }
 
 // ── Thread detail ─────────────────────────────────────────────────────────
@@ -197,6 +207,23 @@ export interface DraftContextSummary {
   lessons: string[];
   /** Facts the model needed but the creator hasn't provided (e.g. "your coaching price"). */
   missingFacts: string[];
+  /** About you (flag creatorKnowledge): the FAQ answers and facts this draft was given. Absent on older drafts. */
+  knowledge?: string[];
+  /** Leave to me (flag leaveToMe): the topic the creator answers themselves, so the draft is only their holding line. Absent on every other draft. */
+  leftToYou?: import("./leave-to-me").LeaveTopic;
+}
+
+/** GET/PUT /knowledge (flag creatorKnowledge): one creator account's About you, plus brands from their paid deals. */
+export interface KnowledgeResponse {
+  igAccountId: string;
+  knowledge: import("./creator-knowledge").CreatorKnowledge;
+  /** Filled from paid deals, newest first; never typed in. */
+  pastBrands: string[];
+  updatedAt: string | null;
+  /** Flag instagramProfileSync: the profile last read from Instagram (null until the first read). Absent while the flag is off. */
+  instagram?: import("./instagram-profile").InstagramProfile | null;
+  /** Answers worked out from the creator's own deals, for empty fields only. Absent while instagramProfileSync is off. */
+  suggestions?: import("./instagram-profile").KnowledgeSuggestion[];
 }
 
 export interface DraftDto {
@@ -274,6 +301,8 @@ export interface ThreadDetail {
   leadStage?: LeadStage | null;
   /** Payments a booking or payment tool reported for this conversation that aren't recorded or dismissed yet, newest first. */
   leadPayments?: LeadEventDto[];
+  /** Docky's read of the newest money message; absent while the dealRead flag is off. */
+  dealRead?: DealReadDto | null;
 }
 
 /** POST /threads/:id/draft */
@@ -288,6 +317,8 @@ export interface DraftRequest {
   dealId?: string;
   /** purpose "invoice": the issued invoice the cover note sends (its PDF is attached on send). */
   invoiceId?: string;
+  /** "Draft an answer anyway" on a message left to the creator (flag leaveToMe): this once, the topic is answered. */
+  answerAnyway?: boolean;
 }
 
 /** POST /threads/:id/draft/choose */
@@ -446,6 +477,8 @@ export interface VoicePreviewRequest {
 export interface VoicePreviewResponse {
   body: string;
   context: DraftContextSummary;
+  /** Which words came from which fact, where that can be shown (core draftMarks). Absent from an older API. */
+  marks?: import("./draft-marks").DraftMark[];
 }
 
 /** POST /voice/speaking — recorded in-app; base64 WAV/PCM. */
@@ -513,6 +546,21 @@ export interface PublicRateCard {
   /** Org locale, so amounts read the way the creator writes them (lakh grouping in en-IN). */
   locale: string;
   offers: PublicRateCardOffer[];
+  /** Flag instagramProfileSync, and only when the creator turned it on: their Instagram numbers, as a media kit. */
+  stats?: PublicRateCardStats | null;
+  /** Flag brandPage, and only the parts the creator picked: posts, free dates and brands. Never amounts. */
+  page?: PublicBrandPage;
+}
+
+/** The media kit numbers on a public rate card: the creator's own public figures, never audience details. */
+export interface PublicRateCardStats {
+  followers: number | null;
+  engagementPercent: number | null;
+  avgLikes: number | null;
+  avgComments: number | null;
+  postsPerWeek: number | null;
+  mediaCount: number | null;
+  fetchedAt: string;
 }
 
 /** POST /offers/rate-card (create or rotate) and DELETE /offers/rate-card/:igAccountId (turn off). */
@@ -520,6 +568,8 @@ export interface RateCardLinkResponse {
   igAccountId: string;
   /** Null once turned off. */
   token: string | null;
+  /** Flag instagramProfileSync: the card shows the creator's Instagram numbers. Absent while the flag is off. */
+  showStats?: boolean;
 }
 
 // ── Insights (Today + Revenue screens) ────────────────────────────────────
@@ -591,13 +641,25 @@ export interface DeliverableMetrics {
   saves: number | null;
 }
 
+/** Where a deliverable is (flag dealsWorkspace): made, approved by the brand, live, results shared. */
+export type DeliverableStatus = "todo" | "drafting" | "approval" | "approved" | "posted" | "results";
+
 export interface DealDeliverable {
   id: string;
   /** "1 reel", "2 stories", "Usage report" */
   label: string;
   /** ISO date-time it is owed by, when agreed. */
   dueAt: string | null;
+  /** True once posted. With a status, it follows the status (posted or results sent). */
   done: boolean;
+  /** Deals workspace fields, all optional so deals saved before them stay valid. */
+  status?: DeliverableStatus | null;
+  format?: DeliverableFormat | null;
+  /** When the draft goes to the brand for approval. */
+  draftDueAt?: string | null;
+  /** When it goes live. */
+  goLiveAt?: string | null;
+  revisionsUsed?: number | null;
   /** The live post (https). Absent in deals saved before posts were tracked. */
   postUrl?: string | null;
   postedAt?: string | null;
@@ -605,6 +667,11 @@ export interface DealDeliverable {
   metrics?: DeliverableMetrics | null;
   /** When those results were read. */
   metricsAt?: string | null;
+  /** How the brand's approval arrived: through the review link, or marked by hand after a chat, a call or an email. */
+  approvedVia?: "link" | "chat" | "call" | "email" | null;
+  approvedAt?: string | null;
+  /** Brief items ticked for this piece (BRIEF_ITEM_IDS); replaces the deal-wide brief.checked for a piece that has it. */
+  checked?: string[];
 }
 
 export interface DealTerms {
@@ -617,6 +684,16 @@ export interface DealTerms {
   exclusivity: string | null;
   exclusivityEndsAt: string | null;
   revisionsIncluded: number | null;
+  /** "No limit" on revisions: true forces revisionsIncluded to null. Separate from "not agreed" (both unset). */
+  revisionsUnlimited?: boolean;
+  /** Paise, an integer of 0 or more: a fee recorded with the usage rights. Not added to the deal's fee. */
+  usageFeeMinor?: number | null;
+  /** Who reviews and who "Ask …" addresses ("Riya"); at most 60 characters. */
+  contactName?: string | null;
+  /** Days after posting that results are due; the default (7, a story 1) when unset. 0–60. */
+  resultsDueDays?: number | null;
+  /** "@punerunexpo": post as a collab with this handle. */
+  collabWith?: string | null;
   /** Upfront share, 0–100. */
   advancePercent: number | null;
   /** Days the payer has after being asked ("net 30"). */
@@ -624,6 +701,25 @@ export interface DealTerms {
   notes: string | null;
   /** Disclosure checklist items ticked (DISCLOSURE_ITEMS ids, after India's ASCI guidelines). */
   disclosure: string[];
+  /** What the brand's brief asks every post to carry (flag dealsWorkspace). Absent on older deals. */
+  brief?: DealBriefTerms | null;
+}
+
+/** The brand's brief, to check before posting. */
+export interface DealBriefTerms {
+  /** Talking points the post must cover. */
+  mustInclude: string[];
+  hashtags: string[];
+  mentions: string[];
+  links: string[];
+  promoCode: string | null;
+  /** What not to say or show. */
+  avoid: string[];
+  /** Gifting: the product was sent, and it arrived. */
+  productShipped: boolean;
+  productReceived: boolean;
+  /** Brief items ticked before posting (BRIEF_ITEMS ids). */
+  checked: string[];
 }
 
 export interface DealDto {
@@ -662,6 +758,11 @@ export interface DealDto {
   usageHandledAt?: string | null;
   /** When the creator pitched this brand again or said "Not now" to the renewal prompt; null until then. */
   renewalHandledAt?: string | null;
+  /** Why the deal was cancelled (private to the workspace), and when. Cleared when it is reopened. */
+  cancelReason?: string | null;
+  cancelledAt?: string | null;
+  /** Flag brandReview: the approval links made for this deal's deliverables, oldest first. Absent while the flag is off. */
+  reviews?: import("./brand-review").ReviewLinkDto[];
 }
 
 /** Another of the creator account's deals whose exclusivity is still running (ThreadDetail.exclusivities). */
@@ -720,6 +821,10 @@ export interface DealUpdateRequest {
   terms?: Partial<DealTerms>;
   dueAt?: string | null;
   stage?: Exclude<DealStage, "paid">;
+  /** A private reason, only with stage "cancelled" (400 otherwise), at most 300 characters. */
+  cancelReason?: string | null;
+  /** Only with stage "cancelled": its issued invoices stay open, because the brand will still pay for work done. Without it, an issued invoice refuses the cancel (409 void_invoices_first). */
+  keepInvoices?: boolean;
 }
 
 /** POST /deals/:id/paid — one Revenue entry for what its paid invoices left (the whole fee without invoices). 409 deal_has_open_invoices while an invoice is unpaid. */
@@ -740,6 +845,61 @@ export interface DealSuggestion {
   modelVersion: string;
 }
 
+// ── Docky's read of a money message (flag dealRead) ─────────────────────
+
+/** ✓ they said it, ○ a quote needs it and they didn't say, ✕ a red flag, ! worth asking about. */
+export type ReadCheckState = "ok" | "miss" | "bad" | "note";
+
+export interface ReadCheck {
+  text: string;
+  state: ReadCheckState;
+}
+
+/** What a format counts as on a rate card ("1 reel + 3 stories"). */
+export type DeliverableFormat = "reel" | "story" | "post" | "carousel" | "video" | "short" | "live" | "ugc" | "other";
+
+/** The creator's own price for what was asked, from their offers; never from the model. */
+export interface DealReadQuote {
+  offerName: string;
+  minMinor: number;
+  maxMinor: number | null;
+  /** The offer's formats match what they asked exactly; otherwise it is the closest package. */
+  exact: boolean;
+  /** Priced add-ons the message asks about (usage, partnership ads, exclusivity), per the offer's unit. */
+  addOns: Array<{ label: string; minor: number; unit: string | null }>;
+  /** The creator's own voice rule that says not to quote yet ("Never quote prices in the first reply"); the read shows it in place of "Use in reply". */
+  holdBack?: string | null;
+}
+
+/**
+ * GET /threads/:id `dealRead`: the newest money message read for what it asks,
+ * with the price and the exclusivity checks computed in core. Absent while the
+ * flag is off, for scams and for anything that isn't money.
+ */
+export interface DealReadDto {
+  /** The message it reads. */
+  messageId: string;
+  /** Their ask in a line, in their words where possible. */
+  summary: string;
+  asks: ReadCheck[];
+  missing: ReadCheck[];
+  /** Red flags (bad) and things worth asking about (note). */
+  flags: ReadCheck[];
+  deliverables: Array<{ format: DeliverableFormat; count: number }>;
+  usage: string | null;
+  exclusivity: string | null;
+  /** A budget the message names, org-currency minor units. */
+  budgetMinor: number | null;
+  giftingOnly: boolean;
+  dates: Array<{ label: string; text: string }>;
+  quote: DealReadQuote | null;
+  /** Running exclusivities with other brands this one could clash with. */
+  clashes: ExclusivityNote[];
+  mood: "excited" | "curious" | "concerned";
+  modelVersion: string;
+  generatedAt: string;
+}
+
 /** Drafts with a job beyond replying: restating agreed terms, asking to be paid, or sending an invoice. */
 /** usage_renewal: usage rights are ending (Phase 2); renewal: pitch a paid brand again (Phase 3). */
 export type DraftPurpose = "recap" | "payment_reminder" | "invoice" | "usage_renewal" | "renewal";
@@ -749,7 +909,7 @@ export type DraftPurpose = "recap" | "payment_reminder" | "invoice" | "usage_ren
 /** "full" bills the whole fee; "advance" the agreed upfront share; "balance" what is left. */
 export type InvoiceKind = "full" | "advance" | "balance";
 /** issued → paid; void withdraws it. Numbers are never reused. */
-export type InvoiceStatus = "issued" | "paid" | "void";
+export type InvoiceStatus = "draft" | "issued" | "paid" | "void";
 /**
  * How tax applies: "domestic" (GST within India, or VAT), "export_lut" (India
  * export without IGST under a Letter of Undertaking), "export_tax" (India
@@ -855,7 +1015,8 @@ export interface InvoiceDto {
   id: string;
   dealId: string;
   kind: InvoiceKind;
-  number: string;
+  /** Null while a draft: a number is given only on issue, so the series never has a gap. */
+  number: string | null;
   status: InvoiceStatus;
   /** "Tax invoice" (GST within India), "Export invoice" or "Invoice". */
   title: string;
@@ -880,8 +1041,46 @@ export interface InvoiceDto {
   receivedMinor: number | null;
   tdsMinor: number | null;
   voidedAt: string | null;
+  /** Why it was withdrawn: private to the workspace, never printed. */
+  voidReason: string | null;
+  /** When the creator marked that they sent a reminder themselves (DealDock sends none). */
+  lastRemindedAt: string | null;
+  /** When the invoice link went out (a sent message, or Mark as sent); null until then. */
+  sentAt: string | null;
+  /** The invoice's private page, /invoice/<token> (flag invoiceLinks); null when it has none or it's off. */
+  linkToken?: string | null;
+  /** Reminders recorded so far, and how the last one went (sent from the conversation, or copied). */
+  remindCount: number;
+  lastRemindedVia: "sent" | "copied" | null;
+  /** What arrived against it, oldest first: an invoice can hold several (a part, then the rest). */
+  payments: InvoicePaymentDto[];
+  /** What it has been paid so far: received plus TDS across its payments. */
+  paidGrossMinor: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * GET /public/invoices/:token (flag invoiceLinks): what the invoice's PDF prints, where it stands and what's left to
+ * pay. No ids, reminders, private reasons or TDS split, and no payment details once nothing is left to pay.
+ */
+export interface PublicInvoiceDto extends Pick<InvoiceDto,
+  "number" | "status" | "title" | "issuedAt" | "dueAt" | "currencyCode" | "supplier" | "billTo" | "lines" | "subtotalMinor" | "taxes" | "taxMinor" | "totalMinor"
+  | "supplyType" | "placeOfSupply" | "declaration" | "notes" | "paidAt" | "paidGrossMinor"> {
+  /** Left to pay: 0 once paid or void. */
+  dueMinor: number;
+  proof: InvoiceProof | null;
+}
+
+/** One payment on an invoice; deleting its ledger entry undoes it. */
+export interface InvoicePaymentDto {
+  id: string;
+  paidAt: string;
+  receivedMinor: number;
+  tdsMinor: number | null;
+  /** The fee part of it, as its Revenue entry counts it. */
+  revenueMinor: number;
+  ledgerEntryId: string;
 }
 
 /** POST /deals/:id/invoices */
@@ -891,6 +1090,8 @@ export interface InvoiceCreateRequest {
   dueAt?: string;
   billTo: InvoiceParty;
   notes?: string | null;
+  /** Save as draft: no number until it is issued (POST /invoices/:id/issue). */
+  draft?: boolean;
 }
 
 /** GET /deals/:id/invoices */
@@ -898,15 +1099,68 @@ export interface InvoicesResponse {
   invoices: InvoiceDto[];
 }
 
-/** POST /invoices/:id/paid — received defaults to the total less TDS. A retry with the same key returns the same result. */
+/**
+ * POST /invoices/:id/paid — received defaults to what is left of the total, less TDS. A retry with the
+ * same key returns the same result; the same key with other values is a 409.
+ */
 export interface InvoicePaidRequest extends DealPaidInput {
   idempotencyKey: string;
+  /** Default true. False is "Only part arrived": a payment short of what is left keeps the invoice open. */
+  close?: boolean;
 }
 
-/** The paid invoice and its deal, which is paid once its paid invoices cover the fee. */
+/** The invoice and its deal (paid once its paid invoices cover the fee), and the payment this call recorded. */
 export interface InvoicePaidResponse {
   invoice: InvoiceDto;
   deal: DealDto;
+  /** What this call recorded, for Undo: delete its ledger entry. */
+  payment: InvoicePaymentDto;
+}
+
+/** POST /invoices/:id/void — a private reason, at most 300 characters. */
+export interface InvoiceVoidRequest {
+  reason?: string | null;
+}
+
+// ── A deal's History: what happened and when, with the creator's own dated notes ──
+
+export type DealHistoryKind =
+  | "deal.created" | "deal.updated" | "deal.cancelled" | "deal.paid"
+  | "piece.status" | "piece.posted" | "piece.results"
+  | "invoice.created" | "invoice.paid" | "invoice.part_paid" | "invoice.voided" | "invoice.reminded"
+  | "review.link_created" | "review.approved" | "review.changes_requested" | "review.link_revoked"
+  | "docky.payment_seen" | "docky.post_seen" | "note";
+
+/** The History filter: brand is review.*, money is invoice.* and deal.paid, docky is docky.*. Notes show only under all. */
+export type DealHistoryFilter = "all" | "brand" | "money" | "docky";
+
+export interface DealHistoryEntry {
+  id: string;
+  at: string;
+  kind: DealHistoryKind;
+  actor: "you" | "teammate" | "brand" | "docky";
+  /** A teammate's, or the brand reviewer's, name. */
+  actorName: string | null;
+  /** What the words need: amounts in minor units, an invoice number, a piece label, a round, a reason, a note's body. */
+  data: Record<string, string | number | null>;
+  /** Set on a note: what to edit or delete. */
+  noteId?: string;
+}
+
+/** GET /deals/:id/history — newest first. */
+export interface DealHistoryResponse {
+  entries: DealHistoryEntry[];
+}
+
+/** POST /deals/:id/notes — a retry with the same key returns the same note. */
+export interface DealNoteCreateRequest {
+  body: string;
+  idempotencyKey: string;
+}
+
+/** PATCH /deals/:id/notes/:noteId */
+export interface DealNoteUpdateRequest {
+  body: string;
 }
 
 // ── Renewals: pitch a brand that paid again (core renewalsDue) ─────────────

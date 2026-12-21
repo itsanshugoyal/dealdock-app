@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Script from "next/script";
 import { useState } from "react";
+import { PILOT_CONTACT } from "../lib/onboarding-flow";
 import { Logo } from "./kit";
 import { buttonClasses } from "./ui/button";
 
@@ -21,7 +22,7 @@ const COPY: Record<Stage, { title: string; body: string }> = {
   open: { title: "Finish payment in the checkout", body: "Paddle, our payment partner, handles your card and any local tax." },
   paid: { title: "Payment received", body: "Your DealDock subscription is active. A receipt is on its way from Paddle." },
   closed: { title: "Checkout closed", body: "Nothing was charged. Open the payment link again from DealDock whenever you're ready." },
-  unavailable: { title: "Checkout isn't available", body: "This payment link is missing or payments aren't set up yet. Reach us from the Contact page." },
+  unavailable: { title: "Checkout isn't available", body: `This payment link is missing or payments aren't set up yet. Email ${PILOT_CONTACT} and we'll sort it out.` },
 };
 
 /**
@@ -49,16 +50,19 @@ export function PaddleCheckout() {
 
   const { title, body } = COPY[stage];
   return (
-    <main id="main-content" className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center px-4 py-12 text-center">
-      {TOKEN && <Script src="https://cdn.paddle.com/paddle/v2/paddle.js" onLoad={init} onError={() => setStage("unavailable")} />}
-      <Logo size={52} />
-      <h1 className="mt-6 text-display text-ink" aria-live="polite">{title}</h1>
-      <p className="mt-2 text-body text-ink-2">{body}</p>
-      {stage !== "loading" && stage !== "open" && (
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <Link href="/" className={buttonClasses({ variant: "primary" })}>Back to DealDock</Link>
-        </div>
-      )}
+    // A public page: the shell renders it bare (no sidebar or workspace data), so it brings its own <main>.
+    <main id="main-content" className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-12 text-center">
+      <div className="flex w-full max-w-md flex-col items-center">
+        {TOKEN && <Script src="https://cdn.paddle.com/paddle/v2/paddle.js" onLoad={init} onError={() => setStage("unavailable")} />}
+        <Logo size={52} variant="tile" />
+        <h1 className="mt-6 text-display text-ink" aria-live="polite">{title}</h1>
+        <p className="mt-2 text-body text-ink-2">{body}</p>
+        {stage !== "loading" && stage !== "open" && (
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <Link href="/" className={buttonClasses({ variant: "primary" })}>Back to DealDock</Link>
+          </div>
+        )}
+      </div>
     </main>
   );
 }

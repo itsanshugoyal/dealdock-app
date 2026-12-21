@@ -148,15 +148,23 @@ export async function getOnboardingProfile(orgId: OrgId) {
         select: {
           id: true,
           handle: true,
+          platform: true,
+          ownerAccountId: true,
           voice: { select: { enabled: true, consentedAt: true, revokedAt: true } },
         },
+        orderBy: [{ connectedAt: "asc" }, { id: "asc" }],
       },
     },
   });
   if (!org) return null;
+  // Creator accounts first (Instagram, then an inbox a Gmail-first creator owns alone), then inboxes owned by a creator:
+  // onboarding's voice step and Leak Scan use the first.
+  const rank = (account: { platform: string; ownerAccountId: string | null }) => (account.ownerAccountId ? 2 : account.platform === "email" ? 1 : 0);
+  const igAccounts = [...org.igAccounts].sort((a, b) => rank(a) - rank(b));
   return {
     ...org,
-    voiceConsent: voiceConsentOf(org.igAccounts),
+    igAccounts,
+    voiceConsent: voiceConsentOf(igAccounts),
     complete: onboardingComplete(org),
   };
 }
@@ -183,7 +191,7 @@ export async function getOrgSettings(orgId: OrgId) {
       monthlyGoalMinor: true,
       igAccounts: {
         orderBy: [{ connectedAt: "asc" }, { id: "asc" }],
-        select: { id: true, handle: true, status: true, provider: true, rateCardToken: true, voice: { select: { consentedAt: true, revokedAt: true } } },
+        select: { id: true, handle: true, status: true, provider: true, rateCardToken: true, rateCardStats: true, voice: { select: { consentedAt: true, revokedAt: true } } },
       },
     },
   });
@@ -194,7 +202,7 @@ export async function getOrgSettings(orgId: OrgId) {
     timezone: org.timezone,
     nudgeDelayDays: org.nudgeDelayDays,
     // The rate-card token is the creator's own link, for every seat that drafts their replies.
-    accounts: org.igAccounts.map(({ id, handle, status, provider, rateCardToken }) => ({ id, handle, status, provider, rateCardToken })),
+    accounts: org.igAccounts.map(({ id, handle, status, provider, rateCardToken, rateCardStats }) => ({ id, handle, status, provider, rateCardToken, rateCardStats })),
     voiceConsent: voiceConsentOf(org.igAccounts),
     deletionRequestedAt: org.deletionRequestedAt,
     monthlyGoalMinor: org.monthlyGoalMinor === null ? null : minorUnitsToNumber(org.monthlyGoalMinor, "monthlyGoalMinor"),

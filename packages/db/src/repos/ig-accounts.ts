@@ -79,6 +79,20 @@ export async function connectGraphAccount(
     await tx.voiceProfile.create({
       data: { orgId, igAccountId: account.id, enabled: false, sampleMessageIds: [] },
     });
+    // A creator who started with Gmail: their inbox joins the first Instagram account, so it stays one creator,
+    // and what they recorded on the inbox (deals, Revenue, offers, ignored senders) moves with it. Voice consent
+    // does not: it was given for Gmail replies, so Instagram asks again.
+    if (accountCount === 0) {
+      const inboxes = (await tx.igAccount.findMany({ where: { orgId, platform: "email", ownerAccountId: null }, select: { id: true } })).map((inbox) => inbox.id);
+      if (inboxes.length) {
+        const moved = { where: { orgId, igAccountId: { in: inboxes } }, data: { igAccountId: account.id } };
+        await tx.igAccount.updateMany({ where: { id: { in: inboxes } }, data: { ownerAccountId: account.id } });
+        await tx.deal.updateMany(moved);
+        await tx.ledgerEntry.updateMany(moved);
+        await tx.offer.updateMany(moved);
+        await tx.ignoreListEntry.updateMany(moved);
+      }
+    }
     return account;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
@@ -86,7 +100,8 @@ export async function connectGraphAccount(
 /**
  * The creator account a new email inbox belongs to: the given Instagram
  * account, else the org's only one. Roster workspaces have several creators,
- * so they must say which.
+ * so they must say which. Null when a solo workspace has no Instagram yet:
+ * a creator starting with Gmail, whose inbox is then their creator account.
  */
 export async function resolveInboxOwner(orgId: OrgId, igAccountId?: string) {
   const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { tier: true } });
@@ -97,8 +112,8 @@ export async function resolveInboxOwner(orgId: OrgId, igAccountId?: string) {
     orderBy: [{ connectedAt: "asc" }, { id: "asc" }],
     select: { id: true, handle: true },
   });
-  if (!owner) throw igAccountId ? new DomainError("ig_account_not_in_org", 404) : new DomainError("no_connected_account", 409);
-  return owner;
+  if (!owner && igAccountId) throw new DomainError("ig_account_not_in_org", 404);
+  return owner ?? null;
 }
 
 /**
@@ -108,7 +123,7 @@ export async function resolveInboxOwner(orgId: OrgId, igAccountId?: string) {
  */
 export async function connectEmailAccount(
   orgId: OrgId,
-  input: { ownerAccountId: string; address: string; accessToken: string; refreshToken: string; expiresIn: number }
+  input: { ownerAccountId: string | null; address: string; accessToken: string; refreshToken: string; expiresIn: number }
 ) {
   const igUserId = input.address.toLowerCase();
   const tokens = {
@@ -120,29 +135,35 @@ export async function connectEmailAccount(
   return prisma.$transaction(async (tx) => {
     // Same per-org lock as connectGraphAccount: two callbacks must not both pass the one-inbox check.
     await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${orgId} FOR UPDATE`;
-    const owner = await tx.igAccount.findFirst({ where: { id: input.ownerAccountId, orgId, platform: "instagram" }, select: { id: true } });
-    if (!owner) throw new DomainError("ig_account_not_in_org", 404);
+    const owner = input.ownerAccountId
+      ? await tx.igAccount.findFirst({ where: { id: input.ownerAccountId, orgId, platform: "instagram" }, select: { id: true } })
+      : null;
+    if (input.ownerAccountId && !owner) throw new DomainError("ig_account_not_in_org", 404);
+    // No owner only while the workspace has no Instagram: connectGraphAccount adopts the inbox later.
+    if (!owner && (await tx.igAccount.count({ where: { orgId, platform: "instagram" } })) > 0) throw new DomainError("ig_account_required", 400);
+    const ownerId = owner?.id ?? null;
     const existing = await tx.igAccount.findFirst({
       where: { platform: "email", igUserId },
       select: { id: true, orgId: true, ownerAccountId: true, status: true },
     });
     if (existing && existing.orgId !== orgId) throw new DomainError("account_connected_to_other_org", 409);
-    if (existing?.ownerAccountId && existing.ownerAccountId !== owner.id && existing.status !== "disconnected") {
+    if (existing?.ownerAccountId && existing.ownerAccountId !== ownerId && existing.status !== "disconnected") {
       throw new DomainError("email_connected_to_other_creator", 409);
     }
+    // One live inbox per creator; with no owner, one per workspace.
     const otherInbox = await tx.igAccount.findFirst({
-      where: { orgId, platform: "email", ownerAccountId: owner.id, status: { not: "disconnected" }, ...(existing ? { id: { not: existing.id } } : {}) },
+      where: { orgId, platform: "email", ownerAccountId: ownerId, status: { not: "disconnected" }, ...(existing ? { id: { not: existing.id } } : {}) },
       select: { id: true },
     });
     if (otherInbox) throw new DomainError("email_account_limit", 409);
     if (existing) {
       return tx.igAccount.update({
         where: { id: existing.id },
-        data: { ...tokens, handle: input.address, ownerAccountId: owner.id, status: "active", disconnectedAt: null },
+        data: { ...tokens, handle: input.address, ownerAccountId: ownerId, status: "active", disconnectedAt: null },
       });
     }
     const account = await tx.igAccount.create({
-      data: { orgId, platform: "email", provider: "gmail", igUserId, handle: input.address, accountType: "creator", ownerAccountId: owner.id, ...tokens },
+      data: { orgId, platform: "email", provider: "gmail", igUserId, handle: input.address, accountType: "creator", ownerAccountId: ownerId, ...tokens },
     });
     await tx.ingestionCheckpoint.create({ data: { orgId, igAccountId: account.id } });
     await tx.voiceProfile.create({ data: { orgId, igAccountId: account.id, enabled: false, sampleMessageIds: [] } });

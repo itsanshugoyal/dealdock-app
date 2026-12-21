@@ -170,7 +170,7 @@ export async function getDataSummary(orgId: OrgId) {
  * drafts + feedback, ledger, deals, invoices (each with the billing profile it
  * was issued from, frozen as `supplier`), billing profiles, email inboxes
  * (never their tokens), offers, learned voice rules, speaking-voice
- * consent metadata and comment leads (PRD §6.11). Audio bytes are never inlined in JSON; clips
+ * consent metadata, comment leads, and each creator's answers, notes and shortlists (PRD §6.11). Audio bytes are never inlined in JSON; clips
  * are listed as metadata only. Provider voice ids stay internal.
  */
 export async function exportOrgArchive(orgId: OrgId) {
@@ -235,7 +235,8 @@ export async function exportOrgArchive(orgId: OrgId) {
       orderBy: { createdAt: "asc" },
     }),
     prisma.deal.findMany({ where: { orgId }, orderBy: [{ agreedAt: "asc" }, { id: "asc" }] }),
-    prisma.invoice.findMany({ where: { orgId }, orderBy: [{ issuedAt: "asc" }, { id: "asc" }] }),
+    // Never the invoice's private link.
+    prisma.invoice.findMany({ where: { orgId }, orderBy: [{ issuedAt: "asc" }, { id: "asc" }], omit: { linkToken: true } }),
     prisma.billingProfile.findMany({ where: { orgId }, orderBy: { createdAt: "asc" } }),
     emailInboxes(orgId),
   ]);
@@ -245,6 +246,17 @@ export async function exportOrgArchive(orgId: OrgId) {
   const [leadSources, leadEvents] = await Promise.all([
     prisma.leadSource.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, provider: true, label: true, lastEventAt: true, createdAt: true } }),
     prisma.leadEvent.findMany({ where: { orgId }, orderBy: [{ occurredAt: "asc" }, { id: "asc" }] }),
+  ]);
+  // The team's notes on deals, and each part of an invoice as it arrived.
+  const [dealNotes, invoicePayments] = await Promise.all([
+    prisma.dealNote.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+    prisma.invoicePayment.findMany({ where: { orgId }, orderBy: [{ paidAt: "asc" }, { id: "asc" }] }),
+  ]);
+  // What was written about each creator: their answers for drafts, topics they keep, their public page and goal, the team's notes, and shortlists (never a link's token).
+  const [creators, creatorNotes, shortlists] = await Promise.all([
+    prisma.igAccount.findMany({ where: { orgId }, orderBy: { connectedAt: "asc" }, select: { id: true, handle: true, knowledge: true, leaveToMe: true, brandPage: true, monthlyGoalMinor: true, lookedAfterBySeatId: true, coverSeatId: true, coverFrom: true, coverTo: true } }),
+    prisma.creatorNote.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+    prisma.shortlist.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], omit: { token: true } }),
   ]);
 
   // BigInt → number for JSON.
@@ -267,6 +279,11 @@ export async function exportOrgArchive(orgId: OrgId) {
         commentLeads,
         leadSources,
         leadEvents,
+        dealNotes,
+        invoicePayments,
+        creators,
+        creatorNotes,
+        shortlists,
       },
       (_k, v) => (typeof v === "bigint" ? Number(v) : v)
     )

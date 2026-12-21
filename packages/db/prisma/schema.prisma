@@ -130,6 +130,7 @@ enum InvoiceKind {
 
 // A voided invoice keeps its number: numbers are never reused.
 enum InvoiceStatus {
+  draft
   issued
   paid
   void
@@ -274,6 +275,7 @@ model Organization {
   audioAssets      AudioAsset[]
   billingProfiles  BillingProfile[]
   leadSources      LeadSource[]
+  shortlists       Shortlist[]
 }
 
 model User {
@@ -303,11 +305,17 @@ model Seat {
   ledgerEntries  LedgerEntry[]
   deals          Deal[]
   invoices       Invoice[]
+  reviewLinks    DeliverableReview[]
+  postDecisions  PostSuggestion[]
   reviews        Classification[] @relation("ReviewedBy")
   auditLogs      AuditLog[]
   pushSubs       PushSubscription[]
   draftFeedback  DraftFeedback[]
   speakingVoiceConsents SpeakingVoice[] @relation("SpeakingVoiceConsent")
+  looksAfter     IgAccount[]      @relation("LookedAfterBy")
+  covers         IgAccount[]      @relation("CoveredBy")
+  creatorNotes   CreatorNote[]
+  shortlists     Shortlist[]
   consentAccounts IgAccount[]     @relation("AccountConsentPerson")
 
   @@unique([orgId, userId])
@@ -350,10 +358,37 @@ model IgAccount {
   rateCardToken   String?  @unique
   // Comment words that make a commenter a lead ("PRICE", "LINK"), matched case-insensitively.
   commentKeywords String[] @default([])
+  // About you (flag creatorKnowledge): what drafts know about this creator (CreatorKnowledgeSchema). Null until saved.
+  knowledge          Json?
+  knowledgeUpdatedAt DateTime?
+  // Instagram profile sync (flag instagramProfileSync): InstagramProfileSchema, read by the API with this account's token. Null until the first read.
+  instagramProfile          Json?
+  instagramProfileFetchedAt DateTime?
+  // The creator chose to show those numbers (followers, engagement) on their public rate card.
+  rateCardStats             Boolean   @default(false)
+  // Post detection (flag postDetection): when the API last read this account's recent posts.
+  postsScannedAt            DateTime?
+  postSuggestions           PostSuggestion[]
+
+  // Leave to me (flag leaveToMe): LeaveToMeSchema. Null until saved, which reads as the defaults.
+  leaveToMe                 Json?
+  // The new parts of the public link (flag brandPage): BrandPageSchema. Null shows none of them.
+  brandPage                 Json?
+  // Creators (flag creatorPages): this creator's own monthly goal, and who on the team looks after them. A label, never a permission.
+  monthlyGoalMinor          BigInt?
+  lookedAfterBySeatId       String?
+  // Someone covers while that person is away: calendar days in the workspace's time zone ("YYYY-MM-DD"), the last one included.
+  coverSeatId               String?
+  coverFrom                 String?
+  coverTo                   String?
   // The person this creator account belongs to: the only seat that may grant
   // writing- or speaking-voice consent for it (repos/consent-person.ts). Null =
   // the default: a solo or studio workspace's creator seat; nobody on roster.
-  consentSeatId   String?
+  consentSeatId             String?
+
+  lookedAfterBy Seat?             @relation("LookedAfterBy", fields: [lookedAfterBySeatId], references: [id], onDelete: SetNull)
+  coveredBy     Seat?             @relation("CoveredBy", fields: [coverSeatId], references: [id], onDelete: SetNull)
+  creatorNotes  CreatorNote[]
 
   org        Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner      IgAccount?           @relation("ChannelOwner", fields: [ownerAccountId], references: [id], onDelete: SetNull)
@@ -457,6 +492,8 @@ model Message {
   text        String
   sentAt      DateTime
   raw         Json?
+  // Payment detection (flag paymentDetection): the creator said this message isn't a payment.
+  paymentHintDismissedAt DateTime?
 
   // Provenance — outbound only (null for inbound; enforced by a SQL CHECK).
   origin             MessageOrigin?
@@ -491,6 +528,9 @@ model Classification {
   currencyCode String
   // One-line model explanation (DESIGN.md principle 9).
   rationale     String?
+  // Docky's read of a money message (flag dealRead): only what the message said
+  // (core DealReadExtractSchema). Prices and clashes are computed when served.
+  dealRead      Json?
   modelVersion  String
   promptVersion String
   routedTo      RoutedTo
@@ -576,7 +616,8 @@ model LedgerEntry {
   // Set when the money comes from recording a deal's payment. A deal can have
   // several (an advance and a balance), one per invoice.
   dealId   String?
-  invoiceId String? @unique
+  // An invoice can hold several payments (a part, then the rest), one entry each.
+  invoiceId String?
   // The creator account the money counts for (an email inbox's owner, never
   // the inbox) and who paid, stored so an entry needs no conversation.
   igAccountId        String
@@ -592,12 +633,14 @@ model LedgerEntry {
   createdBy Seat?  @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
   deal      Deal?  @relation(fields: [dealId], references: [id], onDelete: SetNull)
   invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  invoicePayment InvoicePayment?
   // Deletion reaches an entry without a conversation through its account.
   igAccount IgAccount @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
 
   @@index([orgId, closedAt]) // monthly rollups
   @@unique([orgId, idempotencyKey])
   @@index([dealId])
+  @@index([invoiceId])
   @@index([orgId, igAccountId, closedAt]) // per-creator totals (Roster, creator-scoped Revenue)
 }
 
@@ -625,6 +668,9 @@ model Deal {
   usageHandledAt   DateTime?
   // The creator pitched this brand again, or dismissed the renewal prompt.
   renewalHandledAt DateTime?
+  // Why a deal was cancelled, private to the workspace; cleared when it is reopened.
+  cancelReason String?
+  cancelledAt  DateTime?
   idempotencyKey  String
   createdBySeatId String?
   deletedAt DateTime?
@@ -641,6 +687,9 @@ model Deal {
   createdBy   Seat?        @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
   ledgerEntries LedgerEntry[]
   invoices    Invoice[]
+  reviews     DeliverableReview[]
+  postSuggestions PostSuggestion[]
+  notes       DealNote[]
   // Deletion reaches a deal without a conversation (and its invoices) through its account.
   igAccount   IgAccount    @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
 
@@ -699,7 +748,8 @@ model Invoice {
   orgId    String
   dealId   String
   kind     InvoiceKind
-  number   String
+  // Null while a draft: the number is given on issue, so an abandoned draft leaves no gap.
+  number   String?
   issuedAt DateTime      @default(now())
   dueAt    DateTime
   // The deal's currency, frozen at write time (ADR-9).
@@ -719,6 +769,17 @@ model Invoice {
   receivedMinor BigInt? // what actually arrived
   tdsMinor      BigInt? // tax the payer withheld (India TDS)
   voidedAt DateTime?
+  // Why it was withdrawn, private to the workspace.
+  voidReason String?
+  // When the creator marked that they sent a reminder themselves. DealDock sends nothing.
+  lastRemindedAt DateTime?
+  // When the invoice link went out (a sent message, or Mark as sent).
+  sentAt          DateTime?
+  // The invoice's private page, /invoice/<token>. Null: it has none, or it was turned off.
+  linkToken       String?      @unique
+  // Reminders recorded, and how the last one went out.
+  remindCount     Int          @default(0)
+  lastRemindedVia ReminderVia?
   createdBySeatId String?
 
   createdAt DateTime @default(now())
@@ -726,11 +787,195 @@ model Invoice {
 
   deal        Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
   createdBy   Seat?        @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
-  ledgerEntry LedgerEntry?
+  ledgerEntries LedgerEntry[]
+  payments    InvoicePayment[]
   drafts      Draft[]
 
   @@unique([orgId, number])
   @@index([orgId, dealId])
+}
+
+/**
+ * One payment on an invoice: what arrived, the TDS held and the day. An invoice
+ * is paid once its payments cover its total; "Only part arrived" leaves it open.
+ * Each payment owns one Revenue (ledger) entry, so deleting that entry undoes it.
+ */
+/** How a payment reminder went: drafted in the conversation and sent there, or copied to send elsewhere. */
+enum ReminderVia {
+  sent
+  copied
+}
+
+model InvoicePayment {
+  id              String   @id @default(cuid())
+  orgId           String
+  invoiceId       String
+  dealId          String
+  paidAt          DateTime
+  receivedMinor   BigInt
+  tdsMinor        BigInt?
+  // The fee part of this payment, as its ledger entry counts it.
+  revenueMinor    BigInt
+  ledgerEntryId   String   @unique
+  idempotencyKey  String
+  createdBySeatId String?
+  createdAt       DateTime @default(now())
+
+  invoice     Invoice     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  ledgerEntry LedgerEntry @relation(fields: [ledgerEntryId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, idempotencyKey])
+  @@index([invoiceId])
+}
+
+/** A dated note in a deal's History: what the creator learned, and when. Private to the workspace. */
+model DealNote {
+  id              String    @id @default(cuid())
+  orgId           String
+  dealId          String
+  body            String
+  idempotencyKey  String
+  createdBySeatId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, dealId, createdAt])
+}
+
+// ── Creators: the team's notes on a creator (flag creatorPages) ──────────
+
+/** Private to the team: never given to Docky, never shown to a brand. */
+model CreatorNote {
+  id              String    @id @default(cuid())
+  orgId           String
+  igAccountId     String
+  body            String
+  idempotencyKey  String
+  createdBySeatId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  igAccount IgAccount @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
+  createdBy Seat?     @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, igAccountId, createdAt])
+}
+
+// ── Shortlist for a brand: several creators on one private page (flag brandShortlist) ──
+
+model Shortlist {
+  id              String    @id @default(cuid())
+  orgId           String
+  /** The page's address (/s/<token>): whoever has it can read it, until it expires or is turned off. */
+  token           String    @unique
+  brandName       String
+  /** One line on what it's for ("2 reels and 3 stories in January"). */
+  note            String?
+  /** ShortlistCreatorSchema[]: which creators, in order, and the day each is free from. Never why. */
+  creators        Json
+  showPrices      Boolean   @default(true)
+  showNumbers     Boolean   @default(false)
+  /** The conversation it was made for, if any. */
+  threadId        String?
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdBySeatId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy Seat?        @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+}
+
+// ── Brand review: a private link where a brand approves a draft (flag brandReview) ──
+
+enum ReviewStatus {
+  open
+  approved
+  changes
+  revoked
+}
+
+/**
+ * One draft sent to a brand for approval. The token is the capability (no
+ * login); it expires, and a new link for the same deliverable ends the old
+ * one. DealDock never sends it: the creator puts it in their own reply.
+ */
+model DeliverableReview {
+  id              String       @id @default(cuid())
+  orgId           String
+  dealId          String
+  /** DealDeliverable.id inside Deal.terms. */
+  deliverableId   String
+  token           String       @unique
+  draftUrl        String
+  note            String?
+  /** 1 for the first draft; one more after each round of changes. */
+  round           Int
+  status          ReviewStatus @default(open)
+  decisionNote    String?
+  /** The name the brand gave, if any. */
+  decidedBy       String?
+  decidedAt       DateTime?
+  expiresAt       DateTime
+  createdBySeatId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deal      Deal  @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  createdBy Seat? @relation(fields: [createdBySeatId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, dealId])
+}
+
+// ── Post detection: a recent post DealDock thinks is a deliverable (flag postDetection) ──
+
+enum PostSuggestionStatus {
+  suggested
+  confirmed
+  dismissed
+}
+
+model PostSuggestion {
+  id              String               @id @default(cuid())
+  orgId           String
+  igAccountId     String
+  /** Instagram's media id: each post is asked about once. */
+  mediaId         String
+  permalink       String
+  /** The caption's start, to recognise the post. */
+  caption         String?
+  postedAt        DateTime?
+  mediaType       String?
+  dealId          String
+  /** DealDeliverable.id inside Deal.terms. */
+  deliverableId   String
+  /** MatchReason[]: why it looks like the deliverable. */
+  reasons         Json
+  /** CaptionChecks: what the caption shows of the brief and disclosure checklist. */
+  checks          Json
+  status          PostSuggestionStatus @default(suggested)
+  decidedAt       DateTime?
+  decidedBySeatId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deal      Deal      @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  igAccount IgAccount @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
+  decidedBy Seat?     @relation(fields: [decidedBySeatId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, mediaId])
+  @@index([orgId, status])
 }
 
 // ── Voice, ignore list, audit ────────────────────────────────────────────

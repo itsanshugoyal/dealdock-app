@@ -9,7 +9,8 @@ export function routeClassification(result: ClassificationResult, text: string):
   const scam = checkScam(text);
   if (scam.likely) {
     return {
-      result: { ...result, label: "spam", confidence: Math.min(result.confidence, 0.5), valueRange: null, rationale: scam.reason ?? result.rationale },
+      // A scam never carries money or a read.
+      result: { ...result, label: "spam", confidence: Math.min(result.confidence, 0.5), valueRange: null, rationale: scam.reason ?? result.rationale, read: null },
       routedTo: "review_queue",
     };
   }

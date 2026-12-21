@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { MessageSource } from "@dealdock/core";
+import type { MessageSource, RawInstagramProfile, RecentPost } from "@dealdock/core";
 import {
   postShortcode,
   RateBudgetExceededError,
@@ -55,6 +55,15 @@ const PROFILE_FIELDS = "name,username,profile_pic,follower_count,is_verified_use
 export const INSIGHT_METRICS = ["views", "reach", "likes", "comments", "shares", "saved"] as const;
 /** Pages of 50 recent media searched for a post before giving up: the posts a deal covers are recent. */
 const MEDIA_PAGES = 4;
+/** The account's own profile (instagram_business_basic): what About you reads instead of asking. */
+const ACCOUNT_FIELDS = "username,name,biography,website,followers_count,media_count,profile_picture_url";
+/** Recent feed posts for engagement: counts only, never captions or media. */
+const RECENT_MEDIA_FIELDS = "id,timestamp,like_count,comments_count";
+const RECENT_MEDIA_LIMIT = "25";
+/** Recent posts to match to deliverables (flag postDetection): captions and links, no pictures. */
+const RECENT_POST_FIELDS = "id,caption,permalink,timestamp,media_type,media_product_type";
+/** Instagram's caption limit. */
+const CAPTION_CHARS = 2200;
 
 interface GraphError {
   message?: string;
@@ -371,6 +380,61 @@ export class InstagramGraphAdapter implements MessagingProvider {
       postedAt: postedAt && Number.isFinite(postedAt.getTime()) ? postedAt.toISOString() : null,
       metrics: { views: read("views"), reach: read("reach"), likes: read("likes"), comments: read("comments"), shares: read("shares"), saves: read("saved") },
     };
+  }
+
+  /**
+   * The connected account's profile and its recent posts' like and comment
+   * counts: two reads from the account's budget. Null when Instagram returns
+   * no username (the account is gone); token and budget errors throw.
+   */
+  async getAccountProfile(account: ConnectedAccount): Promise<RawInstagramProfile | null> {
+    const path = accountPath(account);
+    const body = await this.graphGet<Record<string, unknown>>(account, path, { fields: ACCOUNT_FIELDS });
+    const username = stringOrNull(body.username);
+    if (!username) return null;
+    type Media = { timestamp?: string; like_count?: unknown; comments_count?: unknown };
+    let media: Media[] = [];
+    try {
+      media = (await this.graphGet<{ data?: Media[] }>(account, `${path}/media`, { fields: RECENT_MEDIA_FIELDS, limit: RECENT_MEDIA_LIMIT })).data ?? [];
+    } catch (error) {
+      // The profile alone is still worth keeping; only token and budget errors stop the read.
+      if (error instanceof TokenExpiredError || error instanceof RateBudgetExceededError) throw error;
+    }
+    const num = (value: unknown) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null);
+    return {
+      username,
+      name: stringOrNull(body.name),
+      biography: stringOrNull(body.biography),
+      website: stringOrNull(body.website),
+      followersCount: num(body.followers_count),
+      mediaCount: num(body.media_count),
+      profilePictureUrl: stringOrNull(body.profile_picture_url),
+      media: media.map((item) => ({ timestamp: typeof item.timestamp === "string" ? item.timestamp : null, likeCount: num(item.like_count), commentsCount: num(item.comments_count) })),
+    };
+  }
+
+  /**
+   * The last 25 reels and feed posts with captions, newest first: one read
+   * from the account's budget. Media without a numeric id or an https link
+   * are left out.
+   */
+  async listRecentPosts(account: ConnectedAccount): Promise<RecentPost[]> {
+    type Media = { id?: unknown; caption?: unknown; permalink?: unknown; timestamp?: unknown; media_type?: unknown; media_product_type?: unknown };
+    const body = await this.graphGet<{ data?: Media[] }>(account, `${accountPath(account)}/media`, { fields: RECENT_POST_FIELDS, limit: RECENT_MEDIA_LIMIT });
+    return (body.data ?? []).flatMap((media): RecentPost[] => {
+      const id = typeof media.id === "string" && /^\d{1,32}$/.test(media.id) ? media.id : null;
+      const permalink = typeof media.permalink === "string" && media.permalink.startsWith("https://") && media.permalink.length <= 500 ? media.permalink : null;
+      if (!id || !permalink) return [];
+      const at = typeof media.timestamp === "string" ? new Date(media.timestamp) : null;
+      return [{
+        mediaId: id,
+        permalink,
+        caption: typeof media.caption === "string" ? media.caption.slice(0, CAPTION_CHARS) : null,
+        postedAt: at && Number.isFinite(at.getTime()) ? at.toISOString() : null,
+        mediaType: stringOrNull(media.media_type),
+        productType: stringOrNull(media.media_product_type),
+      }];
+    });
   }
 
   // ── Send (called ONLY by the API-layer send gate) ────────────────────────

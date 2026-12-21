@@ -78,6 +78,12 @@ export async function getInvoice(orgId: OrgId, invoiceId: string): Promise<Invoi
  * capability, as for audio). Void invoices and deleted deals are never served.
  */
 export async function getInvoiceForDelivery(invoiceId: string): Promise<InvoiceDto | null> {
-  const row = await prisma.invoice.findFirst({ where: { id: invoiceId, status: { not: "void" }, deal: { deletedAt: null } }, select: INVOICE_SELECT });
+  const row = await prisma.invoice.findFirst({ where: { id: invoiceId, status: { notIn: ["void", "draft"] }, deal: { deletedAt: null } }, select: INVOICE_SELECT });
+  return row ? toInvoiceDto(row) : null;
+}
+
+/** SYSTEM CONTEXT: the invoice behind its private link (the token is the capability). Null when the link is off, never existed, or its deal was deleted. */
+export async function getInvoiceByLink(token: string): Promise<InvoiceDto | null> {
+  const row = await prisma.invoice.findFirst({ where: { linkToken: token, status: { not: "draft" }, deal: { deletedAt: null } }, select: INVOICE_SELECT });
   return row ? toInvoiceDto(row) : null;
 }

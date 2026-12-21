@@ -33,9 +33,9 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   return (
     // The shell already provides <main>; this page is its content.
     <div className="flex flex-1 bg-canvas">
-      <HeroCard as="div" flat glow="both" glowSize="lg" aria-hidden className="hidden w-[43%] max-w-[580px] flex-col justify-between p-12 lg:flex">
+      <HeroCard as="div" flat glow="brand" cool glowSize="lg" aria-hidden className="hidden w-[43%] max-w-[580px] flex-col justify-between p-12 lg:flex">
         <div className="flex items-center gap-2.5">
-          <Logo size={34} />
+          <Logo size={32} />
           <span className="text-[19px] font-semibold tracking-[-0.02em]">DealDock</span>
         </div>
         <div>
@@ -43,7 +43,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           <ul className="mt-8 flex max-w-md flex-col gap-4">
             {POINTS.map(({ icon: Icon, text }) => (
               <li key={text} className="flex gap-3 text-[16px] leading-6 text-on-hero/75">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-on-hero/10 text-hero-money"><Icon size={16} /></span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-on-hero/10 text-hero-brand"><Icon size={16} /></span>
                 {text}
               </li>
             ))}
@@ -54,7 +54,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
 
       <div className="flex flex-1 flex-col items-center justify-center px-4 py-10">
         <div className="mb-8 flex flex-col items-center text-center lg:hidden">
-          <Logo size={48} />
+          <Logo size={48} variant="tile" />
           <p className="mt-4 max-w-xs text-[24px] font-bold leading-8 tracking-[-0.03em] text-ink">Money in your DMs, answered in your voice.</p>
         </div>
         {CLERK_ENABLED ? (
@@ -63,7 +63,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
             {mode === "sign-up" ? <SignUp appearance={APPEARANCE} /> : <SignIn appearance={APPEARANCE} />}
           </>
         ) : (
-          <div className="w-full max-w-[400px] rounded-[20px] bg-surface shadow-card p-8 text-center">
+          <div className="w-full max-w-[400px] rounded-card bg-surface shadow-card p-8 text-center">
             <h1 className="text-title text-ink">Sign-in is unavailable</h1>
             <p className="mt-2 text-body text-ink-2">
               Please try again later or contact your workspace owner for help. Your conversations stay protected.

@@ -1,19 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { dealRevenueMinor, type DealDto, type RenewalDto } from "@dealdock/core";
 import { Copy } from "lucide-react";
-import { dealWith } from "../lib/deals";
-import { formatDate } from "../lib/format";
+import { dealWith, deliverableName } from "../lib/deals";
+import { compactCount, formatDate } from "../lib/format";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, useMoneyContext } from "../lib/use-demo";
 import { SaveError, useLast } from "./sheet-parts";
-import { Button, buttonClasses } from "./ui/button";
+import { Button } from "./ui/button";
 import { TextArea } from "./ui/field";
 import { Skeleton } from "./ui/feedback";
 import { MoneyValue } from "./ui/money-value";
-import { Avatar } from "./ui/sender";
 import { Sheet } from "./ui/sheet";
 import { toastAction } from "./ui/toast";
 
@@ -21,38 +19,35 @@ import { toastAction } from "./ui/toast";
 export const pitchHref = (deal: Pick<DealDto, "id" | "threadId">) => `/thread/${encodeURIComponent(deal.threadId!)}?pitch=${encodeURIComponent(deal.id)}`;
 
 /**
- * Today: one quiet row per brand worth pitching again, with "Draft a pitch"
- * and "Not now". Nothing is sent from here: the pitch is a draft to approve,
- * or text to copy when the deal has no conversation.
+ * "Not now" on a brand worth pitching again (Docky's finds on Today): it
+ * comes back only after another paid deal. Nothing is sent from Today: the
+ * pitch is a draft to approve in its conversation, or text to copy
+ * (CopyPitchSheet) when the deal has no conversation.
  */
-export function RenewalRow({ renewal, creator, onCopy }: { renewal: RenewalDto; creator?: string | null; onCopy: () => void }) {
-  const { deal, festive } = renewal;
-  const { locale, timezone } = useMoneyContext();
+export function useRenewalNotNow(deal: DealDto) {
   const [busy, setBusy] = useState(false);
-  const who = dealWith(deal);
   const notNow = async () => {
     setBusy(true);
-    await toastAction(() => appStore.handleRenewal(deal.id, "not_now"), { success: `Okay. ${who} comes back here only after another paid deal.`, fallback: "That didn't save. Try again." });
+    await toastAction(() => appStore.handleRenewal(deal.id, "not_now"), { success: `Okay. ${dealWith(deal)} comes back here only after another paid deal.`, fallback: "That didn't save. Try again." });
     setBusy(false);
   };
+  return { busy, notNow };
+}
+
+/** Why pitch them now: what they paid and when, their best post's views when results were recorded, festive season. */
+export function RenewalDetail({ renewal }: { renewal: RenewalDto }) {
+  const { deal, festive } = renewal;
+  const { locale, timezone } = useMoneyContext();
+  const best = deal.terms.deliverables.reduce<{ label: string; views: number } | null>((top, item) => {
+    const views = item.metrics?.views ?? null;
+    return views !== null && views > (top?.views ?? 0) ? { label: deliverableName(item.label).toLowerCase(), views } : top;
+  }, null);
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-      <Avatar handle={deal.counterpartyHandle} name={deal.counterpartyName} size={44} />
-      <div className="min-w-0 flex-1 basis-48">
-        <p className="truncate text-[15px] font-semibold leading-5 text-ink">Pitch <bdi>{who}</bdi> again</p>
-        <p className="mt-0.5 text-caption text-ink-2">
-          {creator && <span className="font-medium">@{creator} · </span>}
-          Paid <MoneyValue minor={dealRevenueMinor(deal)} mode="exact" className="font-semibold text-ink-2" />{deal.paidAt && <> on {formatDate(deal.paidAt, locale, timezone, { day: "numeric", month: "short" })}</>}
-          {festive && <> · festive budgets are being set now</>}
-        </p>
-      </div>
-      <div className="ml-auto flex shrink-0 gap-1.5">
-        {deal.threadId
-          ? <Link href={pitchHref(deal)} aria-label={`Draft a pitch to ${who}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>Draft a pitch</Link>
-          : <Button size="sm" variant="secondary" aria-label={`Draft a pitch to ${who}`} onClick={onCopy}>Draft a pitch</Button>}
-        <Button size="sm" variant="ghost" loading={busy} loadingLabel="Saving…" aria-label={`Not now: ${who}`} onClick={() => void notNow()}>Not now</Button>
-      </div>
-    </div>
+    <>
+      Paid <MoneyValue minor={dealRevenueMinor(deal)} mode="exact" className="font-semibold text-ink-2" />{deal.paidAt && <> on {formatDate(deal.paidAt, locale, timezone, { day: "numeric", month: "short" })}</>}
+      {best && <> · your {best.label} got {compactCount(best.views, locale)} views</>}
+      {festive && <> · festive budgets are being set now</>}
+    </>
   );
 }
 

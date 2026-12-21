@@ -11,7 +11,9 @@ export function nextReply(
   const actionable = threads.filter((thread) => {
     const account = accounts.find((item) => item.id === thread.igAccountId);
     const window = replyWindowInfo(thread.replyWindow, now, "header");
-    return needsYou(thread) && !thread.sendInFlight && account?.status === "active" && window.canSend;
+    // Instagram accounts must be connected; an email thread's inbox isn't in that list (its health shows in the conversation).
+    const connected = account ? account.status === "active" : thread.channel === "email";
+    return needsYou(thread) && !thread.sendInFlight && connected && window.canSend;
   });
   const closing = actionable.filter((thread) => isClosingSoon(thread.replyWindow, now))
     .sort((a, b) => Date.parse(a.replyWindow.standardClosesAt!) - Date.parse(b.replyWindow.standardClosesAt!) || byValueDesc(a, b));

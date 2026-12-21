@@ -23,8 +23,8 @@ import { toast, toastAction } from "./ui/toast";
 const TOOLS: Array<{ provider: LeadSourceProvider; what: string; icon: LucideIcon; tile: string }> = [
   { provider: "calendly", what: "Booked calls", icon: CalendarCheck, tile: "bg-info" },
   { provider: "cal_com", what: "Booked calls and their payments", icon: CalendarCheck, tile: "bg-info" },
-  { provider: "razorpay", what: "Payment links and pages", icon: CreditCard, tile: "bg-brand" },
-  { provider: "stripe", what: "Payment links", icon: CreditCard, tile: "bg-brand" },
+  { provider: "razorpay", what: "Payment links and pages", icon: CreditCard, tile: "bg-money" },
+  { provider: "stripe", what: "Payment links", icon: CreditCard, tile: "bg-money" },
   { provider: "other", what: "Zapier, Make or your own tools", icon: Plug, tile: "bg-ink-3" },
 ];
 const tool = (provider: LeadSourceProvider) => TOOLS.find((item) => item.provider === provider)!;
@@ -123,7 +123,7 @@ export function LeadSourcesSection() {
           </ul>
           {sources.length > 0 && <div aria-hidden className="ml-4 border-t border-hairline md:ml-5" />}
           <button type="button" onClick={() => setConnecting(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-inset md:px-5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-tint text-recovered"><Plus aria-hidden size={18} /></span>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand"><Plus aria-hidden size={18} /></span>
             <span className="text-[15px] font-semibold text-brand">Connect a booking or payment tool</span>
           </button>
           <p className="border-t border-hairline bg-inset/50 px-4 py-3 text-caption text-ink-2 md:px-5">

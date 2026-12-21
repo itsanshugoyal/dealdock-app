@@ -18,18 +18,20 @@ function rove(event: KeyboardEvent, count: number, index: number): number {
  * Segmented control (DESIGN §3.3): role=radiogroup, ≤ 4 options, arrow keys
  * move the selection. For changing a value (theme, period, undo window).
  */
-export function Segmented<T extends string>({ label, value, options, onChange, disabled, className }: {
+export function Segmented<T extends string>({ label, value, options, onChange, disabled, stretch = false, className }: {
   label: string;
   value: T;
   options: ReadonlyArray<{ value: T; label: ReactNode }>;
   onChange: (value: T) => void;
   disabled?: boolean;
+  /** Equal shares of the full width on a phone. */
+  stretch?: boolean;
   className?: string;
 }) {
   const group = useRef<HTMLDivElement>(null);
   const current = Math.max(0, options.findIndex((option) => option.value === value));
   return (
-    <div ref={group} role="radiogroup" aria-label={label} className={cx("inline-flex rounded-full bg-inset p-1", className)}>
+    <div ref={group} role="radiogroup" aria-label={label} className={cx("inline-flex rounded-lg bg-inset p-[3px]", stretch && "max-md:flex max-md:w-full", className)}>
       {options.map((option, index) => {
         const checked = option.value === value;
         return (
@@ -48,7 +50,8 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
               group.current?.querySelectorAll<HTMLButtonElement>("[role=radio]")[next]?.focus();
             }}
             className={cx(
-              "dd-press dd-hit h-8 rounded-full px-3 text-label disabled:opacity-45",
+              "dd-press dd-hit h-8 rounded-md px-3 text-label disabled:opacity-45",
+              stretch && "max-md:h-9 max-md:flex-1 max-md:whitespace-nowrap max-md:px-1",
               checked ? "bg-surface text-ink shadow-card" : "text-ink-2 hover:text-ink",
             )}
           >
@@ -81,12 +84,16 @@ export function Chip({ pressed, variant = "toggle", icon: Icon, count, loading =
       disabled={disabled || loading}
       className={cx(
         "dd-press dd-hit inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-label disabled:opacity-45",
-        on ? "border-transparent bg-primary text-on-primary" : "border-hairline bg-surface text-ink-2 hover:bg-inset hover:text-ink",
+        on ? "border-transparent bg-primary text-on-primary"
+          // The tool that's working stays dark and readable while the others wait.
+          : loading ? "border-transparent bg-primary text-on-primary disabled:opacity-100"
+          : variant === "action" ? "border-hairline bg-surface text-ink hover:bg-inset"
+          : "border-hairline bg-surface text-ink-2 hover:bg-inset hover:text-ink",
         className,
       )}
       {...rest}
     >
-      {loading ? <LoaderCircle size={16} className="dd-spin" /> : Icon && <Icon size={16} />}
+      {loading ? <LoaderCircle aria-hidden size={14} className="dd-spin" /> : Icon && <Icon aria-hidden size={variant === "action" ? 14 : 16} />}
       {children}
       {count !== undefined && count !== null && <span className={on ? "text-on-primary" : "text-ink-3"}>{count}</span>}
     </button>

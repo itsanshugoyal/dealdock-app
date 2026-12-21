@@ -30,7 +30,7 @@ function useFieldIds(id: string | undefined, helper: unknown, error: unknown) {
 function Chrome({ fieldId, helperId, errorId, label, helper, error, hideLabel, className, children }: FieldChrome & { fieldId: string; helperId: string; errorId: string; children: ReactNode }) {
   return (
     <div className={className}>
-      <label htmlFor={fieldId} className={cx("mb-1.5 block text-label text-ink", hideLabel && "sr-only")}>{label}</label>
+      <label htmlFor={fieldId} className={cx("mb-1.5 block text-[12.5px] font-semibold leading-[18px] text-ink-2", hideLabel && "sr-only")}>{label}</label>
       {children}
       {helper && <p id={helperId} className="mt-1.5 text-caption text-ink-3">{helper}</p>}
       {error && (
@@ -185,7 +185,7 @@ export function Switch({ checked, onChange, label, description, disabled, id, cl
   return (
     <div className={cx("flex items-start justify-between gap-4", className)}>
       <div className="min-w-0">
-        <label htmlFor={switchId} className="text-body text-ink">{label}</label>
+        <label htmlFor={switchId} className="text-[13.5px] font-semibold leading-5 text-ink">{label}</label>
         {description && <p id={descriptionId} className="mt-0.5 text-caption text-ink-3">{description}</p>}
       </div>
       <button
@@ -197,11 +197,11 @@ export function Switch({ checked, onChange, label, description, disabled, id, cl
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          "dd-hit relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40",
-          checked ? "bg-brand" : "bg-fill",
+          "dd-hit relative mt-0.5 h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40",
+          checked ? "bg-brand" : "bg-[color-mix(in_oklab,var(--dd-text-3)_45%,transparent)]",
         )}
       >
-        <span aria-hidden className={cx("absolute left-[2px] top-[2px] h-[26px] w-[26px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.22)] transition-transform duration-200 [transition-timing-function:var(--ease-dd-spring)]", checked && "translate-x-5")} />
+        <span aria-hidden className={cx("absolute left-[2px] top-[2px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.25)] transition-transform duration-200 [transition-timing-function:var(--ease-dd-spring)]", checked && "translate-x-4")} />
       </button>
     </div>
   );

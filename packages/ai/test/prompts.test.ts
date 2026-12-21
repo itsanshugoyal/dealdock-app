@@ -45,7 +45,7 @@ function input(over: Partial<DraftInput> = {}): DraftInput {
 
 describe("draft prompt v2", () => {
   it("bumps the prompt version", () => {
-    expect(PROMPT_VERSION).toBe("2.5.0-pipeline");
+    expect(PROMPT_VERSION).toBe("2.6.0-pipeline");
   });
 
   it("orders static → voice → examples → lessons → thread → task", () => {
@@ -216,6 +216,7 @@ describe("tool parsing and missing facts", () => {
     expect(parseDraftToolInput({ drafts: [" a ", "a", "b", "c", "d"], missingFacts: ["your rate", "your rate"] }, 3)).toEqual({
       drafts: ["a", "b", "c"],
       missingFacts: ["your rate"],
+      leaveTopic: null,
     });
     expect(() => parseDraftToolInput({ drafts: ["  "] }, 1)).toThrow("empty model response");
   });

@@ -34,7 +34,7 @@ async function seedOffersAndGoal(orgId: string) {
       priceMaxMinor: 25_000_000n, // ₹2.5L
       link: null,
       details: "One 30–60s Reel plus 3 Stories with link sticker. 30-day organic usage rights, one revision round.",
-      availability: "Booking campaigns from mid-November",
+      availability: "Booking campaigns from next month",
     },
     {
       name: "Dedicated Reel + 7-day link in bio",

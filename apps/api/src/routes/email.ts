@@ -33,13 +33,16 @@ const ConnectQuery = AccountRef.extend({ returnTo: z.enum(RETURN_TO).optional() 
  * it — CSRF protection, as in the Instagram connect flow (routes/ig.ts) — and
  * to the page it returns to.
  */
-function signState(orgId: string, ownerAccountId: string, returnTo: ReturnTo, secret: string): string {
-  const payload = `${orgId}.${ownerAccountId}.${returnTo}.${Date.now()}`;
+/** A workspace with no Instagram yet connects an inbox owned by no creator account: the state says "none". */
+const NO_OWNER = "none";
+
+function signState(orgId: string, ownerAccountId: string | null, returnTo: ReturnTo, secret: string): string {
+  const payload = `${orgId}.${ownerAccountId ?? NO_OWNER}.${returnTo}.${Date.now()}`;
   const sig = createHmac("sha256", secret).update(payload).digest("hex");
   return Buffer.from(`${payload}.${sig}`).toString("base64url");
 }
 
-function verifyState(state: string, secret: string): { orgId: string; ownerAccountId: string; returnTo: ReturnTo } | null {
+function verifyState(state: string, secret: string): { orgId: string; ownerAccountId: string | null; returnTo: ReturnTo } | null {
   try {
     const [orgId, ownerAccountId, returnTo, ts, sig, extra] = Buffer.from(state, "base64url").toString().split(".");
     if (!orgId || !ownerAccountId || !returnTo || !ts || !sig || extra !== undefined) return null;
@@ -48,7 +51,7 @@ function verifyState(state: string, secret: string): { orgId: string; ownerAccou
     if (!(RETURN_TO as readonly string[]).includes(returnTo)) return null;
     const issuedAt = Number(ts);
     if (!Number.isSafeInteger(issuedAt) || issuedAt > Date.now() || Date.now() - issuedAt > 15 * 60_000) return null;
-    return { orgId, ownerAccountId, returnTo: returnTo as ReturnTo };
+    return { orgId, ownerAccountId: ownerAccountId === NO_OWNER ? null : ownerAccountId, returnTo: returnTo as ReturnTo };
   } catch {
     return null;
   }
@@ -80,7 +83,8 @@ export async function emailRoutes(app: FastifyInstance) {
 
   /**
    * Start connecting a Gmail inbox for one creator account (`igAccountId`,
-   * required on Roster; elsewhere the workspace's Instagram account).
+   * required on Roster; elsewhere the workspace's Instagram account, or no
+   * account at all when the creator starts with Gmail).
    */
   app.get("/email/connect", { preHandler: [requireAuth, requireWritable, requirePermission("manage_settings")] }, async (req, reply) => {
     const cfg = gmailConfig();
@@ -88,7 +92,7 @@ export async function emailRoutes(app: FastifyInstance) {
     const parsed = ConnectQuery.safeParse(req.query ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "invalid_query" });
     const owner = await resolveInboxOwner(req.auth!.orgId, parsed.data.igAccountId);
-    return { authorizeUrl: buildGoogleAuthorizeUrl(cfg, signState(req.auth!.orgId, owner.id, parsed.data.returnTo ?? "settings", cfg.clientSecret)) };
+    return { authorizeUrl: buildGoogleAuthorizeUrl(cfg, signState(req.auth!.orgId, owner?.id ?? null, parsed.data.returnTo ?? "settings", cfg.clientSecret)) };
   });
 
   /** Google's redirect: code → tokens → address → inbox row → first sync (and push, when on). */

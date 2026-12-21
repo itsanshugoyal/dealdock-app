@@ -104,6 +104,21 @@ export async function listVoiceRules(orgId: OrgId, igAccountId: string, options:
 }
 
 /**
+ * listVoiceRules for several accounts in one query (an inbox page's creators), in the same order per account.
+ * Every account asked for has an entry, empty when it has no rules.
+ */
+export async function listVoiceRulesByAccount(orgId: OrgId, igAccountIds: readonly string[], options: { statuses?: VoiceRuleStatus[] } = {}): Promise<Map<string, StoredVoiceRule[]>> {
+  const byAccount = new Map<string, StoredVoiceRule[]>(igAccountIds.map((id) => [id, []]));
+  if (igAccountIds.length === 0) return byAccount;
+  const rows = await prisma.voiceRule.findMany({
+    where: { orgId, igAccountId: { in: [...igAccountIds] }, ...(options.statuses ? { status: { in: options.statuses } } : {}) },
+  });
+  for (const row of rows) byAccount.get(row.igAccountId)?.push(toRecord(row));
+  for (const rules of byAccount.values()) rules.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.evidence - a.evidence || a.key.localeCompare(b.key));
+  return byAccount;
+}
+
+/**
  * A rule the creator wrote or confirmed ("Yes, keep it"): upserted by
  * (account, key, scope) as creator-owned, so it never changes by itself.
  * Every rule write holds the account's VoiceProfile lock and re-checks

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { DomainError } from "./errors";
 import type { CurrencyCode } from "./money";
 import { moneyInputValue } from "./money-input";
-import type { BillingProfileInput, InvoiceKind, InvoiceLine, InvoiceParty, InvoiceTaxLine, SupplyType, TaxKind } from "./api-types";
+import type { BillingProfileInput, InvoiceDto, InvoiceKind, InvoiceLine, InvoiceParty, InvoiceTaxLine, PaymentDetails, PublicInvoiceDto, SupplyType, TaxKind } from "./api-types";
+import type { InvoiceProof } from "./deals";
 
 /**
  * Invoices: the pure rules shared by the API, the PDF renderer and the web
@@ -291,6 +292,66 @@ export function invoiceRevenueMinor(invoice: { taxMinor: number }, payment: { re
   return payment.receivedMinor + (payment.tdsMinor ?? 0) - invoice.taxMinor;
 }
 
+/**
+ * The fee part of a payment that doesn't close its invoice: its gross (what arrived plus TDS) in
+ * proportion to the invoice's fee share, rounded down. The payment that closes the invoice takes
+ * what is left (closingRevenueMinor), so the parts add up to the subtotal exactly.
+ */
+export function partRevenueMinor(grossMinor: number, invoice: { subtotalMinor: number; totalMinor: number }): number {
+  if (!Number.isSafeInteger(grossMinor) || grossMinor < 0) throw new RangeError(`minor units must be a non-negative integer, got ${grossMinor}`);
+  if (invoice.totalMinor <= 0) return 0;
+  return Number((BigInt(grossMinor) * BigInt(invoice.subtotalMinor)) / BigInt(invoice.totalMinor));
+}
+
+/** The fee part of the payment that closes an invoice: everything paid, less its tax and what earlier parts already counted. Never negative. */
+export function closingRevenueMinor(allGrossMinor: number, taxMinor: number, priorRevenueMinor: number): number {
+  return Math.max(0, allGrossMinor - taxMinor - priorRevenueMinor);
+}
+
+export interface InvoicePaymentPlan {
+  receivedMinor: number;
+  tdsMinor: number | null;
+  /** What arrived plus TDS. */
+  grossMinor: number;
+  /** What the invoice had left to pay before this payment. */
+  remainingMinor: number;
+  /** True when this payment closes the invoice (anything but "Only part arrived" that falls short). */
+  closes: boolean;
+  /** The fee part of this payment. */
+  revenueMinor: number;
+}
+
+const wholeMinor = (value: number, field: string): number => {
+  if (!Number.isSafeInteger(value) || value < 0) throw new DomainError(`${field}_must_be_a_non_negative_safe_integer`, 400);
+  return value;
+};
+
+/**
+ * What one payment on an invoice records, shared by the API and the demo store. Received defaults
+ * to what is left less TDS. `close: false` with a payment short of what is left is "Only part
+ * arrived" (the invoice stays open, the part counts its share of the fee); any other payment closes
+ * the invoice and counts what is left of the fee, so the payments add up to the subtotal exactly.
+ * `prior` are the invoice's earlier payments.
+ */
+export function planInvoicePayment(
+  invoice: { totalMinor: number; subtotalMinor: number; taxMinor: number },
+  prior: ReadonlyArray<{ receivedMinor: number; tdsMinor: number | null; revenueMinor: number }>,
+  input: { receivedMinor?: number; tdsMinor?: number; close?: boolean },
+): InvoicePaymentPlan {
+  const priorGross = prior.reduce((sum, part) => sum + part.receivedMinor + (part.tdsMinor ?? 0), 0);
+  const priorRevenue = prior.reduce((sum, part) => sum + part.revenueMinor, 0);
+  const remainingMinor = Math.max(0, invoice.totalMinor - priorGross);
+  const tdsMinor = input.tdsMinor === undefined ? null : wholeMinor(input.tdsMinor, "tdsMinor");
+  const receivedMinor = input.receivedMinor === undefined ? Math.max(0, remainingMinor - (tdsMinor ?? 0)) : wholeMinor(input.receivedMinor, "receivedMinor");
+  const grossMinor = receivedMinor + (tdsMinor ?? 0);
+  if (grossMinor <= 0) throw new DomainError("payment_must_be_positive", 400);
+  const closes = !(input.close === false && grossMinor < remainingMinor);
+  const revenueMinor = closes ? closingRevenueMinor(priorGross + grossMinor, invoice.taxMinor, priorRevenue) : partRevenueMinor(grossMinor, invoice);
+  // A Revenue entry is always more than nothing (a CHECK in SQL): a payment below its own tax share isn't one.
+  if (revenueMinor <= 0) throw new DomainError("payment_too_small", 400);
+  return { receivedMinor, tdsMinor, grossMinor, remainingMinor, closes, revenueMinor };
+}
+
 // ── Numbering ──────────────────────────────────────────────────────────────
 
 /** The year an invoice number counts in, on the issuer's calendar: India's financial year (April–March, "2026-27"), else the calendar year. */
@@ -355,6 +416,22 @@ export function amountInWords(minor: number, currency: CurrencyCode): string {
   const words = (n: number) => (n === 0 ? "Zero" : (currency === "INR" ? indianWords(n) : internationalWords(n)).join(" "));
   const fraction = cents ? ` and ${words(cents)} ${cents === 1 ? sub : subs}` : "";
   return currency === "INR" ? `Rupees ${words(major)}${fraction} Only` : `${words(major)} ${major === 1 ? unit : units}${fraction} Only`;
+}
+
+// ── An invoice's private page (flag invoiceLinks) ──────────────────────────
+
+const NO_PAYMENT: PaymentDetails = { upiId: null, bankName: null, accountName: null, accountNumber: null, ifsc: null, swift: null, iban: null, paymentLink: null };
+
+/** What the invoice's private page may show. Built field by field, so a new private field on InvoiceDto never reaches it by itself. */
+export function publicInvoice(invoice: InvoiceDto, proof: InvoiceProof | null): PublicInvoiceDto {
+  const dueMinor = invoice.status === "issued" ? Math.max(0, invoice.totalMinor - invoice.paidGrossMinor) : 0;
+  return {
+    number: invoice.number, status: invoice.status, title: invoice.title, issuedAt: invoice.issuedAt, dueAt: invoice.dueAt, currencyCode: invoice.currencyCode,
+    supplier: dueMinor > 0 ? invoice.supplier : { ...invoice.supplier, payment: NO_PAYMENT },
+    billTo: invoice.billTo, lines: invoice.lines, subtotalMinor: invoice.subtotalMinor, taxes: invoice.taxes, taxMinor: invoice.taxMinor, totalMinor: invoice.totalMinor,
+    supplyType: invoice.supplyType, placeOfSupply: invoice.placeOfSupply, declaration: invoice.declaration, notes: invoice.notes,
+    paidAt: invoice.paidAt, paidGrossMinor: invoice.paidGrossMinor, dueMinor, proof,
+  };
 }
 
 // ── UPI ────────────────────────────────────────────────────────────────────

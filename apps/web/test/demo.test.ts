@@ -172,7 +172,8 @@ describe("demo creator ledger", () => {
     await demoStore.closeDeal("t-saffron", 22222, "brand", { idempotencyKey: "scoped-sale-test" });
     const rohan = await demoStore.loadLedger(undefined, "ig-demo-rohan");
     const diya = await demoStore.loadLedger(undefined, "ig-demo-diya");
-    expect(rohan?.totalMinor).toBe(22222);
+    // Rohan already has FreshBowl's ₹1,20,000 this month (Revenue guide 03 · B: one creator).
+    expect(rohan?.totalMinor).toBe(120_000_00 + 22222);
     expect(rohan?.entries.map((entry) => entry.threadId)).toContain("t-saffron");
     expect(diya?.entries.map((entry) => entry.threadId)).not.toContain("t-saffron");
     const roster = await demoStore.loadRoster();
@@ -180,5 +181,55 @@ describe("demo creator ledger", () => {
     expect(roster?.reduce((sum, row) => sum + row.mtdRecoveredMinor, 0)).toBe(demoStore.getSnapshot().dashboard?.mtdRecoveredMinor);
     expect(await demoStore.loadLedger(undefined, "foreign-account")).toBeNull();
     expect(demoStore.getSnapshot().ledgerView.errorStatus).toBe(404);
+  });
+});
+
+describe("the demo world the Deals design guide shows", () => {
+  const DAY = 86_400_000;
+  const stubPreviews = (previews: Record<string, boolean>) => {
+    const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previews)]]);
+    vi.stubGlobal("window", { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } });
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has Pune Run Expo in its guide state: the session done, Reel 1 live, Reel 2 with the brand in round 2", async () => {
+    stubPreviews({ invoices: true, brandReview: true });
+    await demoStore.init();
+    const expo = (await demoStore.loadDeals({ status: "all" }))!.find((item) => item.id === "deal-expo")!;
+    expect(expo.terms.deliverables.map((piece) => [piece.label, piece.status])).toEqual([["Stage session", "posted"], ["Reel 1", "posted"], ["Reel 2", "approval"]]);
+    expect(expo.invoices!.map((invoice) => [(invoice.number ?? "").slice(-3), invoice.kind, invoice.status, invoice.totalMinor])).toEqual([["002", "advance", "paid", 28_320_00], ["003", "balance", "issued", 66_080_00]]);
+    expect(expo.invoices![0]!.payments).toHaveLength(1);
+    const reel2 = expo.reviews!.filter((link) => link.deliverableId === "d2");
+    expect(reel2.map((link) => [link.round, link.status, link.decidedBy])).toEqual([[1, "changes", "Riya Shah"], [2, "open", null]]);
+    expect(expo.reviews!.find((link) => link.deliverableId === "d3")).toMatchObject({ round: 1, status: "approved" });
+  });
+
+  it("has a late TeaLeaf invoice, a Founders Circle advance still to send, GlowTonic's ad rights ending, a gifted deal and a cancelled one", async () => {
+    stubPreviews({ invoices: true });
+    await demoStore.init();
+    const deals = (await demoStore.loadDeals({ status: "all" }))!;
+    const byId = (id: string) => deals.find((item) => item.id === id)!;
+    expect(byId("deal-tealeaf").invoices![0]).toMatchObject({ totalMinor: 70_800_00, status: "issued" });
+    expect(Date.parse(byId("deal-tealeaf").invoices![0]!.dueAt)).toBeLessThan(Date.now() - 5 * DAY);
+    expect(byId("deal-founders")).toMatchObject({ amountMinor: 50_000_00, stage: "agreed", invoices: [] });
+    expect(byId("deal-founders").terms.advancePercent).toBe(50);
+    const glow = byId("deal-glowtonic");
+    expect(glow.stage).toBe("paid");
+    const rightsEnd = Date.parse(glow.terms.usageEndsAt!);
+    expect(rightsEnd).toBeGreaterThan(Date.now() + 10 * DAY);
+    expect(rightsEnd).toBeLessThan(Date.now() + 14 * DAY);
+    expect(byId("deal-nomadloop")).toMatchObject({ amountMinor: 0, stage: "agreed" });
+    expect(byId("deal-kiwi")).toMatchObject({ stage: "cancelled", cancelReason: expect.stringContaining("paused") });
+    expect(deals.some((item) => item.counterpartyHandle === "brightleaf.ayur")).toBe(false);
+    // Brightleaf is still in talks: a conversation with a money signal, no deal.
+    expect(demoStore.getSnapshot().threads.some((thread) => thread.handle === "brightleaf.ayur")).toBe(true);
+  });
+
+  it("has a bank alert for what reached the bank after TDS", async () => {
+    stubPreviews({ dealsWorkspace: true, paymentDetection: true });
+    await demoStore.init();
+    const hint = (await demoStore.loadPaymentHints())!.find((entry) => entry.dealId === "deal-expo")!;
+    expect(hint).toMatchObject({ amountMinor: 60_480_00, tdsMinor: 5_600_00 });
+    expect(hint.excerpt).toContain("INR 60,480.00");
   });
 });

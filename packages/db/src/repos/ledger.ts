@@ -1,11 +1,11 @@
 import type { DealType } from "@prisma/client";
-import { DomainError } from "@dealdock/core";
+import { daysBetween, DomainError } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
 import { requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
 import { minorUnitsToNumber, requireMinorUnits } from "../money";
-import { zonedMonthKey } from "../zoned-time";
+import { zonedMonthKey, zonedParts, zonedTimeToUtc } from "../zoned-time";
 import { channelOf, creatorAccountId } from "./deals";
 
 /** One-tap "Mark closed for [amount]" (PRD §5.4) — entry + thread close + audit. */
@@ -85,6 +85,8 @@ export async function updateLedgerEntry(
     amountMinor?: number;
     dealType?: "brand" | "coaching" | "course" | "other";
     note?: string;
+    /** "YYYY-MM-DD": the day the money arrived, stored at 12:00 in the workspace's time zone. Never in the future. */
+    closedOn?: string;
   }
 ) {
   await requireSeatInOrg(orgId, input.seatId);
@@ -94,12 +96,23 @@ export async function updateLedgerEntry(
   if (!entry) throw new DomainError("ledger entry not in org", 404);
 
   if (input.amountMinor !== undefined) requireMinorUnits(input.amountMinor);
+  let closedAt: Date | undefined;
+  if (input.closedOn !== undefined) {
+    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { timezone: true } });
+    if (!org) throw new DomainError("org_not_found", 404);
+    const [year, month, day] = input.closedOn.split("-").map(Number) as [number, number, number];
+    const today = zonedParts(new Date(), org.timezone);
+    const key = (y: number, m: number, d: number) => y * 10_000 + m * 100 + d;
+    if (key(year, month, day) > key(today.year, today.month, today.day)) throw new DomainError("future_date", 400);
+    closedAt = zonedTimeToUtc(year, month, day, 12, 0, org.timezone);
+  }
   const updated = await prisma.ledgerEntry.update({
     where: { id: entry.id },
     data: {
       ...(input.amountMinor !== undefined ? { amountMinor: BigInt(input.amountMinor) } : {}),
       ...(input.dealType ? { dealType: input.dealType } : {}),
       ...(input.note !== undefined ? { note: input.note } : {}),
+      ...(closedAt ? { closedAt } : {}),
     },
   });
 
@@ -109,7 +122,7 @@ export async function updateLedgerEntry(
     action: "ledger.updated",
     entityType: "ledger_entry",
     entityId: entry.id,
-    detail: { amountMinor: input.amountMinor, dealType: input.dealType },
+    detail: { amountMinor: input.amountMinor, dealType: input.dealType, ...(input.closedOn ? { closedOn: input.closedOn } : {}) },
   });
 
   return { ...updated, amountMinor: minorUnitsToNumber(updated.amountMinor) };
@@ -128,16 +141,26 @@ export async function deleteLedgerEntry(orgId: OrgId, entryId: string, seatId: s
     });
     if (!entry) throw new DomainError("ledger entry not in org", 404);
 
-    // Unlinked so the reopened invoice can be paid again (invoiceId is unique, deleted rows included).
+    // Unlinked, so a deleted payment no longer counts toward its invoice or its deal.
     await tx.ledgerEntry.update({
       where: { id: entry.id },
       data: { deletedAt: new Date(), dealId: null, invoiceId: null },
     });
     if (entry.invoiceId) {
-      await tx.invoice.updateMany({
-        where: { id: entry.invoiceId, orgId, status: "paid" },
-        data: { status: "issued", paidAt: null, receivedMinor: null, tdsMinor: null },
-      });
+      // The payment goes; an invoice's other payments stay. It reopens unless what is left still covers its total.
+      await tx.invoicePayment.deleteMany({ where: { orgId, ledgerEntryId: entry.id } });
+      const invoice = await tx.invoice.findFirst({ where: { id: entry.invoiceId, orgId }, select: { status: true, totalMinor: true, payments: { select: { receivedMinor: true, tdsMinor: true } } } });
+      if (invoice?.status === "paid") {
+        const received = invoice.payments.reduce((sum, part) => sum + minorUnitsToNumber(part.receivedMinor), 0);
+        const tds = invoice.payments.reduce((sum, part) => sum + (part.tdsMinor === null ? 0 : minorUnitsToNumber(part.tdsMinor)), 0);
+        const covered = received + tds >= minorUnitsToNumber(invoice.totalMinor);
+        await tx.invoice.update({
+          where: { id: entry.invoiceId },
+          data: covered
+            ? { receivedMinor: BigInt(received), tdsMinor: invoice.payments.some((part) => part.tdsMinor !== null) ? BigInt(tds) : null }
+            : { status: "issued", paidAt: null, receivedMinor: null, tdsMinor: null },
+        });
+      }
     }
     const deal = entry.dealId
       ? await tx.deal.findFirst({ where: { id: entry.dealId, orgId, stage: "paid", deletedAt: null }, select: { id: true, invoicedAt: true } })
@@ -176,7 +199,13 @@ export async function getLedger(orgId: OrgId, month?: string, igAccountId?: stri
   const entries = await prisma.ledgerEntry.findMany({
     where: { orgId, deletedAt: null, ...(igAccountId !== undefined ? { igAccountId } : {}) },
     orderBy: { closedAt: "desc" },
-    include: { thread: { select: { participantHandle: true, igAccount: { select: { platform: true } } } } },
+    include: {
+      thread: { select: { participantHandle: true, igAccount: { select: { platform: true } } } },
+      deal: { select: { counterpartyName: true, title: true, agreedAt: true, invoicedAt: true, tdsMinor: true } },
+      invoice: { select: { number: true, issuedAt: true, tdsMinor: true } },
+      invoicePayment: { select: { tdsMinor: true } },
+      igAccount: { select: { handle: true } },
+    },
   });
 
   // Each close-out's org-local month, computed once (zoned-time caches the formatter).
@@ -236,13 +265,24 @@ function toEntry(e: {
   id: string;
   closedAt: Date;
   threadId: string | null;
+  igAccountId: string;
+  dealId: string | null;
+  invoiceId: string | null;
   counterpartyHandle: string;
   thread: { participantHandle: string; igAccount: { platform: string } } | null;
+  deal: { counterpartyName: string | null; title: string; agreedAt: Date; invoicedAt: Date | null; tdsMinor: bigint | null } | null;
+  invoice: { number: string | null; issuedAt: Date; tdsMinor: bigint | null } | null;
+  invoicePayment: { tdsMinor: bigint | null } | null;
+  igAccount: { handle: string };
   dealType: DealType;
   amountMinor: bigint;
   currencyCode: string;
   note: string | null;
 }) {
+  // A payment against an invoice carries its own TDS; a deal paid without one carries the deal's.
+  const tds = e.invoicePayment ? e.invoicePayment.tdsMinor : e.invoice ? e.invoice.tdsMinor : e.deal ? e.deal.tdsMinor : null;
+  // Paid within: from the invoice, else the deal's invoiced or agreed date (as the year report counts it).
+  const start = e.invoice?.issuedAt ?? e.deal?.invoicedAt ?? e.deal?.agreedAt ?? null;
   return {
     id: e.id,
     closedAt: e.closedAt,
@@ -254,6 +294,15 @@ function toEntry(e: {
     amountMinor: minorUnitsToNumber(e.amountMinor),
     currencyCode: e.currencyCode,
     note: e.note,
+    igAccountId: e.igAccountId,
+    creatorHandle: e.igAccount.handle,
+    dealId: e.dealId,
+    invoiceId: e.invoiceId,
+    counterpartyName: e.deal?.counterpartyName ?? null,
+    dealTitle: e.deal?.title ?? null,
+    invoiceNumber: e.invoice?.number ?? null,
+    tdsMinor: tds === null ? null : minorUnitsToNumber(tds),
+    daysToPay: start ? daysBetween(start, e.closedAt) : null,
   };
 }
 

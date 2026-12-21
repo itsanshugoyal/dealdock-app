@@ -72,6 +72,30 @@ describe("Gmail OAuth return target", () => {
   });
 });
 
+describe("Gmail without Instagram", () => {
+  it("connects an inbox with no creator account behind it when the workspace has no Instagram yet", async () => {
+    vi.mocked(db.resolveInboxOwner).mockResolvedValueOnce(null);
+    const response = await callback(await stateFrom("?returnTo=onboarding"));
+    expect(response.headers.location).toBe("https://app.example.test/onboarding?step=email&email=connected");
+    expect(db.connectEmailAccount).toHaveBeenCalledWith("org_1", expect.objectContaining({ ownerAccountId: null, address: "solo@example.test" }));
+  });
+
+  it("still asks a Roster workspace which creator the inbox is for", async () => {
+    vi.mocked(db.resolveInboxOwner).mockRejectedValueOnce(new (await import("@dealdock/core")).DomainError("ig_account_required", 400));
+    const response = await connect();
+    expect([response.statusCode, response.json().error]).toEqual([400, "ig_account_required"]);
+  });
+
+  it("a state naming no owner can't be edited into naming one", async () => {
+    vi.mocked(db.resolveInboxOwner).mockResolvedValueOnce(null);
+    const [org, owner, target, ts, sig] = Buffer.from(await stateFrom(), "base64url").toString().split(".");
+    expect(owner).toBe("none");
+    const forged = Buffer.from([org, "ig_other", target, ts, sig].join(".")).toString("base64url");
+    expect((await callback(forged)).headers.location).toBe("https://app.example.test/settings?email_error=invalid_state#email");
+    expect(db.connectEmailAccount).not.toHaveBeenCalled();
+  });
+});
+
 describe("META_ADVANCED_ACCESS_ENABLED", () => {
   it("tells the web through GET /dashboard features, off by default", async () => {
     expect((await app.inject({ method: "GET", url: "/dashboard" })).json().features.instagramOpenAccess).toBe(false);

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { memo, useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { pipelineStage, VOICE_CLIP_LIMITS, type ClassificationLabel } from "@dealdock/core";
-import { ArrowRight, AudioLines, CheckCheck, ChevronRight, Clock, Hourglass, Mail, Mic, Pause, PenLine, Play, ShieldAlert, Volume2 } from "lucide-react";
+import { ArrowRight, AudioLines, CheckCheck, ChevronRight, Clock, Handshake, Hourglass, Mic, Pause, PenLine, Play, ShieldAlert, Volume2 } from "lucide-react";
 import { atHandle, byValueDesc, clockDuration, displayName, followUpDue, relativeAge, replyWindowInfo, textLang } from "../lib/format";
 import { useMediaQuery, useReducedMotion } from "../lib/keyboard";
 import { errorMessage } from "../lib/snapshot";
@@ -13,26 +13,48 @@ import { Button } from "./ui/button";
 import { cx } from "./ui/cx";
 import { labelMeta } from "./ui/label-chip";
 import { MoneyValue } from "./ui/money-value";
-import { Avatar, type AvatarRing } from "./ui/sender";
+import { Avatar, VerifiedBadge, type AvatarRing } from "./ui/sender";
 import { toast } from "./ui/toast";
 
 /* ── Brand ─────────────────────────────────────────────────────────────── */
 
-/** The DealDock mark: a message bubble carrying an upward line — conversations that turn into money. */
-export function Logo({ size = 28, className }: { size?: number; className?: string }) {
+/** The D mark from dealdock.io (site repo public/brand/d-mark.svg), in its 537×408 space. */
+const D_MARK = "M238 167L233 165L108 165L98 169L92 174L86 184L76 209L73 213L70 222L57 249L55 256L43 281L40 290L36 297L33 306L28 315L20 336L15 345L4 371L2 378L2 384L4 392L9 399L18 404L124 404L133 400L139 394L207 258L207 256L211 250L211 248L242 188L243 174ZM123 14L114 28L114 30L90 80L87 89L73 117L72 124L73 128L78 132L344 132L345 133L351 133L371 141L389 157L400 176L405 194L404 219L398 238L385 258L367 273L359 277L344 281L239 281L231 283L221 288L211 298L168 385L160 404L353 404L354 403L363 403L364 402L376 401L401 394L426 383L454 365L473 348L488 331L502 311L517 282L518 277L520 274L526 255L531 232L532 214L533 213L533 181L532 180L532 171L531 170L529 153L518 117L500 84L488 68L470 49L452 35L426 20L403 11L371 4L362 4L361 3L143 3L132 7Z";
+
+/**
+ * The DealDock D mark, the same one as dealdock.io. `mark` (default) is the
+ * orange D on its own, `size` wide, for beside the wordmark. `tile` is the
+ * white D on the orange tile (the app icon), `size` square, for a logo that
+ * stands alone.
+ */
+export function Logo({ size = 28, variant = "mark", className }: { size?: number; variant?: "mark" | "tile"; className?: string }) {
   // Unique per instance: several marks can share a page, and ids must not collide.
   const gradient = `dd-logo-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  if (variant === "tile") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className={className}>
+        <defs>
+          <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#FFA233" />
+            <stop offset="0.55" stopColor="#FF7414" />
+            <stop offset="1" stopColor="#F2500A" />
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="8" fill={`url(#${gradient})`} />
+        <svg x="6.5" y="8.8" width="19" height="14.4" viewBox="0 0 537 408"><path d={D_MARK} fill="#fff" fillRule="evenodd" /></svg>
+      </svg>
+    );
+  }
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className={className}>
+    <svg width={size} height={Math.round((size * 408) / 537)} viewBox="0 0 537 408" aria-hidden className={className}>
       <defs>
         <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#1FCB86" />
-          <stop offset="1" stopColor="#078A5B" />
+          <stop offset="0" stopColor="#FFAA32" />
+          <stop offset="0.52" stopColor="#FF790F" />
+          <stop offset="1" stopColor="#F45B0B" />
         </linearGradient>
       </defs>
-      <rect width="32" height="32" rx="9" fill={`url(#${gradient})`} />
-      <path d="M9 11.5A3.5 3.5 0 0 1 12.5 8h7A3.5 3.5 0 0 1 23 11.5v5a3.5 3.5 0 0 1-3.5 3.5H15l-4 3.6V20.4A3.5 3.5 0 0 1 9 17Z" fill="#fff" />
-      <path d="M12.6 16.4l2.3-2.3 1.7 1.6 3.1-3.2" fill="none" stroke="#078A5B" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={D_MARK} fill={`url(#${gradient})`} fillRule="evenodd" />
     </svg>
   );
 }
@@ -43,24 +65,28 @@ export function Logo({ size = 28, className }: { size?: number; className?: stri
  * The page title, iOS large-title style on phones and a quiet header on desktop.
  * `eyebrow` sits above the title (a date, an account); `accessory` on the right.
  */
-export function LargeTitle({ title, eyebrow, subtitle, accessory, as: Tag = "h1", className }: {
+export function LargeTitle({ title, eyebrow, subtitle, accessory, nav, as: Tag = "h1", className }: {
   title: ReactNode;
   eyebrow?: ReactNode;
   subtitle?: ReactNode;
   accessory?: ReactNode;
+  /** Section tabs above the title, such as Studio's Voice · Offers · About you. */
+  nav?: ReactNode;
   as?: "h1" | "h2";
   className?: string;
 }) {
   return (
-    <header className={cx("px-4 pb-5 pt-5 md:px-8 md:pb-7 md:pt-9", className)}>
-      <div className="flex items-end justify-between gap-4">
+    <header className={cx("px-4 pb-4 md:px-8 md:pb-[18px]", nav ? "pt-2 md:pt-4" : "pt-4 md:pt-6", className)}>
+      {nav && <div className="mb-5 md:mb-7">{nav}</div>}
+      <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          {eyebrow && <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-3">{eyebrow}</p>}
-          <Tag className="break-words text-display-xl text-ink">{title}</Tag>
+          {eyebrow && <p className="mb-1 text-label font-medium text-ink-3">{eyebrow}</p>}
+          <Tag className="dd-page-title break-words text-ink">{title}</Tag>
         </div>
         {accessory && <div className="flex shrink-0 items-center gap-2">{accessory}</div>}
       </div>
-      {subtitle && <p className="mt-2 max-w-[62ch] text-body leading-relaxed text-ink-2">{subtitle}</p>}
+      {/* Under both, so a picker or a button beside the title never squeezes it into a column on a phone. */}
+      {subtitle && <p className="mt-0.5 max-w-[82ch] text-[13.5px] leading-5 text-ink-3">{subtitle}</p>}
     </header>
   );
 }
@@ -95,7 +121,7 @@ export function Group({ title, description, action, children, className, padded 
           {action}
         </div>
       )}
-      {bare ? children : <div className={cx("overflow-hidden rounded-[20px] bg-surface shadow-card", padded && "p-4 md:p-5")}>{children}</div>}
+      {bare ? children : <div className={cx("overflow-hidden rounded-card bg-surface shadow-card", padded && "p-4 md:p-5")}>{children}</div>}
     </section>
   );
 }
@@ -103,7 +129,7 @@ export function Group({ title, description, action, children, className, padded 
 /** A "See all" style link for group headers. */
 export function GroupLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <Link href={href} className="dd-press inline-flex items-center gap-0.5 rounded-full text-label font-semibold text-brand hover:text-brand-strong">
+    <Link href={href} className="dd-press inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full text-label font-semibold text-brand hover:text-brand-strong">
       {children}
       <ChevronRight aria-hidden size={16} />
     </Link>
@@ -111,15 +137,52 @@ export function GroupLink({ href, children }: { href: string; children: ReactNod
 }
 
 /**
+ * One number on a dashboard (Today, All creators): a label, the value, one
+ * quiet line and an optional visual (a ring, a strip). A link when `href`
+ * is set; then the whole tile opens it.
+ */
+export function MetricTile({ label, value, sub, visual, footer, href, id, className }: {
+  label: ReactNode;
+  value: ReactNode;
+  sub?: ReactNode;
+  visual?: ReactNode;
+  footer?: ReactNode;
+  href?: string;
+  id?: string;
+  className?: string;
+}) {
+  const body = (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p id={id ? `${id}-label` : undefined} className="text-label font-semibold text-ink-3">{label}</p>
+          <div className="mt-1.5 text-money-lg text-ink">{value}</div>
+          {sub && <p className="mt-1 text-caption text-ink-2">{sub}</p>}
+        </div>
+        {visual && <div className="shrink-0">{visual}</div>}
+      </div>
+      {footer && <div className="mt-auto pt-4">{footer}</div>}
+    </>
+  );
+  const shell = cx("flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-card md:p-5", className);
+  return href
+    ? <Link href={href} id={id} className={cx(shell, "dd-press hover:bg-[color-mix(in_oklab,var(--dd-surface)_94%,var(--dd-ink))] focus-visible:outline-2 focus-visible:outline-info")}>{body}</Link>
+    : <section id={id} aria-labelledby={id ? `${id}-label` : undefined} className={shell}>{body}</section>;
+}
+
+/**
  * The dark hero card (Today, Revenue, Your voice, sign-in, the roster total):
- * the same near-black in both themes, with an emerald glow in the top corner;
- * `glow="both"` adds a cool one at the bottom left. Inside it use the hero
+ * the same near-black in both themes, with an emerald glow in the top corner
+ * for money; `glow="brand"` makes it orange for heroes that aren't money (Your
+ * voice, sign-in); `cool` adds a blue one at the bottom left. Inside it use the hero
  * tokens: text-on-hero (with an opacity for captions), text-hero-money, and
  * buttonClasses "hero" and "on-hero".
  */
-export function HeroCard({ as: Tag = "section", glow = "money", glowSize = "md", flat = false, className, children, ...rest }: Omit<HTMLAttributes<HTMLElement>, "children"> & {
+export function HeroCard({ as: Tag = "section", glow = "money", cool = false, glowSize = "md", flat = false, className, children, ...rest }: Omit<HTMLAttributes<HTMLElement>, "children"> & {
   as?: "section" | "div";
-  glow?: "money" | "both" | "none";
+  glow?: "money" | "brand" | "none";
+  /** A second, blue glow at the bottom left. */
+  cool?: boolean;
   /** "lg" for a full-height panel (sign-in). */
   glowSize?: "md" | "lg";
   /** No corners, shadow or ring: a band inside another card, a page panel or a tile. */
@@ -129,9 +192,9 @@ export function HeroCard({ as: Tag = "section", glow = "money", glowSize = "md",
   const large = glowSize === "lg";
   return (
     // `isolate` keeps the glows (z-index -10) above the card's own background and under every child.
-    <Tag className={cx("relative isolate overflow-hidden bg-hero text-on-hero", !flat && "rounded-[26px] shadow-raised ring-1 ring-on-hero/[0.08]", className)} {...rest}>
-      {glow !== "none" && <span aria-hidden className={cx("dd-hero-glow pointer-events-none absolute -z-10 rounded-full", large ? "-right-32 -top-32 h-[420px] w-[420px]" : "-right-24 -top-28 h-72 w-72")} />}
-      {glow === "both" && <span aria-hidden className={cx("dd-hero-glow-cool pointer-events-none absolute -z-10 rounded-full", large ? "-bottom-40 -left-24 h-[360px] w-[360px]" : "-bottom-32 -left-20 h-64 w-64")} />}
+    <Tag className={cx("relative isolate overflow-hidden bg-hero text-on-hero", !flat && "rounded-card shadow-raised ring-1 ring-on-hero/[0.08]", className)} {...rest}>
+      {glow !== "none" && <span aria-hidden className={cx(glow === "brand" ? "dd-hero-glow-brand" : "dd-hero-glow", "pointer-events-none absolute -z-10 rounded-full", large ? "-right-32 -top-32 h-[420px] w-[420px]" : "-right-24 -top-28 h-72 w-72")} />}
+      {cool && <span aria-hidden className={cx("dd-hero-glow-cool pointer-events-none absolute -z-10 rounded-full", large ? "-bottom-40 -left-24 h-[360px] w-[360px]" : "-bottom-32 -left-20 h-64 w-64")} />}
       {children}
     </Tag>
   );
@@ -149,10 +212,13 @@ export function urgencyRing(thread: DemoThread, now: number): AvatarRing {
 
 /**
  * One conversation, messaging-app anatomy with money where the time usually
- * sits: avatar (ring = waiting on you) · name · value · label + state · preview.
+ * sits. Three lines, one job each: who (avatar with its channel's mark, name,
+ * verified tick, value), what they said (an email's subject first, a DM's
+ * message), and where it stands (label, state, the reply window, and the
+ * creator on agency views). An urgent row carries a red bar on its left edge.
  * Memoised: long lists re-render a row only when its own props change.
  */
-export const ConversationRow = memo(function ConversationRow({ thread, href, now, selected = false, onSelect, className, showValue = true, creator = null }: {
+export const ConversationRow = memo(function ConversationRow({ thread, href, now, selected = false, onSelect, className, showValue = true, creator = null, deal = null, dealLate = false }: {
   thread: DemoThread;
   href: string;
   now: number;
@@ -162,6 +228,9 @@ export const ConversationRow = memo(function ConversationRow({ thread, href, now
   showValue?: boolean;
   /** Agency views: which creator's inbox this conversation is in. */
   creator?: string | null;
+  /** Deals workspace: what's due on this conversation's deal ("Reel due Fri", "2/4 delivered"). */
+  deal?: string | null;
+  dealLate?: boolean;
 }) {
   const { timezone, locale } = useMoneyContext();
   const window = replyWindowInfo(thread.replyWindow, now, "row");
@@ -173,12 +242,15 @@ export const ConversationRow = memo(function ConversationRow({ thread, href, now
   const preview = thread.hasAudio && !thread.preview
     ? null
     : thread.preview;
+  const email = thread.channel === "email";
+  const urgent = urgencyRing(thread, now) === "urgent";
   return (
     <Link
       href={href}
       onClick={onSelect}
       aria-current={selected ? "true" : undefined}
       data-thread-row={thread.id}
+      data-channel={thread.channel ?? "instagram"}
       className={cx(
         "dd-row-press group relative flex min-w-0 items-start gap-3 px-4 py-3 outline-none md:px-4",
         selected ? "bg-inset" : "hover:bg-[color-mix(in_oklab,var(--dd-inset)_60%,transparent)]",
@@ -186,12 +258,14 @@ export const ConversationRow = memo(function ConversationRow({ thread, href, now
         className,
       )}
     >
-      <Avatar handle={thread.handle} name={thread.participant.name} src={thread.participant.avatarUrl} size={48} ring={urgencyRing(thread, now)} verified={Boolean(thread.participant.verified)} />
+      {urgent && <span aria-hidden className="absolute inset-y-2.5 left-0 w-[3px] rounded-r-full bg-danger" />}
+      <Avatar handle={thread.handle} name={thread.participant.name} src={thread.participant.avatarUrl} size={44} channel={thread.channel} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <p className={cx("min-w-0 flex-1 truncate text-[15px] leading-5 tracking-[-0.01em] text-ink", unread ? "font-semibold" : "font-medium")}>
-            <bdi>{name}</bdi>
-            <span className="sr-only">, {atHandle(thread.handle)}</span>
+          <p className={cx("flex min-w-0 flex-1 items-center gap-1 text-[15px] leading-5 tracking-[-0.01em] text-ink", unread ? "font-semibold" : "font-medium")}>
+            <bdi className="truncate">{name}</bdi>
+            {thread.participant.verified && <VerifiedBadge size={14} title="Verified" className="shrink-0" />}
+            <span className="sr-only">, {atHandle(thread.handle)}, {email ? "email" : "Instagram"}</span>
           </p>
           {thread.scamReason
             ? <Tag tone="danger" icon={<ShieldAlert aria-hidden size={12} />}>Possible scam</Tag>
@@ -199,20 +273,22 @@ export const ConversationRow = memo(function ConversationRow({ thread, href, now
               ? <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor!} maxMinor={thread.estValueMaxMinor} kind="estimate" estimatePrefix={false} className="shrink-0 text-[14px] font-semibold text-ink" />
               : <span className="shrink-0 text-caption text-ink-3">{relativeAge(thread.lastMessageAt, now, locale, timezone)}</span>}
         </div>
-        {/* Icons and spacing separate the facts, so the line fits a desk pane without wrapping. */}
-        <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-caption">
-          {creator && <span className="inline-flex min-w-0 max-w-full items-center gap-1 font-medium text-ink-2"><Avatar handle={creator} size={20} /><span className="truncate">@{creator}</span></span>}
-          {thread.topLabel && <LabelDot label={thread.topLabel} />}
-          {/* Coaching and course rows show where the person stands (lead → qualified → booked → paid). */}
-          {!review && pipelineStage(thread) && <StageChip stage={pipelineStage(thread)!} />}
-          <RowState thread={thread} window={window} />
-        </div>
-        <p lang={textLang(preview)} className={cx("mt-1 line-clamp-1 text-[14px] leading-5", unread ? "text-ink-2" : "text-ink-3")}>
-          {thread.channel === "email" && <><Mail aria-label="Email" role="img" size={13} className="mr-1 inline-block align-[-2px]" />{thread.subject && <><bdi className="font-medium text-ink-2">{thread.subject}</bdi> · </>}</>}
+        {/* An email reads like email (its subject first), a DM like chat. */}
+        <p lang={textLang(preview)} className={cx("mt-0.5 line-clamp-1 text-[14px] leading-5", unread ? "text-ink-2" : "text-ink-3")}>
+          {email && thread.subject && <><bdi className={cx("text-ink", unread ? "font-semibold" : "font-medium")}>{thread.subject}</bdi><span className="text-ink-3"> · </span></>}
           {thread.hasAudio && !preview
             ? <span className="inline-flex items-center gap-1"><Mic aria-hidden size={14} />Voice note</span>
             : <>{thread.previewOutbound && <span className="text-ink-3">You: </span>}<bdi>{preview}</bdi></>}
         </p>
+        {/* Icons and spacing separate the facts, so the line fits a desk pane without wrapping. */}
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-caption">
+          {thread.topLabel && <LabelDot label={thread.topLabel} />}
+          {/* Coaching and course rows show where the person stands (lead → qualified → booked → paid). */}
+          {!review && pipelineStage(thread) && <StageChip stage={pipelineStage(thread)!} />}
+          <RowState thread={thread} window={window} />
+          {deal && <span className={cx("inline-flex min-w-0 items-center gap-1", dealLate ? "font-semibold text-waiting" : "text-ink-2")}><Handshake aria-hidden size={13} className="shrink-0" /><span className="truncate">{deal}</span></span>}
+          {creator && <span className="ml-auto inline-flex min-w-0 max-w-full items-center gap-1 text-ink-3"><Avatar handle={creator} size={20} /><span className="truncate">@{creator}</span></span>}
+        </div>
       </div>
     </Link>
   );
@@ -235,7 +311,7 @@ function RowState({ thread, window }: { thread: DemoThread; window: ReturnType<t
   if (thread.hasDealSignal) items.push(<span key="signal" className="inline-flex items-center gap-1 font-medium text-recovered"><CheckCheck aria-hidden size={13} />Looks closed</span>);
   if (followUpDue(thread)) items.push(<span key="nudge" className="inline-flex items-center gap-1 font-medium text-waiting"><Hourglass aria-hidden size={12} />Follow-up due</span>);
   else if (thread.state === "waiting") items.push(<span key="waiting" className="text-ink-3">Waiting on them</span>);
-  if (thread.draftReady && thread.state === "open") items.push(<span key="draft" className="inline-flex items-center gap-1 font-medium text-ink-2"><PenLine aria-hidden size={12} />Draft ready</span>);
+  if (thread.draftReady && thread.state === "open") items.push(<span key="draft" className="inline-flex items-center gap-1 font-semibold text-brand"><PenLine aria-hidden size={12} />Draft ready</span>);
   if (window.visible && !window.closed && thread.unreplied) {
     items.push(
       <span key="window" className={cx("inline-flex items-center gap-1 font-semibold", window.tone === "danger" ? "text-danger" : window.tone === "strong" ? "text-danger" : "text-ink-3")}>
@@ -437,6 +513,8 @@ export function SlideToSend({ onConfirm, disabled = false, label = "Slide to sen
   const drag = useRef<{ start: number; from: number } | null>(null);
   const [done, setDone] = useState(false);
   const hintId = useId();
+  const nudge = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (nudge.current) clearTimeout(nudge.current); }, []);
 
   useEffect(() => {
     const node = track.current;
@@ -452,8 +530,6 @@ export function SlideToSend({ onConfirm, disabled = false, label = "Slide to sen
     return (
       <Button
         variant="primary"
-        size="lg"
-        fullWidth
         disabled={disabled}
         kbd="mod+enter"
         aria-keyshortcuts="Meta+Enter Control+Enter"
@@ -472,6 +548,11 @@ export function SlideToSend({ onConfirm, disabled = false, label = "Slide to sen
       setDone(true);
       if (navigator.vibrate) navigator.vibrate(12);
       onConfirm();
+    } else if (x < 4 && !disabled && !reduced) {
+      // A tap, not a slide: nudge the arrow so it's clear it moves.
+      setX(Math.min(40, max * 0.2));
+      if (nudge.current) clearTimeout(nudge.current);
+      nudge.current = setTimeout(() => setX(0), 240);
     } else {
       setX(0);
     }
@@ -527,33 +608,13 @@ export function SlideToSend({ onConfirm, disabled = false, label = "Slide to sen
 
 /* ── Small pieces ──────────────────────────────────────────────────────── */
 
-/** The scam warning on a message that asks the creator to pay, log in or open a locked file (checkScam in @dealdock/core). */
-export function ScamWarning({ reason, className }: { reason: string; className?: string }) {
-  return (
-    <p role="note" className={cx("flex items-start gap-2.5 rounded-2xl bg-danger-tint px-3.5 py-2.5 text-[14px] leading-5 text-ink", className)}>
-      <ShieldAlert aria-hidden size={18} className="mt-px shrink-0 text-danger" />
-      <span><b className="font-semibold text-danger">Possible scam</b> — {reason} Don&apos;t pay, share logins or open files they send.</span>
-    </p>
-  );
-}
-
 /** "In your voice" provenance line for drafts — a waveform glyph, never a sparkle. */
 export function VoiceProvenance({ matchPct, className }: { matchPct?: number | null; className?: string }) {
   return (
-    <span title={typeof matchPct === "number" ? `${Math.round(matchPct)}% of this creator's sent drafts needed light edits or none. This is not a score for the current reply.` : undefined} className={cx("inline-flex items-center gap-1.5 text-caption font-semibold text-recovered", className)}>
+    <span title={typeof matchPct === "number" ? `${Math.round(matchPct)}% of this creator's sent drafts needed light edits or none. This is not a score for the current reply.` : undefined} className={cx("inline-flex items-center gap-1.5 text-caption font-medium text-ink-3", className)}>
       <AudioLines aria-hidden size={14} />
       In your voice
     </span>
-  );
-}
-
-/** A stat with a label underneath, for metric strips. */
-export function Stat({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <div className={cx("min-w-0", className)}>
-      <div className="truncate text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink tabular-nums">{children}</div>
-      <div className="text-caption leading-4 text-ink-3">{label}</div>
-    </div>
   );
 }
 
@@ -561,7 +622,7 @@ export function Stat({ label, children, className }: { label: ReactNode; childre
 export function Tag({ tone = "neutral", icon, children, className }: { tone?: "neutral" | "money" | "danger" | "waiting" | "review" | "info"; icon?: ReactNode; children: ReactNode; className?: string }) {
   const tones = {
     neutral: "bg-inset text-ink-2",
-    money: "bg-brand-tint text-recovered",
+    money: "bg-money-tint text-recovered",
     danger: "bg-danger-tint text-danger",
     waiting: "bg-waiting-tint text-waiting",
     review: "bg-review-tint text-review",

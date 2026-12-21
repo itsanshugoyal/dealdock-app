@@ -7,6 +7,7 @@ import {
   isFestivePitchSeason,
   reminderTone,
   type BillingProfileInput,
+  type FeatureName,
   type ClassificationLabel,
   type DealDto,
   type DealSuggestion,
@@ -26,6 +27,8 @@ import {
   type VoiceRuleDto,
   type VoiceRuleScope,
   type VoiceSampleDto,
+  type RawInstagramProfile,
+  type RecentPost,
 } from "@dealdock/core";
 import { contentOf, usagePriceFor } from "./deals";
 import { bytesToBase64 } from "./wav";
@@ -42,6 +45,19 @@ export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 const inr = (rupees: number) => rupees * 100;
 
+/**
+ * Dates written in demo message text are relative to the demo clock, so they never go stale: "{day+3}" is the
+ * weekday and date three days on ("Sun 21 Dec"), "{date+3}" the date alone ("21 Dec"). Anything else is left as written.
+ */
+export function expandDemoDates(text: string, now: number, timeZone = "Asia/Kolkata"): string {
+  return text.replace(/\{(day|date)\+(\d+)\}/g, (_, kind: string, days: string) => {
+    const at = new Date(now + Number(days) * 86_400_000);
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).formatToParts(at);
+    const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+    return kind === "day" ? `${get("weekday")} ${get("day")} ${get("month")}` : `${get("day")} ${get("month")}`;
+  });
+}
+
 export const DEMO_TIMEZONE = "Asia/Kolkata";
 export const DEMO_MONEY: MoneyContext = { currency: "INR", locale: "en-IN" };
 export const DEMO_CREATOR = { name: "Diya Mehra", firstName: "Diya", email: "diya@example.com", workspace: "Diya Mehra Studio" };
@@ -51,9 +67,45 @@ export const DEMO_ACCOUNTS = [
   { id: "ig-demo-ira", handle: "ira.wanders" },
 ];
 export const DEMO_ACCOUNT_ID = DEMO_ACCOUNTS[0]!.id;
+
+/** Diya's Instagram profile as the demo "reads" it (preview instagramProfileSync): fictional numbers, a reserved .example site. */
+export const DEMO_INSTAGRAM_PROFILE: RawInstagramProfile = {
+  username: "diya.moves",
+  name: "Diya Mehra",
+  biography: "Running and strength coach in Pune 🏃‍♀️ Marathon prep, mobility, real food. Collabs: DM or email",
+  website: "https://diya.example/kit",
+  followersCount: 142_800,
+  mediaCount: 486,
+  profilePictureUrl: null,
+  // Twelve recent posts, two to three a week: likes and comments only.
+  media: [1, 3, 6, 8, 10, 13, 15, 17, 20, 22, 25, 27].map((daysAgo, index) => ({
+    timestamp: new Date(Date.UTC(2026, 11, 14) - daysAgo * 86_400_000).toISOString(),
+    likeCount: [5_210, 3_980, 6_420, 4_150, 3_620, 7_840, 4_400, 3_910, 5_060, 4_720, 3_380, 5_590][index]!,
+    commentsCount: [188, 96, 241, 122, 84, 310, 131, 102, 167, 149, 77, 205][index]!,
+  })),
+};
+/**
+ * Diya's last posts as the demo "reads" them (preview postDetection): the Pune
+ * Run Expo reel, with their tag, code and hashtag, and an everyday photo.
+ * Fictional links on instagram.com's real shape.
+ */
+export function demoRecentPosts(now: number): RecentPost[] {
+  return [
+    { mediaId: "17900000000000301", permalink: "https://www.instagram.com/reel/DEMOEXPO1/", caption: "#ad Race-day kit check with @punerunexpo 🏃‍♀️ Everything I'm wearing on Sunday, and what's in the bag. Use DIYA15 for 15% off your expo pass. #PuneRunExpo", postedAt: new Date(now - 3 * 3_600_000).toISOString(), mediaType: "VIDEO", productType: "REELS" },
+    { mediaId: "17900000000000302", permalink: "https://www.instagram.com/p/DEMORUN2/", caption: "Sunday long run, done. 18 km and a very big breakfast.", postedAt: new Date(now - 2 * 86_400_000).toISOString(), mediaType: "IMAGE", productType: "FEED" },
+  ];
+}
+
+/**
+ * A bank's credit alert in Diya's email (preview paymentDetection): it matches
+ * the Pune Run Expo balance invoice to the rupee. Fictional bank and numbers.
+ */
+export function demoPaymentMessages(now: number): Array<{ id: string; threadId: string | null; text: string; at: string }> {
+  return [{ id: "demo-bank-alert-1", threadId: null, text: "Dear customer, INR 60,480.00 has been credited to your a/c XX4821 by NEFT from PUNE RUN EXPO PVT LTD. Ref UTR N349260001234. Available balance is not shown for your security.", at: new Date(now - 5 * 3_600_000).toISOString() }];
+}
+
 /** Conversations the demo Leak Scan "reads" (the fixture corpus size). */
 export const DEMO_SCANNED = 214;
-export const DEMO_SCAN_COMMERCE = 38;
 
 // ── Conversations ────────────────────────────────────────────────────────
 
@@ -96,6 +148,8 @@ export interface SeedThread {
   subject?: string;
   /** A seeded draft written for this conversation instead of the generic one. */
   draftBody?: string;
+  /** Only in the demo while this preview is on: it shows what the preview does. */
+  preview?: FeatureName;
 }
 
 export const SEED_THREADS: SeedThread[] = [
@@ -103,7 +157,7 @@ export const SEED_THREADS: SeedThread[] = [
     id: "t-kesar", handle: "kesarandclay", name: "Kesar & Clay", followers: 182_400, verified: true, followsYou: false,
     label: "brand_deal", confidence: 0.93, rationale: "Asks for your rates on a paid campaign with clear deliverables.", min: inr(80_000), max: inr(150_000),
     state: "open", source: "dm", draft: "reply",
-    messages: [{ inbound: true, ago: 70, text: "Hi Diya! We're Kesar & Clay, a skincare brand from Jaipur 🌿 Our Diwali campaign needs 2 reels + 3 stories in the first week of November. What are your rates? We'd love to have you on board." }],
+    messages: [{ inbound: true, ago: 70, text: "Hi Diya! We're Kesar & Clay, a skincare brand from Jaipur 🌿 Our launch campaign needs 2 reels + 3 stories in the first week of next month. What are your rates? We'd love to have you on board." }],
   },
   {
     id: "t-monsoon", handle: "monsoonathletica", name: "Monsoon Athletica", followers: 96_400, verified: true, followsYou: false,
@@ -114,8 +168,9 @@ export const SEED_THREADS: SeedThread[] = [
   {
     id: "t-tiffin", handle: "tiffintheory.co", name: "Tiffin Theory", followers: 12_800, verified: false, followsYou: false,
     label: "other_commerce", confidence: 0.84, rationale: "Paid corporate workshop request with a team size and date.", min: inr(40_000), max: inr(70_000),
-    state: "open", source: "link", missingFacts: ["your fee for a 90-minute team workshop"],
-    messages: [{ inbound: true, ago: 23 * 60 + 25, text: "Hi! We're a 60-person team in Bengaluru. Could you run a 90-minute desk-fitness workshop for us before the Diwali break? Paid, of course — what would it cost?" }],
+    state: "open", source: "link", missingFacts: ["your fee for a 90-minute team workshop"], draft: "reply",
+    draftBody: "Heyy! Thank you for thinking of me 🙏 A desk-fitness workshop for your team sounds fun. Could you share the date and whether it's in person or online? Then I'll send my fee for 60 people. – D",
+    messages: [{ inbound: true, ago: 23 * 60 + 25, text: "Hi! We're a 60-person team in Bengaluru. Could you run a 90-minute desk-fitness workshop for us before our team offsite next month? Paid, of course — what would it cost?" }],
   },
   {
     id: "t-brightleaf", handle: "brightleaf.ayur", name: "Brightleaf Ayurveda", followers: 54_100, verified: true, followsYou: true,
@@ -127,7 +182,7 @@ export const SEED_THREADS: SeedThread[] = [
       { inbound: false, ago: 6 * 24 * 60 - 50, origin: "dealdock", text: "Heyy! Thank you for thinking of me 🙏 That works — sending my deliverables and usage terms now. – D" },
       { inbound: true, ago: 5 * 24 * 60, text: "Perfect. Sharing the brief and the contract today." },
       { inbound: false, ago: 5 * 24 * 60 - 30, origin: "native", text: "Got it, will review tonight. – D" },
-      { inbound: true, ago: 40, text: "Payment's done from our side — ₹75,000 sent to your account. Let's lock the reel for the 12th?" },
+      { inbound: true, ago: 40, text: "Payment's done from our side — ₹75,000 sent to your account. Let's lock the reel for {day+3}?" },
     ],
   },
   {
@@ -165,6 +220,17 @@ export const SEED_THREADS: SeedThread[] = [
       { inbound: true, ago: 3 * 24 * 60, text: "Would you do a 45-minute session on founder fitness for our members? It's paid." },
       { inbound: false, ago: 3 * 24 * 60 - 90, origin: "dealdock", text: "Heyy! I'd love that. Sending a couple of dates — what does your schedule look like? – D" },
       { inbound: true, ago: 2 * 60, text: "Sounds good! Our budget is ₹50,000. Let's lock it for later this week: sending the 50% advance today, and the rest within 15 days of the session." },
+    ],
+  },
+  {
+    // Pune Run Expo: agreed on a call, then linked from the deal page. Riya has seen Reel 2 and approves it in the chat.
+    id: "t-expo", handle: "punerunexpo", name: "Pune Run Expo", followers: 48_200, verified: true, followsYou: true,
+    label: "brand_deal", confidence: 0.94, rationale: "A brand answers about a reel draft on an agreed deal.", min: null, max: null,
+    state: "open", source: "dm",
+    messages: [
+      { inbound: true, ago: 3 * 24 * 60 + 40, text: "Hi Diya! Round 2 of Reel 2 is in the review link. The venue shot is at the start now, as we asked." },
+      { inbound: false, ago: 3 * 24 * 60, origin: "native", text: "Perfect, thank you Riya! Let me know if anything else needs a tweak. – D" },
+      { inbound: true, ago: 35, text: "Reel 2 looks great! Go ahead and post it on Saturday 🙌" },
     ],
   },
   {
@@ -210,10 +276,17 @@ export const SEED_THREADS: SeedThread[] = [
     ],
   },
   {
+    // Leave to me: a contract question, so the draft is Diya's holding line.
+    id: "t-tidal", handle: "tidalswim", name: "Tidal Swim", followers: 61_300, verified: true, followsYou: false, preview: "leaveToMe",
+    label: "brand_deal", confidence: 0.92, rationale: "A brand asks you to sign a contract with an exclusivity clause.", min: inr(60_000), max: inr(90_000),
+    state: "open", source: "dm", draft: "reply",
+    messages: [{ inbound: true, ago: 55, text: "Hi Diya! The contract for the swim campaign is attached to our email. Can you sign it by tomorrow? There's a 12-month exclusivity clause in section 4, hope that's okay." }],
+  },
+  {
     id: "t-saffron", handle: "saffronpantry", name: "Saffron Pantry", followers: 128_000, verified: true, followsYou: false,
     label: "brand_deal", confidence: 0.92, rationale: "Spice brand asks for a paid recipe series with clear deliverables.", min: inr(100_000), max: inr(180_000),
-    state: "open", source: "dm", account: "ig-demo-rohan",
-    messages: [{ inbound: true, ago: 2 * 60 + 15, text: "Hi Rohan! Saffron Pantry here. We'd love a 3-reel festive recipe series using our new garam masala. What would that cost? Shoot window is 10–20 Nov." }],
+    state: "open", source: "dm", account: "ig-demo-rohan", missingFacts: ["your price for a 3-reel series", "whether you can shoot in the next two weeks"],
+    messages: [{ inbound: true, ago: 2 * 60 + 15, text: "Hi Rohan! Saffron Pantry here. We'd love a 3-reel recipe series using our new garam masala. What would that cost? Shoot window is the next two weeks." }],
   },
   {
     id: "t-castiron", handle: "castiron.co.in", name: "Cast Iron Co", followers: 41_300, verified: false, followsYou: true,
@@ -224,7 +297,7 @@ export const SEED_THREADS: SeedThread[] = [
   {
     id: "t-baking", handle: "ananya.bakes", name: "Ananya Rao", followers: 760, verified: false, followsYou: true,
     label: "course_inquiry", confidence: 0.83, rationale: "Asks about the price of the weekend cooking class.", min: inr(4_999), max: inr(4_999),
-    state: "open", source: "story", account: "ig-demo-rohan", hinglish: true,
+    state: "open", source: "story", account: "ig-demo-rohan", hinglish: true, missingFacts: ["your next weekend class date"],
     messages: [{ inbound: true, ago: 6 * 60, text: "Weekend cooking class ka next batch kab hai? Fees kitni hai? Mere saath meri sister bhi aayegi" }],
   },
   {
@@ -274,11 +347,11 @@ export const SEED_THREADS: SeedThread[] = [
     id: "e-lumen", channel: "email", handle: "partnerships@lumenskin.example", name: "Lumen Skincare", followers: null, verified: null, followsYou: null,
     label: "brand_deal", confidence: 0.92, rationale: "A brand brief with deliverables, dates and a stated budget.", min: inr(120_000), max: inr(150_000),
     state: "open", source: null, draft: "reply",
-    subject: "Winter glow campaign: brief and ₹1,50,000 budget",
-    draftBody: "Hi Anika,\n\nThank you for the brief! The winter barrier serum is a lovely fit. I'm free 1–15 December for 2 reels + 3 stories, with 3 months of organic usage, and my rate for that package is ₹1,50,000.\n\nHappy to lock the dates once you confirm.\n\nBest,\nDiya",
+    subject: "Winter glow campaign: brief and budget",
+    draftBody: "Hi Anika,\n\nThank you for the brief! The winter barrier serum is a lovely fit. I'm free {date+19}–{date+30} for 2 reels + 3 stories, with 3 months of organic usage, and your budget works for me.\n\nCould you share your payment terms? Then I'll lock the dates.\n\nBest,\nDiya",
     messages: [{
       inbound: true, ago: 95,
-      text: "Hi Diya,\n\nWe're launching our winter barrier serum in December and would love you on board. The brief is attached: 2 reels + 3 stories between 1 and 15 December, organic usage for 3 months.\n\nOur budget is ₹1,50,000. Could you confirm your availability?\n\nWarmly,\nAnika Rao\nPartnerships, Lumen Skincare",
+      text: "Hi Diya,\n\nWe're launching our winter barrier serum soon and would love you on board. The brief is attached: 2 reels + 3 stories between {day+19} and {day+30}, organic usage for 3 months.\n\nOur budget is ₹1,50,000. Could you confirm your availability?\n\nWarmly,\nAnika Rao\nPartnerships, Lumen Skincare",
       attachments: [{ partId: "1", filename: "Lumen-winter-brief.pdf", mimeType: "application/pdf", size: 248_320 }],
     }],
   },
@@ -296,14 +369,15 @@ export const DEMO_EMAIL_INBOX = { id: "email-demo-diya", address: "collabs@diyam
 
 // ── Ledger history (six months, recovered money climbing toward the goal) ──
 
-export interface SeedSale { monthsAgo: number; day: number; handle: string; name: string; dealType: DealType; rupees: number; note?: string }
+export interface SeedSale { monthsAgo: number; day: number; handle: string; name: string; dealType: DealType; rupees: number; note?: string; /** The creator it counts for (default Diya). */ account?: string }
 export const SEED_SALES: SeedSale[] = [
-  { monthsAgo: 0, day: 3, handle: "glowtonic.in", name: "GlowTonic", dealType: "brand", rupees: 75_000, note: "Diwali reel + 2 stories" },
-  { monthsAgo: 0, day: 8, handle: "vikram.trains", name: "Vikram Rao", dealType: "coaching", rupees: 24_000 },
-  { monthsAgo: 0, day: 12, handle: "learnwithtara", name: "Tara Bose", dealType: "course", rupees: 7_999 },
-  { monthsAgo: 0, day: 19, handle: "freshbowl.co", name: "FreshBowl", dealType: "brand", rupees: 120_000, note: "Usage rights for 3 months" },
-  { monthsAgo: 0, day: 24, handle: "ananya.k", name: "Ananya K", dealType: "coaching", rupees: 30_000 },
-  { monthsAgo: 0, day: 27, handle: "stride.collective", name: "Stride Collective", dealType: "other", rupees: 45_000, note: "Corporate workshop" },
+  // December as the Revenue design guide reads it (with Pune Run Expo's advance, paid on the 3rd): ₹3,25,999 over 7 sales.
+  { monthsAgo: 0, day: 3, handle: "glowtonic.in", name: "GlowTonic", dealType: "brand", rupees: 75_000, note: "Launch reel + 2 stories" },
+  { monthsAgo: 0, day: 8, handle: "vikram.trains", name: "Vikram Rao", dealType: "coaching", rupees: 24_000, note: "Strength plan, 4 weeks" },
+  { monthsAgo: 0, day: 12, handle: "learnwithtara", name: "Tara Bose", dealType: "course", rupees: 7_999, note: "Run Ready course" },
+  { monthsAgo: 0, day: 16, handle: "freshbowl.co", name: "FreshBowl", dealType: "brand", rupees: 120_000, note: "Usage rights for 3 months", account: "ig-demo-rohan" },
+  { monthsAgo: 0, day: 17, handle: "ananya.k", name: "Ananya K", dealType: "coaching", rupees: 30_000, note: "8-week coaching" },
+  { monthsAgo: 0, day: 18, handle: "stride.collective", name: "Stride Collective", dealType: "other", rupees: 45_000, note: "Corporate workshop" },
   { monthsAgo: 1, day: 4, handle: "monsoonchai", name: "Monsoon Chai Co.", dealType: "brand", rupees: 90_000 },
   { monthsAgo: 1, day: 11, handle: "dev.gains", name: "Dev Malhotra", dealType: "coaching", rupees: 24_000 },
   { monthsAgo: 1, day: 15, handle: "zenpath.yoga", name: "ZenPath", dealType: "brand", rupees: 85_000 },
@@ -368,7 +442,7 @@ export function seedOffers(now: number): OfferDto[] {
   const updatedAt = new Date(now - 3 * DAY).toISOString();
   const base = { igAccountId: null, currencyCode: "INR" as const, updatedAt };
   return [
-    { ...base, id: "offer-reel", name: "Reel + 2 stories", dealType: "brand", priceMinMinor: inr(60_000), priceMaxMinor: inr(90_000), link: "https://example.com/diya/rate-card", details: "Usage rights +30%. Exclusivity on request.", availability: "2 slots left in November", active: true, sortOrder: 0 },
+    { ...base, id: "offer-reel", name: "Reel + 2 stories", dealType: "brand", priceMinMinor: inr(60_000), priceMaxMinor: inr(90_000), link: "https://example.com/diya/rate-card", details: "Usage rights +30%. Exclusivity on request.", availability: "2 slots left this month", active: true, sortOrder: 0 },
     { ...base, id: "offer-coaching", name: "12-week transformation coaching", dealType: "coaching", priceMinMinor: inr(24_000), priceMaxMinor: inr(30_000), link: "https://example.com/diya/12-week", details: "Weekly check-ins, a custom plan and WhatsApp support.", availability: "4 spots in the December batch", active: true, sortOrder: 1 },
     { ...base, id: "offer-cohort", name: "Strength Basics cohort", dealType: "course", priceMinMinor: inr(7_999), priceMaxMinor: null, link: "https://example.com/diya/strength-basics", details: "Six weeks, live and recorded. EMI available.", availability: "Next cohort starts 1 December", active: true, sortOrder: 2 },
     { ...base, id: "offer-call", name: "1:1 strategy call", dealType: "coaching", priceMinMinor: inr(3_500), priceMaxMinor: null, link: "https://example.com/diya/call", details: "45 minutes on training or nutrition.", availability: null, active: true, sortOrder: 3 },
@@ -480,7 +554,7 @@ export interface DraftSubject {
   declined?: boolean;
 }
 
-const SIGNOFF = "– D";
+export const SIGNOFF = "– D";
 function money(minor: number | null, ctx: MoneyContext) { return minor === null ? "" : formatMoneyExact(minor, ctx); }
 export function offerPrice(offer: OfferDto, ctx: MoneyContext): string {
   if (offer.priceMinMinor === null) return "price on request";
@@ -637,7 +711,7 @@ export function suggestDealFrom(texts: string[], label: ClassificationLabel | nu
  * invoices with their tax, else the fee less an advance paid) and firms up
  * with how late it is; a cover note names the invoice, never bank details.
  */
-export function dealDraft(purpose: DraftPurpose, deal: DealDto, ctx: MoneyContext, timeZone: string, now: number, invoice?: InvoiceDto, offers: readonly OfferDto[] = []): string {
+export function dealDraft(purpose: DraftPurpose, deal: DealDto, ctx: MoneyContext, timeZone: string, now: number, invoice?: InvoiceDto, offers: readonly OfferDto[] = [], tone?: "gentle" | "firm" | "final"): string {
   const day = (at: string) => new Intl.DateTimeFormat(ctx.locale ?? "en-IN", { day: "numeric", month: "short", timeZone }).format(new Date(at));
   const terms = deal.terms;
   if (purpose === "renewal") {
@@ -674,13 +748,14 @@ export function dealDraft(purpose: DraftPurpose, deal: DealDto, ctx: MoneyContex
   }
   const late = daysOverdue(deal, now);
   const due = deal.dueAt ? day(deal.dueAt) : null;
-  switch (reminderTone(late)) {
+  // The tone Revenue's Remind picked (Gentle, Firm, Final), else the one the days late call for.
+  switch (tone ?? reminderTone(late)) {
     case "gentle":
       return `Heyy! Hope all's well 🙏 A quick nudge on the ${amount} for ${deal.title}${due ? `, due ${due}` : ""}. Could you let me know when it'll go out? ${SIGNOFF}`;
     case "firm":
-      return `Hi! Following up on the ${amount} for ${deal.title}. It was due on ${due} and is now ${late} days late. Could you confirm the payment date this week? ${SIGNOFF}`;
+      return `Hi! Following up on the ${amount} for ${deal.title}.${due ? ` It was due on ${due}${late > 0 ? ` and is now ${late} days late` : ""}.` : ""} Could you confirm the payment date this week? ${SIGNOFF}`;
     default:
-      return `Hi, this is my final reminder about the ${amount} for ${deal.title}, due on ${due} and now ${late} days late. Please clear it within 7 days, or tell me what's holding it up. ${SIGNOFF}`;
+      return `Hi, this is my final reminder about the ${amount} for ${deal.title}${due ? `, due on ${due}${late > 0 ? ` and now ${late} days late` : ""}` : ""}. Please clear it within 7 days, or tell me what's holding it up. ${SIGNOFF}`;
   }
 }
 

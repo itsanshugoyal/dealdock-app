@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { checkScam, DomainError, findDealSignal, type DraftContextSummary, type MessageAttachment } from "@dealdock/core";
+import { checkScam, DomainError, findDealSignal, parseDealReadExtract, type DealReadExtract, type DraftContextSummary, type MessageAttachment } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
@@ -73,6 +73,8 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
               routedTo: true,
               reviewedAt: true,
               createdAt: true,
+              dealRead: true,
+              modelVersion: true,
             },
           },
           audioAsset: { select: { mimeType: true } },
@@ -116,6 +118,13 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
   const top = pickTopClassification(thread.messages.flatMap((m) => (m.classification ? [m.classification] : [])));
   const draft = thread.drafts[0];
   const latestInbound = thread.messages.filter((m) => m.direction === "inbound").at(-1);
+  // Docky's read is of the newest inbound message that has one (the API decides whether to show it).
+  const readMessage = thread.messages.filter((m) => m.direction === "inbound" && m.classification?.dealRead != null).at(-1);
+  const readExtract = readMessage ? parseDealReadExtract(readMessage.classification!.dealRead) : null;
+  const dealRead: { messageId: string; extract: DealReadExtract; label: string; modelVersion: string; generatedAt: string } | null =
+    readMessage && readExtract
+      ? { messageId: readMessage.id, extract: readExtract, label: readMessage.classification!.label, modelVersion: readMessage.classification!.modelVersion, generatedAt: readMessage.classification!.createdAt.toISOString() }
+      : null;
 
   return {
     id: thread.id,
@@ -130,6 +139,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
     estCurrencyCode: thread.estCurrencyCode,
     rationale: top?.rationale ?? null,
     lastInboundAt: thread.lastInboundAt,
+    lastOutboundAt: thread.lastOutboundAt,
     source: thread.source,
     igAccountId: creatorAccountId(thread),
     igThreadRemoteId: thread.igThreadId,
@@ -199,6 +209,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
     deals,
     leadStage: thread.leadStage,
     leadPayments,
+    dealRead,
   };
 }
 
@@ -275,7 +286,14 @@ export async function resolveDraftContext(orgId: OrgId, generationContext: unkno
     offers: [...offers, ...inOrder(offerIds, offerRows, (row) => row.id)],
     lessons: strings(ctx.lessons),
     missingFacts: strings(ctx.missingFacts),
+    ...(Array.isArray(ctx.knowledge) ? { knowledge: strings(ctx.knowledge) } : {}),
+    ...leftToYouOf(ctx.leftToYou),
   };
+}
+
+/** Leave to me: the topic this draft left to the creator, read defensively. */
+function leftToYouOf(value: unknown): Pick<DraftContextSummary, "leftToYou"> {
+  return isRecord(value) && typeof value.id === "string" && typeof value.label === "string" ? { leftToYou: { id: value.id, label: value.label } } : {};
 }
 
 /**
@@ -355,6 +373,39 @@ export async function setThreadState(
       detail: { from: thread.state, to: input.state },
     });
 
+    return updated;
+  });
+}
+
+/**
+ * "I sent it in Instagram": the creator answered outside DealDock (the reply window had closed, or they
+ * simply preferred to). Records what they did and sends nothing: the thread counts as answered now, moves to
+ * waiting with a fresh follow-up clock, and any live draft is discarded.
+ */
+export async function markThreadSentElsewhere(orgId: OrgId, input: { threadId: string; seatId: string }) {
+  return prisma.$transaction(async (tx) => {
+    const thread = await tx.thread.findFirst({
+      where: { id: input.threadId, orgId },
+      select: { id: true, state: true },
+    });
+    if (!thread) throw new DomainError("thread not in org", 404);
+    const at = new Date();
+    const updated = await tx.thread.update({
+      where: { id: thread.id },
+      data: { state: "waiting", waitingSince: at, lastOutboundAt: at, nudgeDismissedAt: null },
+    });
+    await tx.draft.updateMany({
+      where: { orgId, threadId: thread.id, status: { in: ["ready", "edited"] } },
+      data: { status: "discarded" },
+    });
+    await writeAudit(tx, {
+      orgId,
+      seatId: input.seatId,
+      action: "thread.sent_elsewhere",
+      entityType: "thread",
+      entityId: thread.id,
+      detail: { from: thread.state },
+    });
     return updated;
   });
 }

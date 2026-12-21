@@ -16,6 +16,8 @@ import { prisma } from "../client";
 import { minorUnitsToNumber } from "../money";
 import type { OrgId } from "../org-id";
 import { creatorAccountOf } from "../seat-scope";
+import { isFeatureEnabled, offersForCreator, parseInstagramProfile, parseKnowledge, parseLeaveToMe, withInstagramProfile, type CreatorKnowledge, type LeaveToMe } from "@dealdock/core";
+import { pastBrandsOf } from "./knowledge";
 import { channelOf, listActiveExclusivities } from "./deals";
 import { hasVoiceConsent } from "../voice-consent";
 import { listRecentOverrides } from "./classifications";
@@ -86,6 +88,11 @@ export interface CreatorContextRow extends BusinessContextFields {
   measured: MeasuredStyleRow[];
   styleOverrides: Partial<StyleCard> | null;
   learningPaused: boolean;
+  /** About you and brands from paid deals; present only while the creatorKnowledge flag is on. */
+  knowledge?: CreatorKnowledge;
+  pastBrands?: string[];
+  /** Topics the creator answers themselves; present only while the leaveToMe flag is on. */
+  leaveToMe?: LeaveToMe;
 }
 
 /**
@@ -187,8 +194,11 @@ export async function getCreatorContext(
           select: { id: true, key: true, text: true, scope: true, status: true, source: true, evidence: true },
         })
       : Promise.resolve([]),
-    prisma.igAccount.findFirst({ where: { id: igAccountId, orgId }, select: { rateCardToken: true } }),
+    prisma.igAccount.findFirst({ where: { id: igAccountId, orgId }, select: { rateCardToken: true, knowledge: true, instagramProfile: true, leaveToMe: true } }),
   ]);
+  // About you (flag creatorKnowledge): only while the feature is on does it reach a prompt.
+  const withKnowledge = isFeatureEnabled("creatorKnowledge");
+  const pastBrands = withKnowledge ? await pastBrandsOf(orgId, igAccountId) : [];
 
   const styleCard = consented ? (voice?.styleCard as Record<string, unknown> | null) : null;
 
@@ -199,7 +209,8 @@ export async function getCreatorContext(
     voiceEnabled: consented,
     voiceVersion: voice?.version ?? null,
     excludedMessageIds: consented ? voice.excludedMessageIds : [],
-    offers: offers.map((o) => ({
+    // A creator's own price for a shared offer replaces the shared one (core offersForCreator).
+    offers: offersForCreator(offers, igAccountId).map((o) => ({
       id: o.id,
       name: o.name,
       dealType: o.dealType,
@@ -215,6 +226,17 @@ export async function getCreatorContext(
     measured: measuredOf(styleCard),
     styleOverrides: consented ? ((voice?.styleOverrides as Partial<StyleCard> | null) ?? null) : null,
     learningPaused: voice?.learningPaused ?? false,
+    // With profile sync on, Instagram's numbers fill what the creator left empty; what they typed wins.
+    ...(withKnowledge
+      ? {
+          knowledge: isFeatureEnabled("instagramProfileSync")
+            ? withInstagramProfile(parseKnowledge(account?.knowledge ?? null), parseInstagramProfile(account?.instagramProfile ?? null))
+            : parseKnowledge(account?.knowledge ?? null),
+          pastBrands,
+        }
+      : {}),
+    // Leave to me: nothing saved yet means the defaults, so the topics hold from the moment the feature is on.
+    ...(isFeatureEnabled("leaveToMe") ? { leaveToMe: parseLeaveToMe(account?.leaveToMe ?? null) } : {}),
   };
 }
 
@@ -238,12 +260,12 @@ export async function getClassifyContext(orgId: OrgId, accountId: string): Promi
     listRecentOverrides(orgId, igAccountId, 10),
     prisma.offer.findMany({
       where: { orgId, active: true, dealType: "brand", OR: [{ igAccountId }, { igAccountId: null }] },
-      select: { dealType: true, priceMinMinor: true, active: true, currencyCode: true },
+      select: { igAccountId: true, name: true, dealType: true, priceMinMinor: true, active: true, currencyCode: true },
     }),
   ]);
   if (!org) throw new DomainError("org not found", 404);
 
-  const offers = brandOffers
+  const offers = offersForCreator(brandOffers, igAccountId)
     .filter((offer) => offer.currencyCode === org.currencyCode)
     .map((offer) => ({
       dealType: offer.dealType,

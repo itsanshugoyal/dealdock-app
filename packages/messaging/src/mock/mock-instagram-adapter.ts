@@ -1,4 +1,5 @@
 import { postShortcode } from "../provider";
+import type { RawInstagramProfile, RecentPost } from "@dealdock/core";
 import type {
   ConnectedAccount,
   InboundEvent,
@@ -136,6 +137,30 @@ export class MockInstagramAdapter implements MessagingProvider {
   async getMediaInsights(_account: ConnectedAccount, postUrl: string): Promise<MediaInsights | null> {
     const shortcode = postShortcode(postUrl);
     return shortcode ? { mediaId: `mock-media-${shortcode}`, permalink: postUrl, mediaType: "VIDEO", postedAt: null, metrics: { ...MOCK_INSIGHTS } } : null;
+  }
+
+  /** A fixed profile and three recent posts, so About you's Instagram card runs without Meta. */
+  async getAccountProfile(account: ConnectedAccount): Promise<RawInstagramProfile | null> {
+    const now = this.now().getTime();
+    return {
+      username: account.handle || "mock.creator",
+      name: "Mock Creator",
+      biography: "Fitness and food · Pune · DMs for collabs",
+      website: "https://example.com/kit",
+      followersCount: 48_200,
+      mediaCount: 318,
+      profilePictureUrl: null,
+      media: [2, 6, 11].map((days, index) => ({ timestamp: new Date(now - days * 86_400_000).toISOString(), likeCount: 1_400 + index * 300, commentsCount: 40 + index * 10 })),
+    };
+  }
+
+  /** Two recent posts: a sponsored reel that tags a brand with a code, and an everyday photo. */
+  async listRecentPosts(_account: ConnectedAccount): Promise<RecentPost[]> {
+    const now = this.now().getTime();
+    return [
+      { mediaId: "17900000000000001", permalink: "https://www.instagram.com/reel/MOCKREEL01/", caption: "#ad Race day with @punerunexpo! Use DIYA15 for 15% off #RunPune", postedAt: new Date(now - 3 * 3_600_000).toISOString(), mediaType: "VIDEO", productType: "REELS" },
+      { mediaId: "17900000000000002", permalink: "https://www.instagram.com/p/MOCKPOST02/", caption: "Sunday long run, done.", postedAt: new Date(now - 2 * 86_400_000).toISOString(), mediaType: "IMAGE", productType: "FEED" },
+    ];
   }
 
   private receipt(kind: "sent" | "audio" | "file" | "private", target: SendTarget): SendReceipt {

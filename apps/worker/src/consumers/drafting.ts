@@ -1,4 +1,4 @@
-import { Worker, type Job, type JobsOptions } from "bullmq";
+import { Queue, Worker, type Job, type JobsOptions } from "bullmq";
 import { z } from "zod";
 import { ClassificationLabel, QUEUES } from "@dealdock/core";
 import { createPipeline, draftScope, generationContextOf, retrieveVoiceContext } from "@dealdock/ai";
@@ -11,6 +11,7 @@ import {
   isIgnoredHandle,
 } from "@dealdock/db";
 import { bullmqOptions } from "../connection";
+import { rethrowAsProviderRateLimit } from "../provider-rate-limit";
 
 export const DraftingJob = z.object({
   orgId: z.string(),
@@ -47,6 +48,8 @@ export function replyDraftJobOptions(threadId: string): JobsOptions {
  */
 export function startDraftingWorker() {
   const pipeline = createPipeline();
+  // Used only to pause this queue while the AI provider rate-limits us.
+  const draftingQueue = new Queue(QUEUES.drafting, { ...bullmqOptions() });
 
   const worker = new Worker(
     QUEUES.drafting,
@@ -81,6 +84,10 @@ export function startDraftingWorker() {
         timezone: thread.timezone,
         // A brand reply must not accept work that breaks an exclusivity this creator agreed elsewhere.
         exclusivities: thread.exclusivities,
+      }).catch(async (err: unknown) => {
+        // A provider rate limit waits for the window instead of using up the job's retries.
+        await rethrowAsProviderRateLimit(draftingQueue, err);
+        throw err;
       });
 
       const draft = await createDraft(orgId, {

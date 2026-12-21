@@ -246,7 +246,7 @@ export async function renderInvoicePdf(invoice: InvoiceDto, proof: InvoiceProof 
     y -= 18;
   }
   const meta: Array<[string, string]> = [
-    ["Invoice no.", invoice.number],
+    ["Invoice no.", invoice.number ?? "Draft"],
     ["Date", date(invoice.issuedAt)],
     ["Due", date(invoice.dueAt)],
     ...(invoice.placeOfSupply
@@ -323,8 +323,10 @@ export async function renderInvoicePdf(invoice: InvoiceDto, proof: InvoiceProof 
   if (upi || p.paymentLink || bank.some(([, value]) => value)) {
     rule();
     label("Payment");
-    const qr = upi && invoice.totalMinor <= UPI_QR_MAX_MINOR
-      ? QRCode.create(upiPayUrl({ upiId: upi, payeeName: s.legalName, amountMinor: invoice.totalMinor, invoiceNumber: invoice.number }), { errorCorrectionLevel: "M" }).modules
+    // The QR asks for what's left, so a part-paid invoice is never scanned for the whole amount again; a paid one has none.
+    const left = invoice.status === "issued" ? Math.max(0, invoice.totalMinor - invoice.paidGrossMinor) : 0;
+    const qr = upi && left > 0 && left <= UPI_QR_MAX_MINOR
+      ? QRCode.create(upiPayUrl({ upiId: upi, payeeName: s.legalName, amountMinor: left, invoiceNumber: invoice.number ?? "" }), { errorCorrectionLevel: "M" }).modules
       : null;
     const qrSize = 84;
     if (qr) room(qrSize + 20);
@@ -345,7 +347,7 @@ export async function renderInvoicePdf(invoice: InvoiceDto, proof: InvoiceProof 
     }
     const indent = qr ? MARGIN + qrSize + 16 : MARGIN;
     const rows = [
-      ...(upi ? [{ text: `UPI: ${upi}`, font: bold }, ...(qr ? [{ text: `Scan to pay ${money(invoice.totalMinor)} with any UPI app` }] : [])] : []),
+      ...(upi ? [{ text: `UPI: ${upi}`, font: bold }, ...(qr ? [{ text: `Scan to pay ${money(left)} with any UPI app` }] : [])] : []),
       ...bank.filter(([, value]) => value).map(([name, value]) => ({ text: `${name}: ${value}` })),
       ...(p.paymentLink ? [{ text: `Pay online: ${p.paymentLink}` }] : []),
     ];

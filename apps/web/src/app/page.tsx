@@ -1,308 +1,277 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AT_RISK_MS, byDealUrgency, DEFAULT_NUDGE_DELAY_DAYS, isClosingSoon, isDealOpen, owedTotals, type DealDto } from "@dealdock/core";
-import { ArrowRight, CheckCheck, Clock, Gauge, Hourglass, ScanSearch, Waves } from "lucide-react";
-import { atHandle, byValueDesc, displayName, followUpDue, formatDate, needsYou, pluralize, replyWindowInfo, shortDuration, toCheck, waitingLowMinor } from "../lib/format";
+import { byDealUrgency, isDealOpen, knowledgeSections, taxPercentOf, withInstagramProfile } from "@dealdock/core";
+import { Link2, Plus } from "lucide-react";
+import { accountBigOneThreshold, byValueDesc, displayName, followUpDue, formatDate, formatTime, isBigOne, needsYou, pluralize, toCheck } from "../lib/format";
+import { dockyBrief, justWon, replyTimer, timeLeftWords, todayLine, todayMood, tonightPlan } from "../lib/docky-brief";
+import { setupChecklist } from "../lib/setup-checklist";
+import { lastVisit, nothingNew, sinceLastVisit } from "../lib/since-last-visit";
 import { nextReply } from "../lib/today-priority";
+import { accountActiveFor, rowNextStep } from "../lib/next-step";
+import { foundMinor as sumFound } from "../lib/today-finds";
+import { useFinds } from "../lib/use-finds";
+import { daysLeft, monthKey, monthSeries, previousMonthKey, stripFigures } from "../lib/today-money";
+import { weekDays, weekRows } from "../lib/today-week";
+import { dealTodoForTonight, dealWorkSentence, latePayments, remindedLately } from "../lib/today-deals";
+import { nextUpRows } from "../lib/next-up-rows";
+import { setUiPref, useUiPrefs } from "../lib/ui-prefs";
+import { useCommand } from "../lib/commands";
 import { useMinuteClock } from "../lib/keyboard";
-import { appStore, useApp, useDeals, useInsights, useMe, useRenewals } from "../lib/use-demo";
-import { CommentLeadsToday } from "../components/comment-leads";
-import { DealDetailSheet, DealRow } from "../components/deals";
-import { PipelineSummary } from "../components/pipeline";
-import { RightsAndResults } from "../components/rights-results";
-import { CopyPitchSheet, RenewalRow } from "../components/renewals";
-import { ConversationRow, Group, GroupLink, HeroCard, LargeTitle, Stat, ValueStrip } from "../components/kit";
-import { buttonClasses } from "../components/ui/button-classes";
-import { Sparkline, ProgressRing } from "../components/ui/charts";
-import { MoneyCounter, MoneyValue } from "../components/ui/money-value";
-import { Avatar } from "../components/ui/sender";
-import { ErrorState, Skeleton } from "../components/ui/feedback";
+import { appStore, useApp, useBillingProfile, useDeals, useEmailAccounts, useFeature, useInsights, useKnowledge, useLazy, useMe, usePaymentHints } from "../lib/use-demo";
+import { DealSheet } from "../components/deals";
+import { usePostScan } from "../components/detection";
+import { LineText, SetupCard, TodayHero } from "../components/docky-brief";
+import { TonightCard } from "../components/tonight";
+import { useLiveRefresh } from "../lib/live-refresh";
+import { DockyFinds } from "../components/today-finds";
+import { DealsInProgress, ReplyNext, WeekCard } from "../components/today-lists";
+import { MoneyCard, MoneyStrip } from "../components/today-money";
+import { GroupLink } from "../components/kit";
+import { ConnectInstagramButton } from "../components/needs-instagram";
+import { Button, buttonClasses } from "../components/ui/button";
+import { formatMoney, MoneyValue } from "../components/ui/money-value";
+import { ErrorState } from "../components/ui/feedback";
+import { toast } from "../components/ui/toast";
+
+const hourIn = (now: number, timeZone: string) => Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone }).format(now)) % 24;
 
 function greeting(now: number, timeZone: string): string {
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone }).format(now));
+  const hour = hourIn(now, timeZone);
   if (hour < 5) return "Up late";
   if (hour < 12) return "Good morning";
   if (hour < 17) return "Good afternoon";
   return "Good evening";
 }
 
-/** Today: what is waiting in the DMs, what was recovered, and the next thing to do. */
+/**
+ * Today (14 Dec audit §4d, E1 v3 with the digest list): Docky's greeting and
+ * plan for tonight beside the month's money, what he found, where the money
+ * sits, then the replies to send beside the week and the first steps.
+ */
 export default function Today() {
-  const router = useRouter();
-  const { threads, dashboard, money, timezone, state, loadedAt, settings } = useApp();
+  const { threads, ledger, dashboard, money, timezone, state, loadedAt, settings } = useApp();
   const insights = useInsights(6);
   // Every deal: open ones for what is owed, paid ones too for usage rights ending and results due.
   const deals = useDeals("all");
-  const renewals = useRenewals();
-  // A paid deal agreed outside DealDock has no conversation: its pitch is text to copy, in a sheet.
-  const [pitching, setPitching] = useState<DealDto | null>(null);
+  const finds = useFinds();
   const me = useMe();
-  const now = useMinuteClock();
+  const clock = useMinuteClock();
+  // Quietly re-reads the dashboard, inbox and ledger every minute while the tab is showing (demo: nothing to read).
+  useLiveRefresh(true);
+  const now = clock || Date.now();
   const locale = money.locale ?? "en-IN";
   const firstLoad = loadedAt === null;
   const accounts = settings.data?.accounts ?? [];
+  // Before Instagram is connected the hero offers just that; with nothing from Gmail or by hand either, the page is a welcome (sheet 02 · A1).
+  const noInstagram = !firstLoad && Boolean(settings.data) && accounts.length === 0;
   const multiCreator = accounts.length > 1;
-  const creatorOf = (thread: { igAccountId: string | null }) => accounts.length > 1 ? accounts.find((item) => item.id === thread.igAccountId)?.handle : null;
+  const creatorOf = (thread: { igAccountId: string | null }) => (multiCreator ? accounts.find((item) => item.id === thread.igAccountId)?.handle : null);
+  // Creator chips on deals are agency wording: Roster plan only.
+  const dealCreator = (igAccountId: string | null) => (settings.data?.tier === "roster" && multiCreator ? accounts.find((item) => item.id === igAccountId)?.handle : null);
+  const [adding, setAdding] = useState(false);
+  // The palette's Record a deal, away from a conversation.
+  useCommand("record-sale", (detail) => { if (!detail.threadId && accounts.length) setAdding(true); });
 
   const waiting = threads.filter(needsYou).sort(byValueDesc);
-  const closing = waiting.filter((thread) => isClosingSoon(thread.replyWindow, now || Date.now()));
   const drafts = waiting.filter((thread) => thread.draftReady).length;
-  const closed = threads.filter((thread) => thread.routedTo === "inbox" && thread.hasDealSignal && thread.state !== "closed" && !thread.scamReason);
   const nudges = threads.filter((thread) => thread.routedTo === "inbox" && followUpDue(thread)).sort(byValueDesc);
   const review = threads.filter(toCheck);
-  const waitingLow = waitingLowMinor(waiting);
-  const recommendation = nextReply(waiting, accounts, now || Date.now());
-  const top = recommendation?.thread ?? null;
+  const recommendation = nextReply(waiting, accounts, now);
   const reconnect = accounts.filter((item) => item.status === "token_expired");
-  const openDeals = (deals.data ?? []).filter(isDealOpen).sort(byDealUrgency);
-  const owed = owedTotals(openDeals, now || Date.now());
-  // A deal agreed outside DealDock has no conversation to open: it opens in a sheet here.
-  const [opened, setOpened] = useState<string | null>(null);
-  const openedDeal = openDeals.find((deal) => deal.id === opened) ?? null;
-  // Creator chips are agency wording: Roster plan only.
-  const dealCreator = (igAccountId: string) => settings.data?.tier === "roster" && accounts.length > 1 ? accounts.find((item) => item.id === igAccountId)?.handle : null;
+  const allDeals = deals.data ?? [];
+  const openDeals = allDeals.filter(isDealOpen).sort(byDealUrgency);
+  const firstRun = noInstagram && Boolean(deals.data) && threads.length === 0 && allDeals.length === 0 && ledger.length === 0;
 
-  const first = me.data?.name?.split(/\s+/)[0] ?? null;
-  const goal = insights.data?.goal;
-  const months = insights.data?.months ?? [];
-  const speed = insights.data?.speed;
-  const voice = insights.data?.voice;
-  // Read from settings only when something already loaded them; Today never fetches them for this.
-  const nudgeDays = settings.data?.nudgeDelayDays ?? DEFAULT_NUDGE_DELAY_DAYS;
+  // Deals workspace: This week replaces the money-only "Deals in progress" (which stays on Revenue).
+  const dealsWorkspace = useFeature("dealsWorkspace");
+  const draftQueue = useFeature("draftQueue");
+  const paymentOn = useFeature("paymentDetection");
+  const postOn = useFeature("postDetection");
+  const brandReview = useFeature("brandReview");
+  const invoicesOn = useFeature("invoices");
+  const hints = usePaymentHints(paymentOn);
+  usePostScan(postOn);
+  const billing = useBillingProfile(undefined, dealsWorkspace || invoicesOn);
+  const taxPercent = taxPercentOf(billing.data?.profile ?? null);
+  const dealFlags = { invoices: invoicesOn, brandReview, timeZone: timezone };
+
+  // Late payments: the same rule the deal's pill uses. One chased in the last three days waits off the plan (it stays amber in Owed to you).
+  const latePlan = latePayments(allDeals, now, { invoices: invoicesOn, timeZone: timezone }).filter((late) => !remindedLately(late, threads, now));
+  const todo = dealsWorkspace ? dealTodoForTonight(allDeals, now, dealFlags) : null;
+  const dealTodo = todo ? { deal: todo.deal, row: nextUpRows(todo.deal, [todo.item], { now, timeZone: timezone, locale, money, taxPercent, brandReview })[0]! } : null;
+  const brief = dockyBrief({
+    recommendation,
+    late: latePlan,
+    dealTodo,
+    toCheck: review.length,
+    reconnect: reconnect.map((item) => item.handle),
+    reconnectWaiting: waiting.filter((thread) => reconnect.some((item) => item.id === thread.igAccountId)).length,
+    followUps: nudges.map((thread) => ({ id: thread.id, name: displayName(thread.participant, thread.handle), drafted: thread.draftReady })),
+    now,
+  });
+  const plan = tonightPlan(brief);
+  const planCount = plan.filter((item) => item.id !== "calm").length;
+  // Docky hops once each time the plan gets shorter: something on it was done.
+  const [seen, setSeen] = useState(planCount);
+  const [hops, setHops] = useState(0);
+  if (planCount !== seen) {
+    setSeen(planCount);
+    if (planCount < seen && !firstLoad) setHops(hops + 1);
+  }
+
+  // First steps until they are done or hidden; shown only once every answer has loaded, so nothing flashes undone.
+  const { setupHidden } = useUiPrefs();
+  const inboxes = useEmailAccounts(!setupHidden);
+  const offers = useLazy("offers", () => appStore.loadOffers(), [], !setupHidden);
+  const notifications = useLazy("notificationPrefs", () => appStore.loadNotificationPrefs(), [], !setupHidden);
+  // About you is an optional step for a solo creator (a roster fills it per creator); only while the flag is on.
+  const aboutStep = useFeature("creatorKnowledge") && settings.data?.tier !== "roster";
+  const knowledge = useKnowledge(undefined, aboutStep && !setupHidden && Boolean(settings.data));
+  const setup = !setupHidden && settings.data && inboxes.data && offers.data && notifications.data && dashboard && (!aboutStep || knowledge.data || knowledge.status === "error")
+    ? setupChecklist({
+        instagram: accounts.length > 0,
+        gmailAvailable: inboxes.data.available !== false,
+        gmail: inboxes.data.accounts.some((inbox) => inbox.status === "active"),
+        offers: offers.data.length,
+        pushOn: notifications.data.subscribed,
+        sent: threads.some((thread) => !thread.unreplied),
+        sold: dashboard.mtdDealCount > 0 || allDeals.length > 0,
+        aboutFilled: aboutStep && knowledge.data ? knowledgeSections(withInstagramProfile(knowledge.data.knowledge, knowledge.data.instagram ?? null)).filled : null,
+      })
+    : null;
 
   if (state === "error" && loadedAt === null) {
     return <ErrorState as="h1" thing="Today" reason="Your conversations haven't loaded. Refresh before deciding what needs a reply." onRetry={() => void appStore.refresh()} className="min-h-[60dvh] justify-center" />;
   }
 
+  const compact = (minor: number) => formatMoney(minor, null, "compact", money);
+  const monthName = clock ? formatDate(now, locale, timezone, { month: "long" }) : "this month";
+  const monthShort = formatDate(now, locale, timezone, { month: "short" });
+  const [lastYear, lastMonth] = previousMonthKey(monthKey(now, timezone)).split("-").map(Number) as [number, number];
+  const lastMonthShort = formatDate(Date.UTC(lastYear, lastMonth - 1, 15), locale, "UTC", { month: "short" });
+  const lastMonthMinor = insights.data?.months.find((entry) => entry.month === `${lastYear}-${String(lastMonth).padStart(2, "0")}`)?.recoveredMinor ?? null;
+  const series = !firstLoad ? monthSeries(ledger, now, timezone) : null;
+  const earnedMinor = dashboard ? dashboard.mtdRecoveredMinor : null;
+  const goal = insights.data?.goal;
+
+  const found = sumFound(finds.ready);
+
+  // What changed since Today was last opened in this workspace.
+  const since = me.data && !firstLoad && deals.data && clock ? lastVisit(me.data.orgId, now) : null;
+  const change = since !== null ? sinceLastVisit(threads, allDeals, since) : null;
+  const changes = change && !nothingNew(change) ? [
+    change.messages > 0 && `${change.messages} new money ${pluralize(change.messages, "message")}`,
+    change.payments > 0 && `${compact(change.paidMinor)} paid`,
+    change.approved > 0 && `${change.approved} ${pluralize(change.approved, "draft")} approved by brands`,
+    change.live > 0 && `${change.live} ${pluralize(change.live, "post")} live`,
+  ].filter((part): part is string => Boolean(part)) : [];
+  const replyThread = plan[0]?.id === "reply" ? threads.find((thread) => thread.id === plan[0]!.threadId) : undefined;
+  const timer = replyThread ? replyTimer(replyThread.replyWindow, now) : null;
+  const line = todayLine({
+    loading: firstLoad,
+    goal: goal?.monthlyGoalMinor && earnedMinor !== null && series ? { pct: (earnedMinor / goal.monthlyGoalMinor) * 100, month: monthName, daysLeft: daysLeft(series) } : null,
+    earned: earnedMinor ? { text: compact(earnedMinor), month: monthName } : null,
+    since: changes,
+    plan: { count: planCount, closesIn: timer ? timeLeftWords(timer.msLeft) : null },
+    finds: finds.total,
+    away: since !== null,
+    todo: dealWorkSentence(todo, { timeZone: timezone, locale }),
+    firstRun,
+  });
+
+  const days = weekDays(now, locale, timezone);
+  const rows = dealsWorkspace ? weekRows({ deals: allDeals, followUps: nudges.map((thread) => ({ id: thread.id, name: displayName(thread.participant, thread.handle), drafted: thread.draftReady })), now, timeZone: timezone, locale, money, flags: dealFlags, looksPaid: new Set((paymentOn ? hints.data ?? [] : []).flatMap((hint) => (hint.invoiceId ? [hint.invoiceId] : []))) }) : [];
+  const strip0 = stripFigures({ threads, deals: allDeals, ledger, now, timeZone: timezone, taxPercent });
+  const strip = dealsWorkspace ? strip0 : { ...strip0, agreed: { ...strip0.agreed, dueThisWeek: 0 } };
+  const showSetup = setup !== null && setup.some((step) => !step.done);
+  const showDeals = !dealsWorkspace && openDeals.length > 0;
+  const showWeek = dealsWorkspace && !firstRun;
+  const side = showWeek || showDeals || showSetup;
+  // The strip says where money is, so it waits until some has been talked about, agreed or paid.
+  const anyMoney = strip.inTalks.count > 0 || allDeals.length > 0 || ledger.length > 0;
+
   return (
-    <div className="mx-auto w-full max-w-[1180px] pb-10">
-      <LargeTitle
-        eyebrow={now ? formatDate(now, locale, timezone, { weekday: "long", day: "numeric", month: "long" }) : " "}
-        title={now ? `${greeting(now, timezone)}${first ? `, ${first}` : ""}` : "Today"}
-        subtitle={multiCreator ? "Across all creators in this workspace" : undefined}
-        accessory={<Link href="/settings" aria-label="You and settings" className="rounded-full md:hidden"><Avatar handle={me.data?.name ?? "you"} name={me.data?.name} size={36} /></Link>}
+    <div className="mx-auto flex w-full max-w-[var(--dd-page-w)] flex-col gap-4 px-4 pb-10 pt-4 md:gap-5 md:px-8 md:pt-6">
+      <TodayHero
+        eyebrow={clock ? `${formatDate(now, locale, timezone, { weekday: "long", day: "numeric", month: "long" })} · ${formatTime(now, locale, timezone)}` : " "}
+        title={clock ? `${greeting(now, timezone)}${me.data?.name ? `, ${me.data.name.split(/\s+/)[0]}` : ""}` : "Today"}
+        line={<LineText parts={line} />}
+        mood={todayMood(brief, {
+          loading: firstLoad,
+          hour: clock ? hourIn(now, timezone) : 12,
+          bigOne: recommendation ? isBigOne(recommendation.thread, accountBigOneThreshold(money.currency, offers.data, recommendation.thread.igAccountId)) : false,
+          justWon: clock ? justWon(allDeals, now) : false,
+          firstRun,
+        })}
+        welcome={firstRun}
+        hopKey={hops}
+        loading={firstLoad}
+        actions={
+          <>
+            {!noInstagram && <Link href="/offers#rate-card" className={buttonClasses({ variant: "secondary", size: "md", className: "gap-1.5 max-sm:px-3" })}><Link2 aria-hidden size={16} className="shrink-0" /><span className="sm:hidden">Rate card</span><span className="max-sm:hidden">Share rate card</span></Link>}
+            {noInstagram
+              ? <ConnectInstagramButton />
+              : <Button variant="primary" size="md" icon={Plus} disabled={!accounts.length} onClick={() => setAdding(true)} className="gap-1.5 max-sm:px-3">Record a deal</Button>}
+          </>
+        }
       />
 
-      <div className="grid gap-5 px-4 md:px-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)] lg:gap-6">
-        {reconnect.length > 0 && (
-          <Link href="/settings#instagram" className="dd-press flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-waiting-tint px-4 py-3 text-label text-ink lg:col-span-2">
-            <span><b className="font-semibold">Reconnect Instagram.</b> Replies are paused for {reconnect.map((item) => `@${item.handle}`).join(", ")}.</span>
-            <span className="inline-flex items-center gap-1 font-semibold">Fix connection <ArrowRight aria-hidden size={16} /></span>
-          </Link>
-        )}
-        {/* Left column: the work */}
-        <div className="flex min-w-0 flex-col gap-5">
-          <HeroCard aria-labelledby="hero-title" glow="both" className="p-5 md:p-7">
-            <p id="hero-title" className="text-label font-semibold text-on-hero/60">{multiCreator ? "Money in all creators’ DMs right now" : "Money in your DMs right now"}</p>
-            {firstLoad ? <Skeleton className="mt-2 h-12 w-48 bg-on-hero/10" /> : (
-              <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-                <MoneyCounter countId="today-waiting" minor={waitingLow} mode="compact" size="hero" className="text-on-hero [&_.dd-symbol-hero]:text-on-hero/60" />
-                <span className="text-label font-medium text-on-hero/60">lower estimate</span>
-              </p>
-            )}
-            <p className="mt-1 text-body text-on-hero/70">
-              {firstLoad ? "Loading your conversations…" : waiting.length === 0
-                ? "Nothing waiting. Every money conversation has your reply."
-                : <>Across {waiting.length} {pluralize(waiting.length, "conversation")} waiting on you{drafts > 0 && <> · <span className="text-on-hero">{drafts} {pluralize(drafts, "draft")} ready</span></>}</>}
-            </p>
-            {waiting.length > 0 && (
-              <ValueStrip threads={waiting} className="mt-5" height={14} onPick={(thread) => router.push(`/thread/${thread.id}`)} />
-            )}
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              {top ? (
-                <Link href={`/thread/${top.id}`} className={buttonClasses({ variant: "hero", size: "lg" })}>
-                  {recommendation?.reason === "closing_soon" ? "Reply before it closes" : "Reply to the biggest"}
-                  <ArrowRight aria-hidden size={18} strokeWidth={2.2} />
-                </Link>
-              ) : (
-                <Link href="/inbox" className={buttonClasses({ variant: "on-hero", size: "lg" })}>Open inbox</Link>
-              )}
-              {closing.length > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-hero-alert-tint px-3 py-1.5 text-label font-semibold text-hero-alert">
-                  <Clock aria-hidden size={14} />
-                  {closing.length} reply {pluralize(closing.length, "window closes", "windows close")} within {shortDuration(AT_RISK_MS)}
-                </span>
-              )}
-            </div>
-            {top && recommendation?.reason === "closing_soon" && <p className="mt-3 text-caption text-on-hero/65">{atHandle(top.handle)} · {replyWindowInfo(top.replyWindow, now || Date.now(), "row").text}. Review this one first; every reply still needs your approval.</p>}
-          </HeroCard>
-
-          <Group id="needs" title={<>Needs you <span className="ml-1 text-ink-3">{waiting.length || ""}</span></>} action={<GroupLink href="/inbox">Inbox</GroupLink>}>
-            {firstLoad ? <RowsSkeleton /> : waiting.length === 0 ? (
-              <p className="px-5 py-8 text-center text-body text-ink-2">You&apos;re all caught up. New money DMs land here first.</p>
-            ) : (
-              <ul className="divide-y divide-hairline">
-                {waiting.slice(0, 5).map((thread) => (
-                  <li key={thread.id}><ConversationRow thread={thread} href={`/thread/${thread.id}`} now={now} creator={creatorOf(thread)} /></li>
-                ))}
-              </ul>
-            )}
-          </Group>
-
-          {openDeals.length > 0 && (
-            <Group
-              id="deals"
-              title="Deals in progress"
-              description={<><MoneyValue minor={owed.owedMinor} className="font-semibold text-ink-2" /> owed{owed.overdueMinor > 0 && <> · <span className="font-semibold text-waiting"><MoneyValue minor={owed.overdueMinor} /> overdue</span></>}</>}
-              action={<GroupLink href="/ledger#owed">See all</GroupLink>}
-            >
-              <ul className="divide-y divide-hairline">
-                {openDeals.slice(0, 5).map((deal) => (
-                  <li key={deal.id}><DealRow deal={deal} now={now || Date.now()} creator={dealCreator(deal.igAccountId)} onOpen={() => setOpened(deal.id)} /></li>
-                ))}
-              </ul>
-            </Group>
-          )}
-          <DealDetailSheet deal={openedDeal} creator={openedDeal ? dealCreator(openedDeal.igAccountId) : null} onClose={() => setOpened(null)} />
-          <RightsAndResults deals={deals.data ?? []} now={now || Date.now()} creatorOf={dealCreator} />
-
-          {closed.length > 0 && (
-            <Group id="closed" title="Looks closed — record it?">
-              <ul className="divide-y divide-hairline">
-                {closed.map((thread) => (
-                  <li key={thread.id}>
-                    <Link href={`/thread/${thread.id}?record=1`} className="dd-row-press flex items-center gap-3 px-4 py-3 hover:bg-[color-mix(in_oklab,var(--dd-inset)_60%,transparent)]">
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-tint text-recovered"><CheckCheck aria-hidden size={20} /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-semibold text-ink">{displayName(thread.participant, thread.handle)}</span>
-                        <span className="block truncate text-[14px] text-ink-2">&ldquo;{thread.dealSignal?.phrase ?? thread.preview}&rdquo;</span>
-                      </span>
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand px-3 py-1.5 text-label font-semibold text-on-brand">Record deal</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Group>
-          )}
-
-          {nudges.length > 0 && (
-            <Group id="nudges" title={<>Follow-ups due <span className="ml-1 text-ink-3">{nudges.length}</span></>} action={<GroupLink href="/inbox?view=followups">See all</GroupLink>}>
-              <ul className="divide-y divide-hairline">
-                {nudges.slice(0, 3).map((thread) => (
-                  <li key={thread.id}><ConversationRow thread={thread} href={`/thread/${thread.id}`} now={now} creator={creatorOf(thread)} /></li>
-                ))}
-              </ul>
-            </Group>
-          )}
-
-          {(renewals.data?.length ?? 0) > 0 && (
-            <Group id="renewals" title="Pitch again" description="Brands that paid you a while ago. Most deals are one-off, so a short hello can bring the next one.">
-              <ul className="divide-y divide-hairline">
-                {renewals.data!.slice(0, 5).map((renewal) => (
-                  <li key={renewal.deal.id}><RenewalRow renewal={renewal} creator={dealCreator(renewal.deal.igAccountId)} onCopy={() => setPitching(renewal.deal)} /></li>
-                ))}
-              </ul>
-            </Group>
-          )}
-          <CopyPitchSheet deal={pitching} onClose={() => setPitching(null)} />
-        </div>
-
-        {/* Right column: proof and pace */}
-        <div className="flex min-w-0 flex-col gap-5">
-          <section aria-labelledby="recovered-title" className="rounded-[26px] bg-surface p-5 shadow-card md:p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <p id="recovered-title" className="text-label font-semibold text-ink-3">
-                  {multiCreator && <span className="mb-1 block text-caption">All creators</span>}
-                  Recovered in {now ? formatDate(now, locale, timezone, { month: "long" }) : "this month"}
-                </p>
-                {firstLoad || !dashboard ? <Skeleton className="mt-2 h-11 w-44" /> : (
-                  <MoneyCounter countId="today-mtd" data-testid="mtd-recovered" minor={dashboard.mtdRecoveredMinor} mode="exact" kind="confirmed" size="hero" className="mt-1 block font-semibold" />
-                )}
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-label text-ink-2">
-                  <span className="inline-flex items-center gap-1 font-semibold text-recovered"><CheckCheck aria-hidden size={14} />{multiCreator ? "Confirmed by your team" : "Confirmed by you"}</span>
-                  {dashboard && <span>· {dashboard.mtdDealCount} {pluralize(dashboard.mtdDealCount, "sale")}</span>}
-                </p>
-              </div>
-              {goal?.monthlyGoalMinor ? (
-                <ProgressRing pct={goal.pct ?? 0} projectedPct={goal.projectedMinor ? Math.min(100, (goal.projectedMinor / goal.monthlyGoalMinor) * 100) : null} size={64} label={`${Math.round(goal.pct ?? 0)}% of your monthly goal`} />
-              ) : null}
-            </div>
-            {months.length > 1 && (
-              <div className="mt-5 flex items-end justify-between gap-4 border-t border-hairline pt-4">
-                <div className="min-w-0">
-                  <p className="text-caption text-ink-3">Last {months.length} months</p>
-                  {goal?.monthlyGoalMinor ? (
-                    <p className="text-label text-ink-2">Goal <MoneyValue minor={goal.monthlyGoalMinor} kind="neutral" className="font-semibold text-ink" />{goal.projectedMinor ? <> · on pace for <MoneyValue minor={goal.projectedMinor} kind="neutral" className="font-semibold text-ink" /></> : null}</p>
-                  ) : <Link href="/ledger" className="text-label font-semibold text-brand">Set a monthly goal</Link>}
-                </div>
-                <Sparkline values={months.map((month) => month.recoveredMinor)} label="Recovered by month" width={128} height={40} />
-              </div>
-            )}
-            <Link href="/ledger" className="mt-4 inline-flex items-center gap-1 text-label font-semibold text-brand">Open revenue <ArrowRight aria-hidden size={14} /></Link>
-          </section>
-
-          <PipelineSummary threads={threads} />
-
-          {review.length > 0 && (
-            <Link href="/review" className="dd-press flex items-center gap-4 rounded-[22px] bg-surface shadow-card p-4 hover:bg-[color-mix(in_oklab,var(--dd-surface)_92%,var(--dd-review))]">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-review-tint text-review"><ScanSearch aria-hidden size={22} /></span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold text-ink">{review.length} {pluralize(review.length, "message")} to check</span>
-                <span className="block text-[14px] text-ink-2">DealDock isn&apos;t sure what these are. A tap each.</span>
-              </span>
-              <ArrowRight aria-hidden size={18} className="shrink-0 text-ink-3" />
-            </Link>
-          )}
-
-          <CommentLeadsToday />
-
-          <section aria-labelledby="week-title" className="rounded-[22px] bg-surface shadow-card p-5 md:p-6">
-            <h2 id="week-title" className="text-heading text-ink">This week</h2>
-            <div className="mt-4 grid grid-cols-2 gap-4">
-              <div className="flex gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-info-tint text-info"><Gauge aria-hidden size={20} /></span>
-                <Stat label="Median first reply">{speed?.medianFirstReplyMinutes != null ? formatMinutes(speed.medianFirstReplyMinutes) : "—"}</Stat>
-              </div>
-              {/* The voice stat opens Your voice, where the same figure is explained week by week. */}
-              <Link href="/voice" className="dd-press -m-2 flex gap-3 rounded-2xl p-2 hover:bg-inset">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-tint text-recovered"><Waves aria-hidden size={20} /></span>
-                <Stat label="Drafts sent with light edits">{voice?.voiceMatchPct != null ? `${Math.round(voice.voiceMatchPct)}%` : "—"}</Stat>
-              </Link>
-            </div>
-            {(speed?.prevMedianFirstReplyMinutes != null && speed?.medianFirstReplyMinutes != null) && (
-              <p className="mt-4 rounded-2xl bg-inset px-4 py-3 text-label text-ink-2">
-                {speed.medianFirstReplyMinutes === speed.prevMedianFirstReplyMinutes
-                  ? <>Your median first reply time is unchanged from last week.</>
-                  : speed.medianFirstReplyMinutes < speed.prevMedianFirstReplyMinutes
-                    ? <>You&apos;re replying <b className="font-semibold text-ink">{formatMinutes(speed.prevMedianFirstReplyMinutes - speed.medianFirstReplyMinutes)} faster</b> than last week.</>
-                    : <>Replies are <b className="font-semibold text-ink">{formatMinutes(speed.medianFirstReplyMinutes - speed.prevMedianFirstReplyMinutes)} slower</b> than last week.</>}
-              </p>
-            )}
-          </section>
-
-          {!firstLoad && nudges.length === 0 && closing.length === 0 && (
-            <div className="flex items-center gap-3 rounded-[22px] border border-dashed border-separator px-4 py-4 text-label text-ink-2">
-              <Hourglass aria-hidden size={18} className="shrink-0 text-ink-3" />
-              No follow-ups due. DealDock drafts one when a deal goes quiet for {nudgeDays} {pluralize(nudgeDays, "day")}.
-            </div>
-          )}
-        </div>
+      <div className="grid gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-stretch">
+        <TonightCard items={plan} deals={allDeals} now={now} ctx={{ now, timeZone: timezone, money, locale }} loading={firstLoad} firstRun={firstRun} />
+        <MoneyCard
+          month={monthName}
+          monthShort={monthShort}
+          lastMonthShort={lastMonthShort}
+          earnedMinor={earnedMinor}
+          sales={dashboard?.mtdDealCount ?? 0}
+          team={multiCreator}
+          series={series}
+          goal={goal ? { goalMinor: goal.monthlyGoalMinor, pct: goal.pct, projectedMinor: goal.projectedMinor } : null}
+          lastMonthMinor={lastMonthMinor}
+          foundMinor={found}
+          loading={firstLoad}
+          stale={state === "error" && loadedAt !== null}
+        />
       </div>
-    </div>
-  );
-}
 
-function formatMinutes(minutes: number): string {
-  const value = Math.max(0, Math.round(minutes));
-  if (value < 60) return `${value}m`;
-  const h = Math.floor(value / 60);
-  const m = value % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
-}
+      {!firstLoad && (
+        <DockyFinds finds={finds} away={since !== null} creatorOf={dealCreator} />
+      )}
 
-function RowsSkeleton() {
-  return (
-    <div className="divide-y divide-hairline">
-      {[0, 1, 2].map((key) => (
-        <div key={key} className="flex items-center gap-3 px-4 py-3.5">
-          <Skeleton className="h-12 w-12 rounded-full" />
-          <div className="flex-1 space-y-2"><Skeleton className="h-4 w-2/5" /><Skeleton className="h-3 w-3/5" /></div>
-        </div>
-      ))}
+      {(firstLoad || anyMoney) && <MoneyStrip
+        figures={strip}
+        dealsHref={dealsWorkspace ? "/deals" : "/ledger#owed"}
+        owedHref={dealsWorkspace ? "/deals" : "/ledger#owed"}
+        loading={firstLoad}
+        locale={locale}
+        timeZone={timezone}
+      />}
+
+      <div className={side ? "grid gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_352px] lg:items-start" : "grid"}>
+        <ReplyNext
+          waiting={waiting}
+          followUps={nudges}
+          now={now}
+          creatorOf={creatorOf}
+          stepOf={(thread) => rowNextStep(thread, { accountActive: accountActiveFor(thread, accounts, inboxes.data?.accounts), now })}
+          loading={firstLoad}
+          none={!firstLoad && threads.length === 0 && allDeals.length === 0 && ledger.length === 0}
+          action={draftQueue && drafts > 0 ? <GroupLink href="/drafts">Review {drafts} {pluralize(drafts, "draft")}</GroupLink> : <GroupLink href="/inbox">Open inbox</GroupLink>}
+        />
+        {side && (
+          <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+            {showWeek && <WeekCard days={days} rows={rows} locale={locale} deals={allDeals} />}
+            {showDeals && <DealsInProgress deals={openDeals} now={now} creatorOf={dealCreator} />}
+            {showSetup && <SetupCard steps={setup!} nextOnly={firstRun} onHide={() => {
+              setUiPref("setupHidden", true);
+              toast("Setup steps hidden. Settings still has each one.", { action: { label: "Undo", onClick: () => setUiPref("setupHidden", false) } });
+            }} bigOne={<MoneyValue minor={accountBigOneThreshold(money.currency, offers.data, null)} mode="compact" kind="neutral" className="text-ink-3" />} />}
+          </div>
+        )}
+      </div>
+      <DealSheet open={adding} onClose={() => setAdding(false)} creators={accounts} igAccountId={accounts[0]?.id} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import { Worker, type Job } from "bullmq";
+import { Queue, Worker, type Job } from "bullmq";
 import { z } from "zod";
-import { HIGH_INTENT_LABELS, QUEUES } from "@dealdock/core";
+import { HIGH_INTENT_LABELS, isFeatureEnabled, QUEUES } from "@dealdock/core";
 import { createPipeline } from "@dealdock/ai";
 import {
   asOrgId,
@@ -10,6 +10,7 @@ import {
   isIgnoredHandle,
 } from "@dealdock/db";
 import { pipelineQueue, bullmqOptions } from "../connection";
+import { rethrowAsProviderRateLimit } from "../provider-rate-limit";
 import { replyDraftJobOptions } from "./drafting";
 import { routeClassification } from "./routing";
 
@@ -46,6 +47,8 @@ export function startClassificationWorker() {
   const draftingQueue = pipelineQueue(QUEUES.drafting);
   const notificationsQueue = pipelineQueue(QUEUES.notifications);
   const notifyMinFromEnv = notifyMinOverride();
+  // Used only to pause this queue while the AI provider rate-limits us (one key serves every org).
+  const classificationQueue = new Queue(QUEUES.classification, { ...bullmqOptions() });
 
   const worker = new Worker(
     QUEUES.classification,
@@ -81,6 +84,8 @@ export function startClassificationWorker() {
       }
 
       const creator = await getClassifyContext(orgId, data.igAccountId);
+      // Docky's read rides on the same call for money messages (flag dealRead, decision D5).
+      const withRead = isFeatureEnabled("dealRead");
 
       // If classification fails (model/API/validation error), the message must
       // NOT be silently dropped — persist a low-confidence Review Queue row so a
@@ -94,6 +99,7 @@ export function startClassificationWorker() {
           creator,
           channel: message.channel,
           subject: message.subject,
+          withRead,
         });
       } catch (err) {
         await saveClassification(orgId, {
@@ -109,6 +115,9 @@ export function startClassificationWorker() {
           routedTo: "review_queue",
           source: data.source,
         });
+        // A provider rate limit puts the job back for later instead of leaving
+        // the placeholder as the final answer.
+        await rethrowAsProviderRateLimit(classificationQueue, err);
         // Re-throw so BullMQ records the failure for observability, but the
         // message is already safely parked in the review queue (idempotent
         // upsert means a retry that succeeds later just overwrites nothing).
@@ -131,6 +140,8 @@ export function startClassificationWorker() {
         promptVersion: result.promptVersion,
         routedTo,
         source: data.source,
+        // Only what the message said; a scam or a non-money label carries none.
+        ...(withRead ? { dealRead: HIGH_INTENT_LABELS.includes(result.label) ? result.read ?? null : null } : {}),
       });
 
       // Pre-generate drafts for confident high-intent messages (<5s SLA path).

@@ -42,7 +42,7 @@ describe("voice distillation privacy", () => {
     vi.stubEnv("DRAFT_MODEL", "test-only");
     mocks.getDraft.mockImplementation(async (_org, id) => ({
       id, status: "sent", finalText: "sent", body: "draft", editRatio: 0.2,
-      threadId: "thread", thread: { igAccountId: id === "draft-a" ? "account-a" : "account-b" },
+      threadId: "thread", thread: { igAccountId: id === "draft-a" ? "account-a" : "account-b" }, voiceAccountId: id === "draft-a" ? "account-a" : "account-b",
     }));
     mocks.profile.mockResolvedValue(state());
     mocks.count.mockResolvedValue(5);

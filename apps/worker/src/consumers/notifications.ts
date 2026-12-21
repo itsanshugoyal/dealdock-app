@@ -17,7 +17,7 @@ const WEEKLY_DIGEST_TICK = "weekly-digest-tick";
 
 export const NotificationJob = z.object({
   orgId: z.string(),
-  kind: z.enum(["high_value", "nudge", "weekly_summary", "billing_checkout_ready", "lead_paid"]),
+  kind: z.enum(["high_value", "nudge", "weekly_summary", "billing_checkout_ready", "lead_paid", "review_answered"]),
   threadId: z.string().optional(),
   handle: z.string().optional(),
   valueMaxMinor: z.number().optional(),
@@ -25,11 +25,16 @@ export const NotificationJob = z.object({
   locale: z.string().optional(),
   checkoutUrl: z.string().nullable().optional(),
   summaryText: z.string().optional(),
+  // review_answered (flag brandReview): who answered, about what, and which way.
+  dealId: z.string().optional(),
+  brand: z.string().optional(),
+  deliverable: z.string().optional(),
+  decision: z.enum(["approved", "changes"]).optional(),
 });
 export type NotificationJob = z.infer<typeof NotificationJob>;
 
 /** Notification copy leads with money (DESIGN.md §6). */
-function buildPayload(data: NotificationJob): { title: string; body: string; url: string } {
+export function buildPayload(data: NotificationJob): { title: string; body: string; url: string } {
   const money =
     data.valueMaxMinor && data.currencyCode
       ? formatMoneyCompact(data.valueMaxMinor, {
@@ -66,6 +71,15 @@ function buildPayload(data: NotificationJob): { title: string; body: string; url
         body: data.handle ? `@${data.handle} paid. Record the sale in DealDock.` : "Record the sale in DealDock.",
         url: data.threadId ? `/thread/${data.threadId}` : "/inbox",
       };
+    case "review_answered": {
+      // A brand answered an approval link: the deal page has their note and the next step.
+      const brand = data.brand ?? "The brand";
+      const what = data.deliverable ?? "the draft";
+      const url = data.dealId ? `/deals/${encodeURIComponent(data.dealId)}` : "/deals";
+      return data.decision === "changes"
+        ? { title: `${brand} asked for changes`, body: `On the ${what}. Open the deal for their note.`, url }
+        : { title: `${brand} approved the ${what}`, body: "It's ready to post.", url };
+    }
     case "billing_checkout_ready":
       return {
         title: "DealDock pilot — first invoice ready",

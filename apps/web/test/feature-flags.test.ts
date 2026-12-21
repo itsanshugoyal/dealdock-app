@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { featureFlags, type DealDto, type InvoiceDto } from "@dealdock/core";
+import { FEATURE_FLAGS, featureFlags, type DealDto, type FeatureFlags, type InvoiceDto } from "@dealdock/core";
 import { dealPrimaryAction, owedAction } from "../src/lib/deals";
 import { visibleSettingsSections } from "../src/lib/settings-sections";
 import { demoStore } from "../src/lib/demo-store";
@@ -27,8 +27,11 @@ describe("Invoices off hides every invoice step", () => {
     expect(dealPrimaryAction(deal({ stage: "invoiced", invoices: [{ ...issued, status: "paid" }] }), NOW, wrote, false)).toBe("paid");
   });
 
-  it("Revenue's owed rows only mark paid", () => {
+  it("Revenue's owed rows invoice first, then mark the invoice paid", () => {
+    expect(owedAction({ invoices: [] })).toBe("invoice");
+    expect(owedAction({ invoices: [{ ...issued, status: "paid" }] })).toBe("balance");
     expect(owedAction({ invoices: [issued] })).toBe("invoice_paid");
+    expect(owedAction({ invoices: [] }, false)).toBe("paid");
     expect(owedAction({ invoices: [issued] }, false)).toBe("paid");
     expect(owedAction({ invoices: [{ ...issued, status: "paid" }] }, false)).toBe("paid");
   });
@@ -39,6 +42,17 @@ describe("Invoices off hides every invoice step", () => {
     const off = visibleSettingsSections({ ...on, invoices: false }).map((section) => section.id);
     expect(off).not.toContain("billing");
     expect(off).toContain("plan");
+  });
+
+  it("lists Email and Comment leads only while the API hasn't said they're off", () => {
+    const on = featureFlags({});
+    const ids = (available = {}) => visibleSettingsSections(on, available).map((section) => section.id);
+    // Not loaded yet: keep them, so the index doesn't jump.
+    expect(ids()).toEqual(expect.arrayContaining(["email", "comment-leads"]));
+    // Not set up: those sections render nothing, so no dead index or palette entries.
+    expect(ids({ email: false, commentLeads: false })).not.toContain("email");
+    expect(ids({ email: false, commentLeads: false })).not.toContain("comment-leads");
+    expect(ids({ email: true, commentLeads: false })).toContain("email");
   });
 });
 
@@ -51,7 +65,8 @@ describe("where the web reads features", () => {
   });
 
   it("the API store reads every flag as off until GET /dashboard answers, so nothing shows and then vanishes", async () => {
-    const allOff = { invoices: false, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false };
+    // Every flag in the registry, off: a new flag joins this list without editing the test.
+    const allOff = Object.fromEntries(Object.keys(FEATURE_FLAGS).map((name) => [name, false])) as FeatureFlags;
     vi.stubGlobal("navigator", { onLine: true });
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
     let answer!: () => void;
@@ -87,6 +102,6 @@ describe("where the web reads features", () => {
     const store = new ApiStore();
     store.authenticate("actor", async () => "actor");
     await vi.waitFor(() => expect(store.getSnapshot().state).toBe("ready"));
-    expect(store.getSnapshot().features).toEqual({ invoices: false, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false });
+    expect(store.getSnapshot().features).toEqual({ invoices: false, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false, dealRead: false, dealsWorkspace: false, creatorKnowledge: false, instagramProfileSync: false, brandReview: false, postDetection: false, paymentDetection: false, draftQueue: false, revenueReports: false, leaveToMe: false, creatorPages: false, brandPage: false, brandShortlist: false, dockyPage: false, invoiceLinks: false });
   });
 });

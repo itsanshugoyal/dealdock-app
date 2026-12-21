@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { DEAL_TYPES, normalizeOfferAddOns, OfferAddOnsSchema, type OfferAddOns, type OfferDto, type PublicRateCard, type RateCardLinkResponse } from "@dealdock/core";
-import { createOffer, deleteOffer, getPublicRateCard, listOffers, setRateCardToken, updateOffer } from "@dealdock/db";
+import { createOffer, deleteOffer, getPublicRateCard, listOffers, setRateCardStats, setRateCardToken, updateOffer } from "@dealdock/db";
+import { FEATURE_DISABLED, isFeatureEnabled } from "../feature-flags";
 import { requireAuth } from "../auth";
 import { IgAccountId, requirePermission, requireWritable } from "../guards";
 
@@ -55,6 +56,7 @@ const PatchBody = OfferFields.partial()
   .refine((patch) => Object.keys(patch).length > 0, "Nothing to update")
   .refine(priceOrdered, PRICE_ORDER)
   .refine(brandAddOns, BRAND_ONLY);
+const RateCardStatsBody = z.object({ show: z.boolean() }).strict();
 const RateCardBody = z.object({ igAccountId: IgAccountId });
 
 const WRITE = [requireAuth, requireWritable, requirePermission("manage_settings")];
@@ -86,6 +88,16 @@ export async function offerRoutes(app: FastifyInstance) {
     return (await setRateCardToken(req.auth!.orgId, req.auth!.seatId, parsed.data.igAccountId, newRateCardToken())) satisfies RateCardLinkResponse;
   });
 
+  /** Media kit (flag instagramProfileSync): show or hide the creator's Instagram numbers on their rate card. */
+  app.put("/offers/rate-card/:igAccountId/stats", { preHandler: WRITE }, async (req, reply) => {
+    if (!isFeatureEnabled("instagramProfileSync")) return reply.code(404).send(FEATURE_DISABLED);
+    const params = RateCardBody.safeParse(req.params);
+    const body = RateCardStatsBody.safeParse(req.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_body" });
+    await setRateCardStats(req.auth!.orgId, req.auth!.seatId, params.data.igAccountId, body.data.show);
+    return { igAccountId: params.data.igAccountId, show: body.data.show };
+  });
+
   /** Turn the link off: it reads "not found" from then on. */
   app.delete("/offers/rate-card/:igAccountId", { preHandler: WRITE }, async (req, reply) => {
     const parsed = RateCardBody.safeParse(req.params);
@@ -101,7 +113,7 @@ export async function offerRoutes(app: FastifyInstance) {
    */
   app.get("/public/rate-cards/:token", { logLevel: "silent" }, async (req, reply) => {
     const { token } = req.params as { token: string };
-    const card = RATE_CARD_TOKEN.test(token) ? await getPublicRateCard(token) : null;
+    const card = RATE_CARD_TOKEN.test(token) ? await getPublicRateCard(token, { stats: isFeatureEnabled("instagramProfileSync"), page: isFeatureEnabled("brandPage"), knowledge: isFeatureEnabled("creatorKnowledge") }) : null;
     reply.header("cache-control", "no-store").header("x-robots-tag", "noindex, nofollow");
     if (!card) return reply.code(404).send({ error: "not_found" });
     return card satisfies PublicRateCard;

@@ -102,16 +102,16 @@ describe("recording a deal agreed outside DealDock", () => {
   const input = { seatId: "seat_1", igAccountId: "ig_1", counterpartyHandle: " @glowco ", title: "Reel", dealType: "brand" as const, amountMinor: 5_000_000, idempotencyKey: "deal-key-0123456789" };
 
   /** A transaction that finds `account` and writes one deal row. */
-  function fakeDb(account: Account | null) {
+  function fakeDb(account: Account | null, instagramAccounts = 1) {
     const row = {
       id: "deal_1", threadId: null, igAccountId: "ig_1", counterpartyHandle: "@glowco", counterpartyName: null, title: "Reel", dealType: "brand",
       amountMinor: 5_000_000n, currencyCode: "INR", stage: "agreed", terms: {}, agreedAt: now, dueAt: null, invoicedAt: null, paidAt: null,
       receivedMinor: null, tdsMinor: null, idempotencyKey: input.idempotencyKey, createdAt: now, updatedAt: now, thread: null, invoices: [], ledgerEntries: [],
-      usageHandledAt: null, renewalHandledAt: null,
+      usageHandledAt: null, renewalHandledAt: null, cancelReason: null, cancelledAt: null,
     };
     const tx = {
       thread: { findFirst: vi.fn(), update: vi.fn() },
-      igAccount: { findFirst: vi.fn(async () => account) },
+      igAccount: { findFirst: vi.fn(async () => account), count: vi.fn(async () => instagramAccounts) },
       organization: { findUnique: vi.fn(async () => ({ currencyCode: "INR" })) },
       deal: { createMany: vi.fn(async () => ({ count: 1 })), findUniqueOrThrow: vi.fn(async () => row) },
       auditLog: { create: vi.fn(async () => ({})) },
@@ -119,6 +119,12 @@ describe("recording a deal agreed outside DealDock", () => {
     Object.assign(prisma, { seat: { findFirst: async () => ({ id: "seat_1", role: "creator" }) }, $transaction: (run: (client: typeof tx) => unknown) => run(tx) });
     return tx;
   }
+
+  it("takes the Gmail inbox of a creator with no Instagram as their creator account", async () => {
+    const tx = fakeDb({ id: "inbox_1", platform: "email", ownerAccountId: null } as Account, 0);
+    expect(await createDeal(asOrgId("org_1"), { ...input, igAccountId: "inbox_1" })).toMatchObject({ threadId: null });
+    expect(tx.deal.createMany).toHaveBeenCalledWith(expect.objectContaining({ data: [expect.objectContaining({ igAccountId: "inbox_1" })] }));
+  });
 
   it("stores the creator account and counterparty, and never looks up or closes a thread", async () => {
     const tx = fakeDb(creator);
@@ -132,6 +138,7 @@ describe("recording a deal agreed outside DealDock", () => {
   it("refuses an email inbox, an account outside the org, and a missing creator or counterparty, before writing", async () => {
     const cases: Array<[Account | null, Partial<typeof input>, string]> = [
       [{ id: "inbox_1", platform: "email", ownerAccountId: "ig_1" }, {}, "creator_account_required"],
+      // An inbox left without its owner, in a workspace that has Instagram.
       [{ id: "inbox_2", platform: "email", ownerAccountId: null }, {}, "creator_account_required"],
       [null, {}, "ig_account_not_in_org"],
       [creator, { igAccountId: undefined }, "ig_account_required"],

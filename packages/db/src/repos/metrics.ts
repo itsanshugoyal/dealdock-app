@@ -22,17 +22,20 @@ type LeakScanTotals = Omit<LeakScanSummary, "status">;
  * estimate. Unanswered means the creator never replied in that thread.
  */
 export async function leakScanTotals(orgId: OrgId): Promise<LeakScanTotals> {
-  const [scannedCount, top] = await Promise.all([
+  const [scannedCount, rows] = await Promise.all([
     prisma.classification.count({ where: { orgId, source: "leak_scan" } }),
-    // One row per thread (DISTINCT ON), then the totals over every such
-    // thread (window aggregates run before LIMIT) beside the largest three.
+    // One row per thread (DISTINCT ON); then, from that one snapshot, the
+    // largest three ("top") and the totals per label ("label"), whose sums
+    // are the reveal's count and total, so the parts always add up.
     prisma.$queryRaw<Array<{
-      threadId: string;
-      handle: string;
+      kind: "top" | "label";
+      rank: number;
+      threadId: string | null;
+      handle: string | null;
       label: ClassificationLabel;
       valueMaxMinor: bigint | null;
-      commerceCount: number;
-      totalMinMinor: bigint;
+      count: number | null;
+      total: bigint | null;
     }>>`
       WITH opportunity AS (
         SELECT DISTINCT ON (m."threadId")
@@ -47,25 +50,37 @@ export async function leakScanTotals(orgId: OrgId): Promise<LeakScanTotals> {
           AND t."lastOutboundAt" IS NULL
         ORDER BY m."threadId", m."sentAt" DESC, c."id" DESC
       )
-      SELECT "threadId", "handle", "label", "valueMaxMinor",
-        (count(*) OVER ())::int AS "commerceCount",
-        (sum("valueMinMinor") OVER ())::bigint AS "totalMinMinor"
+      SELECT 'top' AS "kind", "rank", "threadId", "handle", "label", "valueMaxMinor", NULL::int AS "count", NULL::bigint AS "total"
+      FROM (
+        SELECT *, (row_number() OVER (ORDER BY COALESCE("valueMaxMinor", 0) DESC, "sentAt" DESC, "id" DESC))::int AS "rank"
+        FROM opportunity
+      ) ranked
+      WHERE "rank" <= 3
+      UNION ALL
+      SELECT 'label', 0, NULL, NULL, "label", NULL, count(*)::int, sum("valueMinMinor")::bigint
       FROM opportunity
-      ORDER BY COALESCE("valueMaxMinor", 0) DESC, "sentAt" DESC, "id" DESC
-      LIMIT 3`,
+      GROUP BY "label"`,
   ]);
-  const totalMinMinor = top[0] ? Number(top[0].totalMinMinor) : 0;
+  const byLabel = rows
+    .filter((row) => row.kind === "label")
+    .map((row) => ({ label: row.label, count: row.count ?? 0, totalMinMinor: minorUnitsToNumber(row.total ?? 0n, "leak_scan_value") }))
+    .sort((a, b) => b.totalMinMinor - a.totalMinMinor || b.count - a.count || a.label.localeCompare(b.label));
+  const totalMinMinor = byLabel.reduce((sum, row) => sum + row.totalMinMinor, 0);
   if (!Number.isSafeInteger(totalMinMinor)) throw new Error("leak_scan_total_exceeds_javascript_safe_integer");
   return {
     scannedCount,
-    commerceCount: top[0]?.commerceCount ?? 0,
+    commerceCount: byLabel.reduce((sum, row) => sum + row.count, 0),
     totalMinMinor,
-    topThreads: top.map((row) => ({
-      threadId: row.threadId,
-      handle: row.handle,
-      label: row.label,
-      estValueMaxMinor: row.valueMaxMinor === null ? null : minorUnitsToNumber(row.valueMaxMinor, "leak_scan_value"),
-    })),
+    topThreads: rows
+      .filter((row) => row.kind === "top")
+      .sort((a, b) => a.rank - b.rank)
+      .map((row) => ({
+        threadId: row.threadId!,
+        handle: row.handle!,
+        label: row.label,
+        estValueMaxMinor: row.valueMaxMinor === null ? null : minorUnitsToNumber(row.valueMaxMinor, "leak_scan_value"),
+      })),
+    byLabel,
   };
 }
 
@@ -80,7 +95,11 @@ async function leakScanStatus(orgId: OrgId): Promise<LeakScanSummary["status"]> 
   // the UTC wall-clock timestamp(3) Prisma stores, whatever the session zone.
   const settled = new Date(Date.now() - LEAK_SCAN_SETTLE_MS);
   const accounts = await prisma.$queryRaw<Array<{ completed: boolean; pending: boolean }>>`
-    SELECT a."leakScanCompletedAt" IS NOT NULL AS "completed",
+    SELECT a."leakScanCompletedAt" IS NOT NULL
+        -- A Gmail inbox's history arrives through its first sync, which sets the cursor when it has pulled all 30 days.
+        AND (a."platform" <> 'email' OR EXISTS (
+          SELECT 1 FROM "IngestionCheckpoint" k WHERE k."igAccountId" = a."id" AND k."syncCursor" IS NOT NULL
+        )) AS "completed",
       EXISTS (
         SELECT 1 FROM "OutboxEvent" o
         WHERE o."orgId" = a."orgId"
@@ -111,11 +130,15 @@ export async function getLeakScanSummary(orgId: OrgId): Promise<LeakScanSummary>
 
 /** A Leak Scan was queued for this account: the reveal reads "running" until it settles. */
 export async function markLeakScanStarted(orgId: OrgId, igAccountId: string) {
-  const started = await prisma.igAccount.updateMany({
+  const account = await prisma.igAccount.findFirst({ where: { id: igAccountId, orgId }, select: { platform: true, connectedAt: true } });
+  if (!account) throw new DomainError("ig_account_not_in_org", 404);
+  // A Gmail inbox pulls its last 30 days as soon as it connects (email-sync.ts):
+  // that history is this scan's, so the scan counts from the connection.
+  const startedAt = account.platform === "email" ? account.connectedAt : new Date();
+  await prisma.igAccount.updateMany({
     where: { id: igAccountId, orgId },
-    data: { leakScanStartedAt: new Date(), leakScanCompletedAt: null },
+    data: { leakScanStartedAt: startedAt, leakScanCompletedAt: null },
   });
-  if (!started.count) throw new DomainError("ig_account_not_in_org", 404);
 }
 
 /** The scan has queued all of its history; classification may still be catching up. */

@@ -126,6 +126,35 @@ describe.runIf(enabled)("invoices", () => {
     expect(await prisma.auditLog.count({ where: { orgId: org, action: { in: ["invoice.created", "invoice.paid", "invoice.voided"] } } })).toBe(5);
   });
 
+  it("numbers a draft only when it is issued, in the order issued, so the series has no gap (Revenue RF5)", async () => {
+    const { org, seatId, igAccountId, deal, nonce } = await setup("drafts-a");
+    await db.upsertBillingProfile(org, seatId, undefined, profile);
+    const other = (suffix: string) => db.createDeal(org, { seatId, igAccountId, counterpartyHandle: `brand-${suffix}`, title: `Reel ${suffix}`, dealType: "brand", amountMinor: 6_000_000, idempotencyKey: `${nonce}-deal-${suffix}` });
+    const [tea, nomad] = [await other("tea"), await other("nomad")];
+    const saved = [
+      await db.createInvoice(org, deal.id, seatId, { kind: "full", billTo: glow, draft: true }),
+      await db.createInvoice(org, tea.id, seatId, { kind: "full", billTo: glow, draft: true }),
+      await db.createInvoice(org, nomad.id, seatId, { kind: "full", billTo: glow, draft: true }),
+    ];
+    expect(saved.map((invoice) => [invoice.number, invoice.status, invoice.sentAt])).toEqual([[null, "draft", null], [null, "draft", null], [null, "draft", null]]);
+    // A draft leaves its deal agreed, and a draft thrown away consumed no number.
+    expect((await db.getDeal(org, deal.id))?.stage).toBe("agreed");
+    await db.deleteDraftInvoice(org, saved[2]!.id, seatId);
+    // Issued in the opposite order to how they were saved: numbered in the order issued.
+    const second = await db.issueInvoice(org, saved[1]!.id, seatId);
+    const first = await db.issueInvoice(org, saved[0]!.id, seatId);
+    expect(second.number).toMatch(/^RIYA-\d{4}-\d{2}-001$/);
+    expect(first.number).toMatch(/^RIYA-\d{4}-\d{2}-002$/);
+    expect((await db.getDeal(org, deal.id))?.stage).toBe("invoiced");
+    const later = await db.createInvoice(org, nomad.id, seatId, { kind: "full", billTo: glow });
+    expect(later.number).toMatch(/^RIYA-\d{4}-\d{2}-003$/);
+    await expect(db.issueInvoice(org, first.id, seatId)).rejects.toMatchObject({ status: 409 });
+    await expect(db.deleteDraftInvoice(org, first.id, seatId)).rejects.toMatchObject({ status: 409 });
+    // Mark as sent once; a copied reminder counts.
+    expect((await db.markInvoiceSent(org, first.id, seatId)).sentAt).not.toBeNull();
+    expect(await db.markInvoiceReminded(org, first.id, seatId, "copied")).toMatchObject({ remindCount: 1, lastRemindedVia: "copied" });
+  });
+
   it("exports under a LUT without tax, and keeps every invoice inside its org", async () => {
     const a = await setup("invoices-b");
     const foreign = await setup("invoices-foreign");
@@ -149,5 +178,46 @@ describe.runIf(enabled)("invoices", () => {
     // A deleted deal takes its invoices out of sight.
     await db.deleteDeal(a.org, a.deal.id, a.seatId);
     expect(await db.getInvoice(a.org, exported.id)).toBeNull();
+  });
+
+  it("keeps an invoice open on a cancelled deal when the person asks for it, and still takes its payment", async () => {
+    const { org, seatId, deal, nonce } = await setup("invoices-keep");
+    await db.upsertBillingProfile(org, seatId, undefined, profile);
+    const invoice = await db.createInvoice(org, deal.id, seatId, { kind: "advance", billTo: glow });
+    // The choice belongs to cancelling only.
+    await expect(db.updateDeal(org, deal.id, seatId, { title: "Reel for Glow Co", keepInvoices: true })).rejects.toMatchObject({ status: 400 });
+    const cancelled = await db.updateDeal(org, deal.id, seatId, { stage: "cancelled", keepInvoices: true, cancelReason: "They moved the launch" });
+    expect(cancelled).toMatchObject({ stage: "cancelled", invoices: [{ id: invoice.id, status: "issued" }] });
+    // What they still pay counts as earned; the deal stays cancelled.
+    const paid = await db.markInvoicePaid(org, invoice.id, seatId, { idempotencyKey: `${nonce}-kept-paid` });
+    expect(paid).toMatchObject({ invoice: { status: "paid" }, deal: { stage: "cancelled" } });
+    expect((await db.getLedger(org)).entries.map((entry) => entry.amountMinor)).toEqual([invoice.subtotalMinor]);
+  });
+
+  it("opens an invoice by its private link only while the link is on, and never writes the token down elsewhere", async () => {
+    const { org, seatId, deal, nonce } = await setup("invoices-link");
+    const foreign = await setup("invoices-link-foreign");
+    await db.upsertBillingProfile(org, seatId, undefined, profile);
+    const invoice = await db.createInvoice(org, deal.id, seatId, { kind: "full", billTo: glow });
+    expect(invoice.linkToken ?? null).toBeNull();
+    const token = `tok-${nonce}`;
+    await expect(db.setInvoiceLink(foreign.org, invoice.id, foreign.seatId, token)).rejects.toMatchObject({ status: 404 });
+    expect((await db.setInvoiceLink(org, invoice.id, seatId, token)).linkToken).toBe(token);
+    // Asking again keeps the link already sent to the brand.
+    expect((await db.setInvoiceLink(org, invoice.id, seatId, `other-${nonce}`)).linkToken).toBe(token);
+    expect((await db.getInvoiceByLink(token))?.id).toBe(invoice.id);
+    expect(await db.getInvoiceByLink(`other-${nonce}`)).toBeNull();
+    // The token opens the invoice, so neither the audit log nor the export holds it.
+    expect(JSON.stringify(await prisma.auditLog.findMany({ where: { orgId: org } }))).not.toContain(token);
+    expect(JSON.stringify(await db.exportOrgArchive(org), (_, value) => (typeof value === "bigint" ? String(value) : value))).not.toContain(token);
+
+    expect((await db.setInvoiceLink(org, invoice.id, seatId, null)).linkToken ?? null).toBeNull();
+    expect(await db.getInvoiceByLink(token)).toBeNull();
+    await db.setInvoiceLink(org, invoice.id, seatId, `next-${nonce}`);
+    await db.updateDeal(org, deal.id, seatId, { stage: "cancelled", keepInvoices: true });
+    await db.deleteDeal(org, deal.id, seatId);
+    expect(await db.getInvoiceByLink(`next-${nonce}`)).toBeNull();
+    const actions = await prisma.auditLog.findMany({ where: { orgId: org, entityId: invoice.id, action: { startsWith: "invoice.link" } }, orderBy: { createdAt: "asc" }, select: { action: true } });
+    expect(actions.map((row) => row.action)).toEqual(["invoice.link_created", "invoice.link_turned_off", "invoice.link_created"]);
   });
 });

@@ -41,7 +41,7 @@ test.describe("live product critical path", () => {
     const beforeResponse = await page.request.get("/api/dev/dashboard");
     expect(beforeResponse.ok()).toBeTruthy();
     const before = await beforeResponse.json() as { mtdRecoveredMinor: number; mtdDealCount: number };
-    await page.getByRole("button", { name: "Record a deal", exact: true }).click();
+    await page.getByRole("button", { name: "Record deal", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Record a deal" });
     await expect(sheet).toBeVisible();
     await sheet.getByLabel("What", { exact: true }).fill("E2E brand collaboration");
@@ -63,8 +63,11 @@ test.describe("live product critical path", () => {
     await expect(page.getByTestId("mtd-recovered")).toHaveText(formatMoneyExact(dashboard.mtdRecoveredMinor, { currency: "INR", locale: "en-IN" }));
     await page.goto("/ledger");
     await expect(page.getByRole("heading", { name: "Revenue", exact: true })).toBeVisible();
-    await expect(page.getByText(`@e2e.${testInfo.project.name}`, { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: `Edit sale for e2e.${testInfo.project.name}` }).click();
+    // A table row on a desk, a card on a phone: either opens the sale, and Edit sale is there.
+    const sale = page.getByTestId("sale-row").or(page.getByTestId("sale-card")).filter({ visible: true, hasText: `e2e.${testInfo.project.name}` });
+    await expect(sale).toContainText("₹1,200.50");
+    await sale.click();
+    await page.getByRole("button", { name: "Edit sale", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Edit sale" });
     await expect(editor.getByLabel("Amount")).toHaveValue("1200.50");
     const note = `Browser note ${testInfo.project.name}`;
@@ -80,9 +83,11 @@ test.describe("live product critical path", () => {
   });
 
   test("mobile settings exposes real data controls without accessibility violations", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/settings#data");
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your data" })).toBeVisible();
+    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    await page.goto("/settings#notifications");
     await expect(page.getByText("Push notifications are not configured or supported on this device.")).toBeVisible();
     await expect(page.getByRole("button", { name: /Enable notifications on this device|Enable or reconnect this device/ })).toHaveCount(0);
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);

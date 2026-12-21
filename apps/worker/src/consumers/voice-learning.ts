@@ -70,7 +70,7 @@ export async function learnFromSend(data: z.infer<typeof VoiceLearnJob>, now = n
   const appliedRuleIds = ruleIdsOf(draft.generationContext);
   const result = await applyVoiceLearning(
     orgId,
-    draft.thread.igAccountId,
+    draft.voiceAccountId,
     {
       draftId: draft.id,
       editSignals: {
@@ -83,7 +83,7 @@ export async function learnFromSend(data: z.infer<typeof VoiceLearnJob>, now = n
     now
   );
   if (result.outcome !== "applied") return { outcome: result.outcome };
-  const distilled = await distillIfDue(orgId, draft.thread.igAccountId, now);
+  const distilled = await distillIfDue(orgId, draft.voiceAccountId, now);
   return { outcome: result.outcome, changed: result.changed, signals: analysis.signals.length, distilled };
 }
 

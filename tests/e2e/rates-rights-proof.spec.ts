@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { owedConversation } from "./revenue-rows";
 
 // Fictional demo data only: offers, links, deals and results live in the browser, never against the real API.
 test.describe("rates, rights and proof in the demo", () => {
@@ -14,27 +15,38 @@ test.describe("rates, rights and proof in the demo", () => {
   const dayText = (days: number) => new Intl.DateTimeFormat("en-IN", { timeZone: ZONE, day: "numeric", month: "short" }).format(Date.now() + days * DAY);
 
   async function noOverflow(page: Page) {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
+  /** One of Docky's finds on Today, by its title; See all shows any past the first three. */
+  /** Today's finds show one open at a time (guide 06 · A): this opens the usage find from its line when another is open. */
+  async function usageFind(page: Page, title: string) {
+    const finds = page.locator("#finds");
+    await expect(finds.getByRole("heading", { name: /things? I found/ })).toBeVisible({ timeout: 30_000 });
+    const open = finds.getByRole("article", { name: title });
+    if (!(await open.count())) {
+      const seeAll = finds.getByRole("button", { name: /^See all/ });
+      if ((await seeAll.count()) && (await seeAll.getAttribute("aria-expanded")) === "false") await seeAll.click();
+      await finds.getByRole("button", { name: `Open: ${title}` }).click();
+    }
+    await expect(open).toBeVisible();
+    return open;
+  }
   /** TeaLeaf's conversation: an invoiced deal for 1 reel + 2 stories, both delivered. */
   async function openTeaLeaf(page: Page) {
     await page.goto("/ledger");
-    // Straight to its address: a first visit to a route can still be compiling on a development server.
-    const href = await page.locator("#owed").getByRole("link", { name: "@tealeaf.co", exact: true }).getAttribute("href");
-    await page.goto(href!);
+    await owedConversation(page, "TeaLeaf");
     await expect(page.getByRole("heading", { level: 1, name: /TeaLeaf/ })).toBeVisible({ timeout: 30_000 });
     return page.getByRole("article", { name: "Winter blend reel + 2 stories" });
   }
-  /** Edit the TeaLeaf deal's terms under "More terms". */
+  /** Edit the TeaLeaf deal's terms in the drawer's Terms group. */
   async function editTerms(page: Page, fill: (sheet: ReturnType<Page["getByRole"]>) => Promise<void>) {
     const card = await openTeaLeaf(page);
     await card.getByRole("button", { name: "More for Winter blend reel + 2 stories" }).click();
     await page.getByRole("menuitem", { name: "Edit deal" }).click();
     const sheet = page.getByRole("dialog", { name: "Edit deal" });
-    await sheet.getByText("More terms", { exact: true }).click();
     await fill(sheet);
     await sheet.getByRole("button", { name: "Save", exact: true }).click();
     await expect(sheet).toBeHidden();
@@ -97,23 +109,25 @@ test.describe("rates, rights and proof in the demo", () => {
   test("a usage end date brings a Today reminder that drafts the renewal, and Done clears it", async ({ page }) => {
     test.setTimeout(240_000);
     await editTerms(page, async (sheet) => {
+      await sheet.getByRole("radio", { name: "Ads too" }).click();
       await sheet.getByLabel("Usage, optional").fill("Paid ads, 3 months");
       await sheet.getByLabel("Usage ends").fill(dayInput(5));
     });
 
     await page.goto("/");
-    const rights = page.locator("#rights");
-    const reminder = `@tealeaf.co's usage rights on 1 reel and 2 stories end ${dayText(5)}`;
-    await expect(rights.getByText(reminder)).toBeVisible();
+    const reminder = `TeaLeaf's usage rights on 1 reel and 2 stories end ${dayText(5)}`;
+    const rights = await usageFind(page, reminder);
+    await expect(rights.getByRole("heading", { name: reminder })).toBeVisible();
     await noOverflow(page);
     await noAxeViolations(page);
+    // One find is open at a time, and its button is the card's only one for it.
     await rights.getByRole("link", { name: `Draft renewal: ${reminder}` }).click();
     // A first visit to the conversation route can still be compiling on a development server.
     await page.waitForURL(/\/thread\//, { timeout: 60_000 });
 
-    // The window to TeaLeaf closed long ago: the note is drafted to copy into Instagram.
     await expect(page.getByText("Usage rights", { exact: true })).toBeVisible({ timeout: 30_000 });
-    const note = page.getByLabel("Edit before copying");
+    // TeaLeaf wrote minutes ago in the demo, so its window is open and the note is a draft to review and send; a closed window shows it to copy instead.
+    const note = page.getByLabel(/^(Review and edit before sending|Edit before copying)$/);
     await expect(note).toHaveValue(new RegExp(`usage rights for 1 reel and 2 stories end on ${dayText(5)}\\.`));
     // No usage price is set yet, so it asks how long instead of naming one.
     await expect(note).toHaveValue(/how long would you like to extend for\? I'll confirm the price\./);
@@ -121,13 +135,18 @@ test.describe("rates, rights and proof in the demo", () => {
     await expect(page).not.toHaveURL(/usage=/);
 
     await page.goto("/");
-    await page.locator("#rights").getByRole("button", { name: `Done: ${reminder}` }).click();
-    await expect(page.locator("#rights")).toHaveCount(0);
+    // Done sits beside Draft renewal, and comes with Undo.
+    const done = await usageFind(page, reminder);
+    await done.getByRole("button", { name: `Done: ${reminder}` }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Today won't remind you about these usage rights again." }).getByRole("button", { name: "Undo" })).toBeVisible();
+    // GlowTonic's ad rights also end soon in the demo, so only TeaLeaf's reminder must be gone.
+    await expect(page.locator('#finds [data-find="usage"]').filter({ hasText: "TeaLeaf" })).toHaveCount(0);
   });
 
   test("an exclusivity shows on another brand's conversation for the same creator, and only there", async ({ page }) => {
     test.setTimeout(240_000);
     await editTerms(page, async (sheet) => {
+      await sheet.getByRole("radio", { name: "Agreed", exact: true }).click();
       await sheet.getByLabel("Exclusivity, optional").fill("No other tea brands");
       await sheet.getByLabel("Exclusivity ends").fill(dayInput(20));
     });
@@ -135,7 +154,8 @@ test.describe("rates, rights and proof in the demo", () => {
     await page.goto("/thread/t-kesar");
     await expect(page.getByRole("heading", { level: 1, name: /Kesar/ })).toBeVisible({ timeout: 30_000 });
     const warning = page.getByRole("note").filter({ hasText: "You agreed to exclusivity" });
-    await expect(warning).toHaveText(`You agreed to exclusivity with @tealeaf.co until ${dayText(20)}: ‘No other tea brands’. Check this brand doesn't compete.`);
+    // What to do first, then why (Inbox guide 08): the bold line leads.
+    await expect(warning).toHaveText(`Check this brand doesn't compete. You agreed to exclusivity with @tealeaf.co until ${dayText(20)}: ‘No other tea brands’.`);
     await noOverflow(page);
     await noAxeViolations(page);
 
@@ -167,7 +187,8 @@ test.describe("rates, rights and proof in the demo", () => {
 
     // A week after posting, Today asks for the numbers and opens the deal's posts.
     await page.goto("/");
-    const due = page.locator("#rights").getByRole("button", { name: /Add results for 1 reel for @tealeaf\.co/ });
+    const results = await usageFind(page, "Add results for 1 reel for TeaLeaf");
+    const due = results.getByRole("button", { name: "Add results for 1 reel for TeaLeaf", exact: true });
     await expect(due).toBeVisible();
     await due.click();
     const sheet = page.getByRole("dialog", { name: "Posts and results" });
@@ -181,7 +202,8 @@ test.describe("rates, rights and proof in the demo", () => {
     await expect(sheet.getByRole("button", { name: "Copy results" })).toBeVisible();
     await noOverflow(page);
     await sheet.getByRole("button", { name: "Close" }).first().click();
-    await expect(page.locator("#rights")).toHaveCount(0);
+    // Pune Run Expo's Reel 1 also has results due in the demo, so only TeaLeaf's request must be gone.
+    await expect(page.locator('#finds [data-find="results"]').filter({ hasText: "TeaLeaf" })).toHaveCount(0);
 
     // The invoice the brand pays from carries the proof.
     const invoiceCard = await openTeaLeaf(page);

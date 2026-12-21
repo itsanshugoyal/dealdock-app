@@ -5,7 +5,7 @@ import { Check, Ellipsis, type LucideIcon } from "lucide-react";
 import { ariaShortcut } from "./button";
 import { cx } from "./cx";
 import { Kbd } from "./kbd";
-import { usePopover } from "./popover";
+import { usePopover, type Side } from "./popover";
 
 export interface MenuItem {
   label: string;
@@ -16,6 +16,10 @@ export interface MenuItem {
   disabled?: boolean;
   /** Radio-style items (e.g. theme) show a check and expose aria-checked. */
   checked?: boolean;
+  /** Before the words, in place of an icon (a creator's face). */
+  leading?: ReactNode;
+  /** After the words, to the right and quiet (a count, an amount). */
+  note?: ReactNode;
 }
 
 /**
@@ -23,19 +27,21 @@ export interface MenuItem {
  * arrow keys, Home/End, type-ahead, Escape returns focus to the trigger.
  * Destructive items sit last, separated by a hairline.
  */
-export function Menu({ label, items, icon: Icon = Ellipsis, align = "end", trigger, header, className }: {
+export function Menu({ label, items, icon: Icon = Ellipsis, align = "end", side = "bottom", trigger, header, className }: {
   /** Accessible name of the trigger and the menu ("More actions for @nykaa"). */
   label: string;
   items: MenuItem[];
   icon?: LucideIcon;
   align?: "start" | "end";
+  /** "right" opens beside the trigger, as from the desk's rail. */
+  side?: Side;
   /** Custom trigger content; receives the props that wire it to the popover. */
   trigger?: (props: ReturnType<typeof usePopover>["triggerProps"] & { "aria-haspopup": "menu"; "aria-label"?: string }) => ReactNode;
   /** Non-interactive caption at the top (e.g. workspace + role). */
   header?: ReactNode;
   className?: string;
 }) {
-  const popover = usePopover(align);
+  const popover = usePopover(align, side);
   const list = useRef<HTMLDivElement>(null);
   const safe = items.filter((item) => !item.destructive);
   const destructive = items.filter((item) => item.destructive);
@@ -72,8 +78,10 @@ export function Menu({ label, items, icon: Icon = Ellipsis, align = "end", trigg
       )}
       onClick={() => { popover.close(); item.onSelect(); }}
     >
+      {item.leading}
       {item.icon && <item.icon size={16} className="shrink-0" />}
-      <span className="flex-1">{item.label}</span>
+      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {item.note && <>{" "}<span className="shrink-0 text-caption tabular-nums text-ink-3">{item.note}</span></>}
       {item.checked && <Check size={16} className="shrink-0 text-ink-2" />}
       {item.kbd && <Kbd keys={item.kbd} />}
     </button>

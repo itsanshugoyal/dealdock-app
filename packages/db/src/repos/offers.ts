@@ -1,10 +1,11 @@
 import { Prisma, type Offer } from "@prisma/client";
-import { DomainError, normalizeOfferAddOns, type CurrencyCode, type OfferAddOns, type OfferDto, type OfferInput, type PublicRateCard, type RateCardLinkResponse } from "@dealdock/core";
+import { dayIn, DomainError, normalizeOfferAddOns, offersForCreator, parseBrandPage, parseInstagramProfile, parseKnowledge, publicBrandPage, type CurrencyCode, type OfferAddOns, type OfferDto, type OfferInput, type PublicBrandPage, type PublicRateCard, type PublicRateCardStats, type RateCardLinkResponse } from "@dealdock/core";
 import { prisma } from "../client";
-import type { OrgId } from "../org-id";
+import { asOrgId, type OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
 import { minorUnitsToNumber } from "../money";
 import { requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
+import { listDeals } from "./deals";
 
 /**
  * Offers & rate card (F3): draft context and estimate seeds. Prices are
@@ -177,10 +178,10 @@ export async function setRateCardToken(orgId: OrgId, seatId: string, igAccountId
  * active offers that apply to that creator, theirs and workspace-wide. Null
  * when the link is off, rotated or the account was disconnected.
  */
-export async function getPublicRateCard(token: string): Promise<PublicRateCard | null> {
+export async function getPublicRateCard(token: string, opts: { stats?: boolean; page?: boolean; knowledge?: boolean } = {}, now = new Date()): Promise<PublicRateCard | null> {
   const account = await prisma.igAccount.findUnique({
     where: { rateCardToken: token },
-    select: { id: true, orgId: true, handle: true, status: true, org: { select: { currencyCode: true, locale: true } } },
+    select: { id: true, orgId: true, handle: true, status: true, rateCardStats: true, instagramProfile: true, knowledge: true, brandPage: true, org: { select: { currencyCode: true, locale: true, timezone: true } } },
   });
   if (!account || account.status === "disconnected") return null;
   const offers = await prisma.offer.findMany({
@@ -192,14 +193,49 @@ export async function getPublicRateCard(token: string): Promise<PublicRateCard |
     handle: account.handle,
     currencyCode: account.org.currencyCode as CurrencyCode,
     locale: account.org.locale,
-    offers: offers.map((row) => {
+    // A creator's own price for a shared offer replaces the shared one (core offersForCreator).
+    offers: offersForCreator(offers, account.id).map((row) => {
       const offer = toDto(row);
       return {
         name: offer.name, dealType: offer.dealType, priceMinMinor: offer.priceMinMinor, priceMaxMinor: offer.priceMaxMinor,
         details: offer.details, link: offer.link, availability: offer.availability, addOns: offer.addOns ?? null,
       };
     }),
+    // Media kit (flag instagramProfileSync): only what the creator chose to show, from the stored profile.
+    ...(opts.stats ? { stats: rateCardStatsOf(account.rateCardStats, account.instagramProfile) } : {}),
+    // What brands see (flag brandPage): nothing until the creator's side has picked something.
+    ...(opts.page && account.brandPage !== null ? { page: await brandPageOf(asOrgId(account.orgId), account, opts.knowledge ?? false, account.org.timezone, now) } : {}),
   };
+}
+
+async function brandPageOf(orgId: OrgId, account: { id: string; knowledge: unknown; brandPage: unknown }, withKnowledge: boolean, timeZone: string, now: Date): Promise<PublicBrandPage> {
+  const knowledge = withKnowledge ? parseKnowledge(account.knowledge) : null;
+  return publicBrandPage({
+    page: parseBrandPage(account.brandPage), deals: await listDeals(orgId, { status: "all", igAccountId: account.id }), busy: knowledge?.busy ?? [],
+    niche: knowledge?.you.niche ?? null, city: knowledge?.you.city ?? null, today: dayIn(now, timeZone), timeZone,
+  });
+}
+
+function rateCardStatsOf(shown: boolean, stored: unknown): PublicRateCardStats | null {
+  const profile = shown ? parseInstagramProfile(stored) : null;
+  return profile
+    ? { followers: profile.followers, engagementPercent: profile.engagementPercent, avgLikes: profile.avgLikes, avgComments: profile.avgComments, postsPerWeek: profile.postsPerWeek, mediaCount: profile.mediaCount, fetchedAt: profile.fetchedAt }
+    : null;
+}
+
+/** Shows or hides the creator's Instagram numbers on their public rate card. */
+export async function setRateCardStats(orgId: OrgId, seatId: string, igAccountId: string, show: boolean): Promise<void> {
+  await requireIgAccountInOrg(orgId, igAccountId);
+  await prisma.$transaction(async (tx) => {
+    await tx.igAccount.update({ where: { id: igAccountId }, data: { rateCardStats: show } });
+    await writeAudit(tx, { orgId, seatId, action: show ? "rate_card.stats_shown" : "rate_card.stats_hidden", entityType: "ig_account", entityId: igAccountId, detail: {} });
+  });
+}
+
+/** Whether a creator's rate card shows their Instagram numbers. */
+export async function rateCardStatsShown(orgId: OrgId, igAccountId: string): Promise<boolean> {
+  const account = await prisma.igAccount.findFirst({ where: { id: igAccountId, orgId }, select: { rateCardStats: true } });
+  return account?.rateCardStats ?? false;
 }
 
 export async function deleteOffer(orgId: OrgId, seatId: string, offerId: string): Promise<void> {
