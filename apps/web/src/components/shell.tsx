@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { LucideProvider } from "lucide-react";
 import { ChartNoAxesCombined, CircleUser, Handshake, House, MessagesSquare, TriangleAlert, type LucideIcon } from "lucide-react";
@@ -35,10 +35,12 @@ const withDeals = (items: NavItem[], on: boolean) => (on ? [items[0]!, items[1]!
 
 /** Routes rendered without chrome. */
 const CHROMELESS = ["/onboarding", "/sign-in", "/sign-up"];
-/** Public pages, open without a session: rendered bare (proxy.ts lists the same routes). */
-const PUBLIC = ["/rates/", "/approve/", "/s/", "/invoice/"];
-/** Paddle's payment link, for payers who may be signed out (proxy.ts makes it public too). */
-const PUBLIC_EXACT = ["/pay"];
+/**
+ * Public pages, open without a session: rendered bare (proxy.ts lists the same routes). Matched on the route that
+ * rendered, not the address: signed-out visitors to / get /welcome through a rewrite, and the address stays /.
+ * approve, s and invoice are a brand's review link, a brand's shortlist and an invoice's private link.
+ */
+const PUBLIC = ["rates", "pay", "welcome", "approve", "s", "invoice"];
 /** Focused routes hide the phone tab bar (the conversation owns the bottom edge). */
 const NO_TABS = ["/thread", "/review"];
 /** The desk layout's routes: list and conversation panes that fill the window on large screens. */
@@ -58,8 +60,7 @@ function needsYouCount(threads: DemoThread[]): number {
  * with no navigation, palette or workspace data.
  */
 export function Shell({ children }: { children: ReactNode }) {
-  const pathname = usePathname() ?? "/";
-  if (PUBLIC.some((prefix) => pathname.startsWith(prefix)) || PUBLIC_EXACT.includes(pathname)) {
+  if (PUBLIC.includes(useSelectedLayoutSegment() ?? "")) {
     return <LucideProvider strokeWidth={1.9} size={20}>{children}<Toaster /></LucideProvider>;
   }
   return <AppShell>{children}</AppShell>;

@@ -9,7 +9,7 @@ import {
   saveClassification,
   isIgnoredHandle,
 } from "@dealdock/db";
-import { pipelineQueue, redisConnection } from "../connection";
+import { pipelineQueue, bullmqOptions } from "../connection";
 import { rethrowAsProviderRateLimit } from "../provider-rate-limit";
 import { replyDraftJobOptions } from "./drafting";
 import { routeClassification } from "./routing";
@@ -48,7 +48,7 @@ export function startClassificationWorker() {
   const notificationsQueue = pipelineQueue(QUEUES.notifications);
   const notifyMinFromEnv = notifyMinOverride();
   // Used only to pause this queue while the AI provider rate-limits us (one key serves every org).
-  const classificationQueue = new Queue(QUEUES.classification, { connection: redisConnection() });
+  const classificationQueue = new Queue(QUEUES.classification, { ...bullmqOptions() });
 
   const worker = new Worker(
     QUEUES.classification,
@@ -186,7 +186,7 @@ export function startClassificationWorker() {
 
       return { label: result.label, routedTo };
     },
-    { connection: redisConnection(), concurrency: 5 }
+    { ...bullmqOptions(), concurrency: 5 }
   );
 
   worker.on("failed", (job, err) => {

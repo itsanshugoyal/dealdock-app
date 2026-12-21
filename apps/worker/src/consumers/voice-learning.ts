@@ -29,7 +29,7 @@ import {
   refreshVoiceProfile,
   type OrgId,
 } from "@dealdock/db";
-import { PIPELINE_JOB_OPTIONS, redisConnection } from "../connection";
+import { PIPELINE_JOB_OPTIONS, bullmqOptions } from "../connection";
 
 export const VoiceLearnJob = z.object({ orgId: z.string(), draftId: z.string() });
 export const VoiceRefreshJob = z.object({ orgId: z.string(), igAccountId: z.string(), reason: z.string().optional() });
@@ -153,14 +153,15 @@ async function distillIfDue(orgId: OrgId, igAccountId: string, now: Date): Promi
  * re-seed the "samples" rules. Skipped without consent or below 3 usable
  * samples. Consent, history-scan and weekly refreshes also skip while
  * learning is paused; one the creator asked for (handed over by the API as
- * "manual") still re-measures the card then, but seeds no rules.
+ * "manual", or a style "rebuild") still re-measures the card then, but seeds
+ * no rules.
  */
 export async function refreshVoice(data: z.infer<typeof VoiceRefreshJob>, now = new Date()) {
   const result = await refreshVoiceProfile(
     asOrgId(data.orgId),
     data.igAccountId,
     {
-      mode: data.reason === "manual" ? "manual" : "automatic",
+      mode: data.reason === "manual" || data.reason === "rebuild" ? "manual" : "automatic",
       minSamples: MIN_VOICE_SAMPLES,
       plan: planVoiceRefresh,
       extract: (plan) => extractStyleCard(plan.extractionTexts),
@@ -187,7 +188,7 @@ export async function refreshVoice(data: z.infer<typeof VoiceRefreshJob>, now = 
  * with enough samples. Pure learning — no send capability, no Graph access.
  */
 export function startVoiceLearningWorker() {
-  const queue = new Queue(QUEUES.voiceLearning, { connection: redisConnection(), defaultJobOptions: PIPELINE_JOB_OPTIONS });
+  const queue = new Queue(QUEUES.voiceLearning, { ...bullmqOptions(), defaultJobOptions: PIPELINE_JOB_OPTIONS });
   void queue
     .upsertJobScheduler("voice-refresh-tick", { every: WEEK_MS }, { name: "voice-refresh-tick" })
     .catch((error: Error) => console.error(`voice refresh scheduler registration failed: ${error.message}`));
@@ -216,7 +217,7 @@ export function startVoiceLearningWorker() {
           throw new Error(`unknown voice-learning job: ${job.name}`);
       }
     },
-    { connection: redisConnection(), concurrency: 2 }
+    { ...bullmqOptions(), concurrency: 2 }
   );
   worker.on("failed", (job, err) => {
     console.error(`voice-learning job ${job?.id} (${job?.name}) failed: ${err.message}`);

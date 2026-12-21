@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getDraft: vi.fn(), profile: vi.fn(), count: vi.fn(), batch: vi.fn(), rules: vi.fn(),
-  corpus: vi.fn(), apply: vi.fn(), distill: vi.fn(), provider: vi.fn(),
+  corpus: vi.fn(), apply: vi.fn(), distill: vi.fn(), provider: vi.fn(), refresh: vi.fn(),
 }));
 
 vi.mock("@dealdock/db", () => ({
@@ -14,15 +14,17 @@ vi.mock("@dealdock/db", () => ({
   listVoiceRules: mocks.rules,
   loadVoiceCorpus: mocks.corpus,
   applyVoiceLearning: mocks.apply,
+  refreshVoiceProfile: mocks.refresh,
 }));
 vi.mock("@dealdock/ai", () => ({
   analyzeEdit: () => ({ kind: "edited", editRatio: 0.2, signals: [] }),
   editEvidence: () => [], draftScope: () => "all", planRuleUpdates: () => ({ upserts: [], deletes: [] }),
   distillEditRules: mocks.distill,
   configuredModelProvider: mocks.provider,
+  MIN_VOICE_SAMPLES: 3, planVoiceRefresh: vi.fn(), extractStyleCard: vi.fn(), composeStyleCard: vi.fn(), planSeedRules: vi.fn(),
 }));
 
-import { learnFromSend } from "../src/consumers/voice-learning";
+import { learnFromSend, refreshVoice } from "../src/consumers/voice-learning";
 
 const state = (excludedMessageIds: string[] = [], version = 1) => ({
   consent: { granted: true }, learningPaused: false, lastDistilledAt: null, excludedMessageIds, version,
@@ -115,5 +117,15 @@ describe("voice distillation privacy", () => {
     expect(await learnFromSend({ orgId: "org-a", draftId: "draft-a" })).toMatchObject({ distilled: false });
     expect(mocks.distill).not.toHaveBeenCalled();
     expect(mocks.apply).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("voice refresh", () => {
+  it("runs a style rebuild as the creator's own refresh, so a pause doesn't skip it", async () => {
+    mocks.refresh.mockReset().mockResolvedValue({ status: "refreshed", sampleCount: 3, seeded: 0 });
+    for (const [reason, mode] of [["rebuild", "manual"], ["manual", "manual"], ["weekly", "automatic"]] as const) {
+      await refreshVoice({ orgId: "org-a", igAccountId: "account-a", reason });
+      expect(mocks.refresh).toHaveBeenLastCalledWith("org-a", "account-a", expect.objectContaining({ mode }), expect.any(Date));
+    }
   });
 });

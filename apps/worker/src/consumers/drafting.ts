@@ -10,7 +10,7 @@ import {
   getDraftVoiceContext,
   isIgnoredHandle,
 } from "@dealdock/db";
-import { redisConnection } from "../connection";
+import { bullmqOptions } from "../connection";
 import { rethrowAsProviderRateLimit } from "../provider-rate-limit";
 
 export const DraftingJob = z.object({
@@ -49,7 +49,7 @@ export function replyDraftJobOptions(threadId: string): JobsOptions {
 export function startDraftingWorker() {
   const pipeline = createPipeline();
   // Used only to pause this queue while the AI provider rate-limits us.
-  const draftingQueue = new Queue(QUEUES.drafting, { connection: redisConnection() });
+  const draftingQueue = new Queue(QUEUES.drafting, { ...bullmqOptions() });
 
   const worker = new Worker(
     QUEUES.drafting,
@@ -105,7 +105,7 @@ export function startDraftingWorker() {
 
       return { draftId: draft.id, version: draft.version };
     },
-    { connection: redisConnection(), concurrency: 3 }
+    { ...bullmqOptions(), concurrency: 3 }
   );
 
   worker.on("failed", (job, err) => {

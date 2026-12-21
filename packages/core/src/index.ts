@@ -12,6 +12,7 @@ export * from "./reply-window";
 export * from "./deal-signals";
 export * from "./catalog";
 export * from "./nudges";
+export * from "./observability";
 export * from "./high-value";
 export * from "./speaking-voice";
 export * from "./audit-actions";
@@ -173,3 +174,8 @@ export const IngestionJob = z.object({
   threadSource: z.enum(["dm", "story", "reel", "ad", "link"]).optional(),
 });
 export type IngestionJob = z.infer<typeof IngestionJob>;
+
+/** Retention-queue job: delete one queued cloned voice at its speech vendor (VendorVoiceDeletion), retried with backoff. */
+export const VOICE_DELETION_JOB = "voice-deletion";
+export const VoiceDeletionJob = z.object({ deletionId: z.string().min(1) });
+export type VoiceDeletionJob = z.infer<typeof VoiceDeletionJob>;

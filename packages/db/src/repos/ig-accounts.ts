@@ -20,6 +20,8 @@ export async function connectGraphAccount(
     accessToken: string;
     /** Seconds; null = never expires (Unified Login system-user token); unset = Instagram Login's 60 days. */
     expiresIn?: number | null;
+    /** The id Meta's deauthorize / data-deletion callbacks may carry (see IgAccount.metaUserId). */
+    metaUserId?: string | null;
   }
 ) {
   const accessTokenEnc = encryptToken(input.accessToken);
@@ -33,6 +35,8 @@ export async function connectGraphAccount(
       select: { id: true, orgId: true },
     });
     if (existing && existing.orgId !== orgId) throw new DomainError("account_connected_to_other_org", 409);
+    // The free days (billing.ts FREE_DAYS) count from the first Instagram connect; a reconnect never restarts them.
+    await tx.subscription.updateMany({ where: { orgId, activeUseStartedAt: null }, data: { activeUseStartedAt: new Date() } });
     if (existing) {
       // Reconnect: refresh token, reactivate, ingestion resumes.
       return tx.igAccount.update({
@@ -46,6 +50,7 @@ export async function connectGraphAccount(
           status: "active",
           disconnectedAt: null,
           provider: "instagram_graph",
+          ...(input.metaUserId ? { metaUserId: input.metaUserId } : {}),
         },
       });
     }
@@ -60,6 +65,7 @@ export async function connectGraphAccount(
         platform: "instagram",
         provider: "instagram_graph",
         igUserId: input.igUserId,
+        metaUserId: input.metaUserId ?? null,
         handle: input.handle,
         accountType: input.accountType,
         accessTokenEnc,

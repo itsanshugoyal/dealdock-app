@@ -225,6 +225,23 @@ describe("v2 store invariants", () => {
     expect(store.getSnapshot().voice.data?.rules.map((rule) => rule.id)).toEqual(["rule-b"]);
   });
 
+  it("starts a style rebuild for the open account and shows it running until the API says it landed", async () => {
+    online();
+    const bodies: Array<{ igAccountId?: string }> = [];
+    let since: string | null = null;
+    serve({
+      "GET /voice?igAccountId=ig-2": () => ({ igAccountId: "ig-2", rules: [], samples: [], ...(since ? { rebuildingSince: since } : {}) }),
+      "POST /voice/rebuild": (init) => { bodies.push(JSON.parse(String(init.body))); since = iso(0); return new Response(JSON.stringify({ status: "started", startedAt: since }), { status: 202 }); },
+    });
+    const store = await signedIn();
+    await store.loadVoice("ig-2");
+    // An API without the field reads as "not rebuilding".
+    expect(store.getSnapshot().voice.data?.rebuildingSince).toBeNull();
+    await store.rebuildVoice();
+    expect(bodies).toEqual([{ igAccountId: "ig-2" }]);
+    expect(store.getSnapshot().voice.data?.rebuildingSince).toBe(since);
+  });
+
   it("clears lazy slices on an account switch and never publishes a late old-tenant slice", async () => {
     online();
     let releaseOld: (() => void) | undefined;
@@ -257,7 +274,7 @@ describe("v2 store invariants", () => {
 
   it("reuses one idempotency key for the same draft across send retries", async () => {
     online();
-    const sendBodies: Array<{ idempotencyKey: string; finalText: string; asVoice?: boolean }> = [];
+    const sendBodies: Array<{ idempotencyKey: string; finalText: string; asVoice?: boolean; voiceClipId?: string }> = [];
     let sendAttempts = 0;
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       const path = pathOf(url);
@@ -272,10 +289,10 @@ describe("v2 store invariants", () => {
     const store = await signedIn();
     await store.loadThread("t1");
     await expect(store.send("t1", "Heyy! Sending rates.")).rejects.toThrow();
-    const result = await store.send("t1", "Heyy! Sending rates.", { asVoice: true });
+    const result = await store.send("t1", "Heyy! Sending rates.", { asVoice: true, voiceClipId: "clip_1" });
     expect(sendBodies).toHaveLength(2);
     expect(sendBodies[0]!.idempotencyKey).toBe(sendBodies[1]!.idempotencyKey);
-    expect(sendBodies[1]!.asVoice).toBe(true);
+    expect(sendBodies[1]).toMatchObject({ asVoice: true, voiceClipId: "clip_1" });
     expect(result).toMatchObject({ sent: true, learned: [], pending: false, ambiguous: false });
   });
 

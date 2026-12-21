@@ -77,18 +77,32 @@ export function InvoiceChip({ invoice, onOpen }: { invoice: InvoiceDto; onOpen: 
   );
 }
 
-/** Text or a voice note in the creator's own recorded voice (design guide 07 · E4): a row at the foot of the draft's card. */
-export function SendAs({ voice, onChange, text, igAccountId }: { voice: boolean; onChange: (value: boolean) => void; text: string; igAccountId?: string }) {
+/**
+ * Text or a voice note in the creator's own recorded voice (design guide 07 · E4): a row at the foot of the draft's card.
+ * Listen plays this draft's whole voice note as it would go; a voice send approves exactly that clip.
+ */
+export function SendAs({ voice, onChange, text, draftId, onPreviewed, needsPreview }: {
+  voice: boolean;
+  onChange: (value: boolean) => void;
+  text: string;
+  draftId: string;
+  onPreviewed: (preview: { clipId: string; text: string }) => void;
+  /** Voice is on but this exact reply hasn't been heard yet: sending waits for a listen. */
+  needsPreview: boolean;
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-hairline px-3 py-2">
-      <span className="text-caption text-ink-3">Send as</span>
-      <Segmented
-        label="Send as"
-        value={voice ? "voice" : "text"}
-        onChange={(value) => onChange(value === "voice")}
-        options={[{ value: "text", label: "Text" }, { value: "voice", label: <span className="inline-flex items-center gap-1.5"><Mic aria-hidden size={13} />Voice note</span> }]}
-      />
-      <span className="ml-auto flex items-center gap-2 text-caption text-ink-3"><span className="max-sm:hidden">In your recorded voice</span><ListenButton text={text} igAccountId={igAccountId} /></span>
+    <div className="border-t border-hairline px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <span className="text-caption text-ink-3">Send as</span>
+        <Segmented
+          label="Send as"
+          value={voice ? "voice" : "text"}
+          onChange={(value) => onChange(value === "voice")}
+          options={[{ value: "text", label: "Text" }, { value: "voice", label: <span className="inline-flex items-center gap-1.5"><Mic aria-hidden size={13} />Voice note</span> }]}
+        />
+        <span className="ml-auto flex items-center gap-2 text-caption text-ink-3"><span className="max-sm:hidden">In your recorded voice</span><ListenButton text={text} draftId={draftId} onPreviewed={onPreviewed} /></span>
+      </div>
+      {needsPreview && <p className="mt-1 text-caption text-ink-3">Listen first. You approve the exact voice note that goes out.</p>}
     </div>
   );
 }

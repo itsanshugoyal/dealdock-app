@@ -84,6 +84,8 @@ export function Conversation({ id }: { id: string }) {
   const [notSent, setNotSent] = useState(false);
   // Copied out to Instagram: "I sent it in Instagram" becomes the main button.
   const [copied, setCopied] = useState(false);
+  // The voice note last heard in full: a voice send approves exactly that clip, for that draft and those words.
+  const [voiceClip, setVoiceClip] = useState<{ draftId: string; text: string; clipId: string } | null>(null);
   const [sheet, setSheet] = useState<"deal" | "why" | null>(params?.get("record") === "1" ? "deal" : null);
   // A payment a tool reported, being recorded as the sale: it prefills the deal sheet.
   const [recording, setRecording] = useState<LeadEventDto | null>(null);
@@ -230,8 +232,10 @@ export function Conversation({ id }: { id: string }) {
   // A closed conversation still takes a recap or a payment reminder for one of its deals.
   const canReply = Boolean(view && (view.state !== "closed" || draft?.purpose) && !reviewItem && windowInfo?.canSend && !needsReconnect && writingConsent !== false);
   const online = useOnline();
-  // Inbox guide 02: offline, nothing is queued, so sending waits until the person is back.
-  const sendDisabled = !text.trim() || !draft || busyChip !== null || Boolean(view?.sendInFlight) || !online;
+  const voiceSend = asVoice && Boolean(view?.canSendVoice);
+  const voiceClipId = voiceClip && voiceClip.draftId === draft?.id && voiceClip.text === text.trim() ? voiceClip.clipId : null;
+  // Inbox guide 02: offline, nothing is queued, so sending waits until the person is back. A voice note waits for a listen.
+  const sendDisabled = !text.trim() || !draft || busyChip !== null || Boolean(view?.sendInFlight) || !online || (voiceSend && !voiceClipId);
   // Docky's read: "Use in reply" rewrites the draft to quote the creator's own price (the API takes the instruction).
   const quoteInReply = canReply && draft && !draft.purpose && phase === "editing" ? (steer: string) => void regenerate("regenerate", false, steer) : null;
 
@@ -452,7 +456,7 @@ export function Conversation({ id }: { id: string }) {
       toast: false,
       message: `Sending to ${atHandle(handle)}`,
       commit: async () => {
-        const sent = await appStore.send(view.id, finalText, { asVoice: asVoice && view.canSendVoice });
+        const sent = await appStore.send(view.id, finalText, { asVoice: voiceSend, voiceClipId: voiceClipId ?? undefined });
         setResult(sent);
         setLearned(sent.learned ?? []);
       },
@@ -912,7 +916,14 @@ export function Conversation({ id }: { id: string }) {
                   )}
                   {/* An invoice goes as text with its PDF, never as a voice note. */}
                   {view.canSendVoice && phase === "editing" && draft && !draftInvoice && (
-                    <SendAs voice={asVoice} onChange={setAsVoice} text={text} igAccountId={view.igAccountId ?? undefined} />
+                    <SendAs
+                      voice={asVoice}
+                      onChange={setAsVoice}
+                      text={text}
+                      draftId={draft.id}
+                      onPreviewed={(preview) => setVoiceClip({ draftId: draft.id, ...preview })}
+                      needsPreview={asVoice && !voiceClipId}
+                    />
                   )}
                 </section>
               ) : scam ? (

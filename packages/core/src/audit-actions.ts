@@ -96,6 +96,7 @@ export const AUDIT_ACTIONS = [
   "voice.style_overridden",
   "voice.sample_excluded",
   "voice.sample_included",
+  "voice.style_rebuilt",
   "voice.rule_created",
   "voice.rule_updated",
   "voice.rule_pinned",
@@ -107,6 +108,8 @@ export const AUDIT_ACTIONS = [
   "voice.clone_revoked",
   "voice.disclosure_enabled",
   "voice.disclosure_disabled",
+  // Who may grant voice consent for a creator account (set by DealDock on agency workspaces)
+  "voice.consent_person_set",
   // Settings, team and account
   "organization.created",
   "onboarding.profile_saved",
@@ -128,6 +131,9 @@ export const AUDIT_ACTIONS = [
   // System (no seat): scheduler bookkeeping
   "nudge.due",
   "digest.weekly_sent",
+  // System (no seat): Meta's deauthorize and data-deletion callbacks
+  "ig.deauthorized",
+  "ig.data_deleted",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

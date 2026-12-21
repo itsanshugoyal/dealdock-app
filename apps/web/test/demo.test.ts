@@ -75,6 +75,40 @@ describe("demo store parity with the API store", () => {
     await vi.advanceTimersByTimeAsync(2_600);
     await demoStore.loadVoice();
     expect(demoStore.getSnapshot().voice.data?.speaking.status).toBe("ready");
+
+    // As the API: a voice note goes out only as the clip heard for that draft and those exact words.
+    await expect(demoStore.send("t-rhea", draft.body, { asVoice: true })).rejects.toMatchObject({ code: "voice_preview_required" });
+    const previewing = demoStore.previewSpeaking(draft.body, undefined, draft.id);
+    await vi.advanceTimersByTimeAsync(400);
+    const { clipId } = await previewing;
+    await expect(demoStore.send("t-rhea", `${draft.body}!`, { asVoice: true, voiceClipId: clipId })).rejects.toMatchObject({ code: "voice_preview_stale" });
+    const sending = demoStore.send("t-rhea", draft.body, { asVoice: true, voiceClipId: clipId });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await sending).toMatchObject({ sent: true });
+  });
+
+  it("rebuilds the writing style from the kept replies as the API does: once per request, the creator's own rules kept", async () => {
+    vi.useFakeTimers();
+    await demoStore.loadVoice();
+    await demoStore.setSampleExcluded("sample-2", true);
+    await demoStore.rebuildVoice();
+    const rebuilding = demoStore.getSnapshot().voice.data!;
+    expect(rebuilding.rebuildingSince).not.toBeNull();
+    expect(rebuilding.styleCard).toBeNull();
+    expect(rebuilding.rules.every((rule) => rule.source === "user" || rule.status === "pinned" || rule.status === "muted")).toBe(true);
+    expect(rebuilding.rules.map((rule) => rule.id)).toEqual(expect.arrayContaining(["rule-no-price-first", "rule-pray"]));
+    // A second click joins the running rebuild.
+    await demoStore.rebuildVoice();
+    expect(demoStore.getSnapshot().voice.data!.rebuildingSince).toBe(rebuilding.rebuildingSince);
+
+    await vi.advanceTimersByTimeAsync(2_600);
+    const rebuilt = demoStore.getSnapshot().voice.data!;
+    expect(rebuilt.rebuildingSince).toBeNull();
+    expect(rebuilt.styleCard).not.toBeNull();
+    expect(rebuilt.rules.map((rule) => rule.id)).toContain("rule-signoff");
+    const actions = ((await demoStore.loadAudit(500)) ?? []).map((row) => row.action);
+    expect(actions.filter((action) => action === "voice.style_rebuilt")).toHaveLength(1);
+    await demoStore.setSampleExcluded("sample-2", false);
   });
 
   it("follows the API's follow-up rule with the org's delay, and a dismissal restarts the clock", async () => {

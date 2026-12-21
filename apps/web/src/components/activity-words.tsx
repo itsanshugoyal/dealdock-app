@@ -80,6 +80,7 @@ const ACTIONS: Record<AuditAction, Described> = {
   "voice.style_overridden": { kind: "studio", text: () => "adjusted the writing style" },
   "voice.sample_excluded": { kind: "studio", text: () => "left a reply out of Your voice" },
   "voice.sample_included": { kind: "studio", text: () => "put a reply back into Your voice" },
+  "voice.style_rebuilt": { kind: "studio", text: () => "rebuilt the writing style from the replies kept" },
   "voice.rule_created": { kind: "studio", text: () => "added a rule to Your voice" },
   "voice.rule_updated": { kind: "studio", text: () => "edited a rule in Your voice" },
   "voice.rule_pinned": { kind: "studio", text: () => "pinned a rule in Your voice" },
@@ -90,6 +91,7 @@ const ACTIONS: Record<AuditAction, Described> = {
   "voice.clone_revoked": { kind: "studio", text: () => "deleted the speaking voice" },
   "voice.disclosure_enabled": { kind: "studio", text: () => "turned on the spoken AI disclosure for voice notes" },
   "voice.disclosure_disabled": { kind: "studio", text: () => "turned off the spoken AI disclosure for voice notes" },
+  "voice.consent_person_set": { kind: "studio", text: () => "changed who can allow voice learning and the speaking voice for an account" },
   "organization.created": { kind: "settings", text: () => "set up the workspace" },
   "onboarding.profile_saved": { kind: "settings", text: () => "set up the business profile" },
   "settings.region_changed": { kind: "settings", text: () => "changed region settings" },
@@ -109,6 +111,8 @@ const ACTIONS: Record<AuditAction, Described> = {
   "account.deletion_cancelled": { kind: "settings", text: () => "cancelled account deletion" },
   "nudge.due": { kind: "sorting", text: (handle) => <>flagged a follow-up as due{handle ? <> for {handle}</> : null}</> },
   "digest.weekly_sent": { kind: "settings", text: () => "sent the weekly summary" },
+  "ig.deauthorized": { kind: "settings", text: () => "disconnected Instagram after it was removed in Instagram" },
+  "ig.data_deleted": { kind: "settings", text: () => "deleted an Instagram account's data, as asked through Instagram" },
 };
 
 /** Words for the row; an action this screen doesn't know yet (a newer API) still reads as plain words. */

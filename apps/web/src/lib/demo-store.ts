@@ -54,6 +54,7 @@ import {
   dueFromPaymentDays,
   editDistance,
   exclusivitiesAgainst,
+  featureFlags,
   formatInvoiceNumber,
   forwardStage,
   GST_INVOICE_NUMBER_MAX,
@@ -249,6 +250,8 @@ interface DemoState {
   /** Messages the creator said aren't payments (preview paymentDetection); absent until one is dismissed. */
   paymentHintsDismissed?: string[];
   refreshedAt: string;
+  /** A style rebuild still running (Your voice). Sessions saved before it lack it. */
+  rebuildingSince?: string | null;
   lastDistilledAt: string;
   consent: Record<string, { granted: boolean; consentedAt: string | null; revokedAt: string | null }>;
   speaking: SpeakingVoiceDto;
@@ -288,6 +291,8 @@ class DemoStore implements AppStoreApi {
   private leaveAccount = DEMO_ACCOUNT_ID;
   private creatorAccount = DEMO_ACCOUNT_ID;
   private brandPageAccount = DEMO_ACCOUNT_ID;
+  /** Draft voice-note previews, as the API binds them: a send must carry the clip made for its draft and exact text. */
+  private voiceClips = new Map<string, { draftId: string; text: string }>();
   private initializing: Promise<void> | null = null;
 
   init() {
@@ -383,7 +388,7 @@ class DemoStore implements AppStoreApi {
     return () => { this.listeners.delete(fn); };
   };
   getSnapshot = (): AppSnapshot => {
-    if (!this.snapshotCache) this.snapshotCache = this.state ? this.project(onPlan(this.state, demoPlan()), Date.now()) : emptySnapshot("idle", 1);
+    if (!this.snapshotCache) this.snapshotCache = this.state ? this.project(onPlan(this.state, demoPlan()), Date.now()) : { ...emptySnapshot("idle", 1), features: demoFeatures() };
     return this.snapshotCache;
   };
 
@@ -579,10 +584,13 @@ class DemoStore implements AppStoreApi {
       handle: account.handle,
       accounts,
       consent,
+      // The demo signs in as every creator's own person.
+      canConsent: true,
       learningPaused: state.learningPausedBy?.[account.id] ?? false,
       refreshedAt: primary ? state.refreshedAt : null,
       lastDistilledAt: primary ? state.lastDistilledAt : null,
-      styleCard: included.length >= 3 ? styleCardFrom(included) : null,
+      // As the API: a rebuild clears the card until it is measured again.
+      styleCard: included.length >= 3 && !state.rebuildingSince ? styleCardFrom(included) : null,
       overrides: primary ? state.overrides : {},
       measured: included.length ? [
         measureStyle(included, "all"),
@@ -613,6 +621,7 @@ class DemoStore implements AppStoreApi {
       } : { sentCount: 0, voiceMatchPct: null, sentAsIsPct: null, avgEditRatio: null, weekly: [], byLabel: [] },
       speaking: primary ? state.speaking : { status: "none", provider: null, consentedAt: null, sampleSeconds: 0, disclosureEnabled: true, lastError: null, createdAt: null },
       speechAvailable: state.settings.speechAvailable,
+      rebuildingSince: primary ? state.rebuildingSince ?? null : null,
     };
   }
 
@@ -663,6 +672,8 @@ class DemoStore implements AppStoreApi {
       // One saved before comment leads gains the sample keywords and leads.
       data.commentKeywords ??= seedCommentKeywords();
       data.commentLeads ??= seedCommentLeads(Date.now(), data.offers, data.money);
+      // A style rebuild cut off by the reload lost its timer: it ends here.
+      data.rebuildingSince = null;
       return data;
     } catch {
       return null;
@@ -765,7 +776,7 @@ class DemoStore implements AppStoreApi {
     this.emit();
     return thread.draft;
   }
-  async send(threadId: string, finalText: string, options: { asVoice?: boolean } = {}): Promise<SendResult> {
+  async send(threadId: string, finalText: string, options: { asVoice?: boolean; voiceClipId?: string } = {}): Promise<SendResult> {
     await this.init();
     const thread = this.thread(threadId);
     const draft = thread?.draft;
@@ -778,6 +789,11 @@ class DemoStore implements AppStoreApi {
     const invoice = draft.invoiceId ? (this.s.deals ?? []).flatMap((deal) => deal.invoices ?? []).find((item) => item.id === draft.invoiceId) : undefined;
     if (draft.invoiceId && invoice?.status !== "issued") throw demoError(409, "invoice_not_open", "This invoice was paid or voided. Draft a new note to send.");
     if (invoice && options.asVoice) throw demoError(409, "voice_not_supported", "An invoice goes as text with its PDF, not as a voice note.");
+    if (options.asVoice) {
+      if (!options.voiceClipId) throw demoError(409, "voice_preview_required", "Listen to the voice note first. You approve the exact clip that goes out.");
+      const clip = this.voiceClips.get(options.voiceClipId);
+      if (clip?.draftId !== draft.id || clip.text !== finalText) throw demoError(409, "voice_preview_stale", "The reply changed since you listened. Listen again, then send.");
+    }
     await wait(400);
     const messageId = `m-out-${now}`;
     thread.messages.push({
@@ -1808,6 +1824,24 @@ class DemoStore implements AppStoreApi {
     this.s.refreshedAt = new Date().toISOString();
     this.emit();
   }
+  async rebuildVoice() {
+    // As the API: a second click while one runs joins it.
+    if (this.s.rebuildingSince) return;
+    this.s.rebuildingSince = new Date().toISOString();
+    // Learned rules go; the creator's own, pinned and muted ones stay.
+    this.s.rules = this.s.rules.filter((rule) => rule.source === "user" || rule.status === "pinned" || rule.status === "muted");
+    this.audit("voice.style_rebuilt");
+    this.emit();
+    // Demo stand-in for the worker's refresh: the habits measured from the kept replies come back a moment later.
+    setTimeout(() => {
+      if (!this.s.rebuildingSince) return;
+      const kept = new Set(this.s.rules.map((rule) => `${rule.scope}:${rule.key}`));
+      this.s.rules = [...this.s.rules, ...seedRules(Date.now()).filter((rule) => rule.source === "samples" && !kept.has(`${rule.scope}:${rule.key}`))];
+      this.s.refreshedAt = new Date().toISOString();
+      this.s.rebuildingSince = null;
+      this.emit();
+    }, 2_500);
+  }
   async setLearningPaused(paused: boolean, igAccountId?: string) {
     this.s.learningPausedBy = { ...this.s.learningPausedBy, [igAccountId ?? this.voiceAccount]: paused };
     this.audit(paused ? "voice.learning_paused" : "voice.learning_resumed");
@@ -1865,13 +1899,17 @@ class DemoStore implements AppStoreApi {
     this.emit();
     return this.s.speaking;
   }
-  async previewSpeaking(text: string): Promise<AudioPreviewResponse> {
+  async previewSpeaking(text: string, _igAccountId?: string, draftId?: string): Promise<AudioPreviewResponse> {
     if (this.s.speaking.status !== "ready") throw demoError(409, "speaking_voice_not_ready", "Set up your speaking voice first.");
     await wait(400);
     // Demo audio is a tone per word (clearly not a voice); the real API returns the cloned voice.
     const bytes = toneWav(text);
     const url = typeof URL.createObjectURL === "function" ? URL.createObjectURL(new Blob([bytes.slice().buffer], { type: "audio/wav" })) : wavDataUrl(bytes);
-    return { url, mimeType: "audio/wav", expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() };
+    const preview = { url, mimeType: "audio/wav", expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() };
+    if (!draftId) return preview;
+    const clipId = `demo-clip-${this.voiceClips.size + 1}`;
+    this.voiceClips.set(clipId, { draftId, text });
+    return { ...preview, clipId };
   }
 
   // ── Settings, account, team ────────────────────────────────────────────

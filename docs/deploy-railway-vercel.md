@@ -2,14 +2,14 @@
 
 Decided 22 November: the web app goes on the **same Vercel account as the marketing site** (free plan for setup; switch to Pro before the first creator pays, since Vercel's free plan bans commercial use). Everything else goes on **Railway Hobby in Singapore** ($5/month including $5 of usage; expect about $10–15). The repo holds `apps/web/vercel.json` and `.node-version` (22). Railway's config-as-code is deprecated (new services can't opt in), so the Railway settings below are entered in each service's Settings screen.
 
-Full lists of production values: section 4 of the go-live checklist in [pending.md](../pending.md).
+Full lists of production values: [section 9](#9-production-settings-per-service).
 
 ## Files with values you'll paste (all gitignored, on the founder's machine)
 
 | File | What | Goes to |
 |---|---|---|
 | `.env.production.secrets.local` | `TOKEN_ENCRYPTION_KEY`, `MEDIA_SIGNING_KEY`, `META_WEBHOOK_VERIFY_TOKEN`, VAPID keys | Doppler prd configs (see the comments in the file), then delete the file |
-| `.env.live.local` | Paddle live price ids, webhook secret, client token | Doppler prd configs (plus `PADDLE_API_KEY` = `PADDLE_LIVE_API_KEY` from `.env`) |
+| `.env.live.local` | Paddle and Razorpay live keys, price/plan ids, webhook secrets, client token | Doppler prd configs (done 28 Nov) |
 | `.env` | Paddle sandbox values | Doppler stg configs, if you keep a staging environment |
 
 **Never rotate `TOKEN_ENCRYPTION_KEY` after creators connect:** every stored Instagram/Gmail token becomes unreadable.
@@ -26,7 +26,7 @@ Full lists of production values: section 4 of the go-live checklist in [pending.
    - **Pre-deploy step:** `npm run db:migrate -w @dealdock/db`
    - **Healthcheck path:** `/ready`. Restart policy: on failure, 10 retries.
    - Settings → **Region**: Singapore. Rename the service `api`.
-   - Variables: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, `REDIS_URL` = `${{Redis.REDIS_URL}}`, `NODE_ENV=production`, plus everything in the API list in pending.md section 4 (or connect Doppler, section 5).
+   - Variables: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, `REDIS_URL` = `${{Redis.REDIS_URL}}`, `NODE_ENV=production`, plus everything in the API list in section 9 (or connect Doppler, section 5).
    - Settings → **Networking → Public Networking → Generate Domain** first (port: the one Railway suggests, usually 8080; the API logs `Server listening at …:<port>` after its first deploy). Then **+ Custom Domain** appears: enter `api.dealdock.io` with the same port. Railway shows a **CNAME and a TXT record**; both go into DNS (step 3). Without the TXT, Railway answers 404. The trial plan allows 1 custom domain, Hobby 2 per service: only the API needs one.
 5. **Add → GitHub repo** again (the worker): rename it `worker`, region Singapore, root directory empty, branch `main`, Wait for CI on, Serverless off. **Build command:** `npm ci --include=dev && npx turbo run build --filter=@dealdock/worker`. **Start command:** `node apps/worker/dist/index.js`. No pre-deploy step, no healthcheck, restart on failure (or always). Same `DATABASE_URL`/`REDIS_URL` references, `NODE_ENV=production`, plus the worker list. **No public domain.** Never give it Meta, Google or encryption keys: it refuses to start with them.
 6. Each API deploy runs the database migrations first (the pre-deploy step), then waits for `/ready`. Check **Workspace → Plans** shows Hobby: a trial plan caps each service at 1 GB and stops when its credit runs out.
@@ -35,7 +35,7 @@ Full lists of production values: section 4 of the go-live checklist in [pending.
 
 1. In that account: **Add New → Project → Import** the `dealdock-app` repo. If the repo doesn't appear, grant the Vercel GitHub app access to it.
 2. **Root Directory: `apps/web`.** Framework Next.js. The install command, build command and the `sin1` region come from `apps/web/vercel.json`.
-3. Environment variables (Production): the web list from pending.md, including `NEXT_PUBLIC_API_URL=https://api.dealdock.io` and `NEXT_PUBLIC_DEALDOCK_DEMO_MODE=false`. `NEXT_PUBLIC_*` values are baked in at build time: redeploy after changing one.
+3. Environment variables (Production): the web list in section 9, including `NEXT_PUBLIC_API_URL=https://api.dealdock.io` and `NEXT_PUBLIC_DEALDOCK_DEMO_MODE=false`. `NEXT_PUBLIC_*` values are baked in at build time: redeploy after changing one.
 4. **Settings → Domains → add `app.dealdock.io`.** Vercel shows the record to add (or adds it itself if dealdock.io's DNS is already managed in this Vercel account).
 5. **The old project** (`dealdock-app-web` in the `infinitys-projects` account): disconnect its Git repository or delete the project, so pull requests stop showing its failing check.
 
@@ -70,7 +70,8 @@ New Meta apps only offer **Instagram API with Unified login**, so production run
 - App settings → Basic: **App ID** → `META_APP_ID`, **App secret** → `META_APP_SECRET` (API only).
 - **3. Configure webhooks** (after the API is live): callback `https://api.dealdock.io/webhooks/instagram`, verify token = `META_WEBHOOK_VERIFY_TOKEN`, subscribe to `messages`. DealDock subscribes each connected account itself.
 - Creators must turn on **Allow access to messages** in Instagram (Settings → Messages and story replies → Message controls → Connected tools), or sends fail.
-- App roles → add each pilot creator as an **Instagram tester**; they accept in Instagram (Settings → Apps and websites → Tester invites).
+- App roles → Roles → **Instagram Testers**: add each pilot creator's Instagram username; they accept in Instagram (Settings → Apps and websites → Tester invites) and choose the Instagram option in the login window. The Unified Login configuration is "Instagram Login Compatible" and Meta's setup page asks for this role. A creator who logs in through Facebook instead needs that Facebook account added under **Testers** (it accepts at developers.facebook.com → Settings → Requests after registering as a developer).
+- Don't use **Create test users**: Meta has suspended simulated test users. Test with a real Creator/Business Instagram added as an Instagram Tester, and DM it from a second real Instagram account.
 
 ## 7. Payments
 
@@ -85,4 +86,11 @@ New Meta apps only offer **Instagram API with Unified login**, so production run
 4. Push notification on a real phone after allowing notifications.
 5. Railway's usage tab after a day: real cost.
 
-Then the remaining launch-day checks in pending.md, section 5.
+Then the remaining checks in [launch-pending.md](../launch-pending.md).
+
+## 9. Production settings, per service
+
+- [x] **Web (`prd_web`):** `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_API_URL=https://api.dealdock.io`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `NEXT_PUBLIC_DEALDOCK_DEMO_MODE=false`, `NEXT_PUBLIC_PADDLE_ENV`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` (both inlined at build time: rebuild after changing).
+- [x] **API (`prd_api`):** `DATABASE_URL`, `REDIS_URL`, `CLERK_SECRET_KEY`, `WEB_APP_URL=https://app.dealdock.io`, `PUBLIC_API_URL=https://api.dealdock.io`, `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `IG_OAUTH_REDIRECT_URI=https://api.dealdock.io/ig/callback`, `TOKEN_ENCRYPTION_KEY` and `MEDIA_SIGNING_KEY` (API only; never rotate the encryption key casually), `AI_PROVIDER=openai`, `AI_FALLBACK_PROVIDER=groq`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `OPENAI_REASONING_EFFORT=high`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_SOLO/STUDIO/ROSTER`, `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_SOLO/STUDIO/ROSTER`, `FEATURE_INVOICES_ENABLED=false`. Later: `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI`, `GMAIL_PUBSUB_*`. Sentry DSNs set 29 Nov. *(all but the "Later" ones.)*
+- [x] **Worker (`prd_worker`):** `DATABASE_URL`, `REDIS_URL`, the API's AI settings, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, the Razorpay keys and plan ids, `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_PRICE_*` (the billing scheduler runs here). **Never** Meta, Google or encryption keys: the worker refuses to start with them.
+- [x] **Off or unset in production:** `META_COMMENTS_ENABLED`, `META_INSIGHTS_ENABLED`, `META_HUMAN_AGENT_ENABLED` (until Meta approves), `SPEECH_PROVIDER` (voice off). **Never set** `DEALDOCK_DISABLE_AUTH`, `DEALDOCK_DEV_ORG_ID`, `MOCK_WEBHOOK_SECRET`, `DEALDOCK_AI_MODE`, `DEALDOCK_API_URL`. *(checked 28 Nov.)*

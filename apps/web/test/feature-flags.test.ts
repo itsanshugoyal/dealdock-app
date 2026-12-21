@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { featureFlags, type DealDto, type InvoiceDto } from "@dealdock/core";
+import { FEATURE_FLAGS, featureFlags, type DealDto, type FeatureFlags, type InvoiceDto } from "@dealdock/core";
 import { dealPrimaryAction, owedAction } from "../src/lib/deals";
 import { visibleSettingsSections } from "../src/lib/settings-sections";
 import { demoStore } from "../src/lib/demo-store";
@@ -57,9 +57,37 @@ describe("Invoices off hides every invoice step", () => {
 });
 
 describe("where the web reads features", () => {
-  it("demo mode uses the registry defaults", () => {
+  it("demo mode uses the registry defaults, before and after it loads", async () => {
     expect(demoStore.getSnapshot().features).toEqual(featureFlags({}));
     expect(demoStore.getSnapshot().features.invoices).toBe(true);
+    await demoStore.init();
+    expect(demoStore.getSnapshot().features).toEqual(featureFlags({}));
+  });
+
+  it("the API store reads every flag as off until GET /dashboard answers, so nothing shows and then vanishes", async () => {
+    // Every flag in the registry, off: a new flag joins this list without editing the test.
+    const allOff = Object.fromEntries(Object.keys(FEATURE_FLAGS).map((name) => [name, false])) as FeatureFlags;
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const { pathname } = new URL(url);
+      if (pathname === "/dashboard") {
+        await answered;
+        return Response.json({ org: { currencyCode: "INR", locale: "en-IN" }, mtdRecoveredMinor: 0, biggestMinor: 0, avgMinor: 0, mtdDealCount: 0, features: { ...allOff, invoices: true, insights: true } });
+      }
+      if (pathname === "/onboarding") return Response.json({ complete: true });
+      return Response.json({ rows: [], entries: [] });
+    }));
+    const store = new ApiStore();
+    expect(store.getSnapshot().features).toEqual(allOff);
+    store.authenticate("actor", async () => "actor");
+    expect(store.getSnapshot().state).toBe("loading");
+    expect(store.getSnapshot().features).toEqual(allOff);
+    answer();
+    await vi.waitFor(() => expect(store.getSnapshot().state).toBe("ready"));
+    expect(store.getSnapshot().features).toEqual({ ...allOff, invoices: true, insights: true });
   });
 
   it("the API store takes them from GET /dashboard, keeping defaults for any left out", async () => {
@@ -72,7 +100,6 @@ describe("where the web reads features", () => {
       return Response.json({ rows: [], entries: [] });
     }));
     const store = new ApiStore();
-    expect(store.getSnapshot().features.invoices).toBe(true);
     store.authenticate("actor", async () => "actor");
     await vi.waitFor(() => expect(store.getSnapshot().state).toBe("ready"));
     expect(store.getSnapshot().features).toEqual({ invoices: false, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false, dealRead: false, dealsWorkspace: false, creatorKnowledge: false, instagramProfileSync: false, brandReview: false, postDetection: false, paymentDetection: false, draftQueue: false, revenueReports: false, leaveToMe: false, creatorPages: false, brandPage: false, brandShortlist: false, dockyPage: false, invoiceLinks: false });

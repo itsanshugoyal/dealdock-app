@@ -17,7 +17,7 @@ import {
   wavDurationMs,
   type Transcript,
 } from "@dealdock/speech";
-import { redisConnection } from "../connection";
+import { bullmqOptions } from "../connection";
 
 /** Email deliveries (the API's Gmail sync) also carry the thread's subject and the sender's display name. */
 const IngestionPayload = IngestionJob.extend({
@@ -78,7 +78,7 @@ export function startIngestionWorker() {
       return result;
     },
     {
-      connection: redisConnection(),
+      ...bullmqOptions(),
       concurrency: 10,
     }
   );

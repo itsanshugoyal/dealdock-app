@@ -259,7 +259,7 @@ Review Queue confirm/override actions write `reviewOutcome` to the Classificatio
 - Drafting prompts receive the style card + 5–8 exemplar sent messages (few-shot), not a fine-tuned model. Cold start (PRD risk §10.1.3) is mitigated by the onboarding questionnaire seeding the style card on day one.
 - `editDistance` recorded at send → weekly voice-fidelity metric per creator → style card refresh when fidelity trends down.
 
-Current learning implementation: successful human-approved sends enqueue durable learning references. Deterministic edit evidence updates account rules; configured Claude distillation considers batches of edited sends, and a weekly scheduler refreshes eligible consented, unpaused profiles. Excluded samples are removed from future corpus, edit-batch and lesson inputs. Model-derived learning and draft creation compare the captured profile version under the existing consent lock, so exclusion or revoke/regrant cannot persist stale results. Exclusion does not erase influence already distilled into old rules, and native outbound authorship is not individually verified.
+Current learning implementation: successful human-approved sends enqueue durable learning references. Deterministic edit evidence updates account rules; configured Claude distillation considers batches of edited sends, and a weekly scheduler refreshes eligible consented, unpaused profiles. Excluded samples are removed from future corpus, edit-batch and lesson inputs. Model-derived learning and draft creation compare the captured profile version under the existing consent lock, so exclusion or revoke/regrant cannot persist stale results. Exclusion alone does not erase influence already distilled into old rules; the explicit "Rebuild style" (`POST /voice/rebuild`, `rebuildVoiceProfile`) does. Rule evidence is a decayed sum that cannot be attributed to single samples, so the rebuild resets every learned rule (the creator's own, pinned and muted rules stay) and the style card, bumps the profile version, and queues a refresh that re-measures both from included samples only. It is idempotent while pending (`VoiceProfile.rebuildRequestedAt`). Native outbound authorship is not individually verified.
 
 ### 5.5 Quality harness
 
@@ -372,8 +372,8 @@ Rail is selected automatically by org currency behind one `BillingProvider` inte
 - **All other currencies → Paddle (merchant of record)** — Paddle is the seller of record and owns global sales-tax/VAT/GST registration and filing. A two-person team does zero international tax compliance (ADR-4).
 
 Shared flow, both rails:
-1. Onboarding call done → org created with `Subscription.status = pending_first_invoice`, `activeUseStartedAt` set on first real inbox interaction.
-2. Scheduled job: `activeUseStartedAt + 7 days` → create subscription on the org's rail → first invoice runs. Invoiced-after-the-fact trust mechanics, not a free trial (§6.12).
+1. Onboarding call done → org created with `Subscription.status = pending_first_invoice`, `activeUseStartedAt` set when the org first connects Instagram.
+2. Scheduled job: `activeUseStartedAt + 30 days` (`FREE_DAYS`, the free first 30 days promised on dealdock.io/refunds) → create subscription on the org's rail → first invoice runs. Invoiced-after-the-fact trust mechanics, not a free trial (§6.12).
 3. Webhooks (both rails normalized to internal events) reconcile state: charged → `active`; payment failure → `past_due` (grace banner, no feature cut for 7 days); cancellation → runs to `currentPeriodEnd`, then read-only mode. Poll-based reconciliation job backs up both webhook streams.
 4. Upgrades/downgrades: immediate tier switch, prorated by the rail; pilot price lock honored via `pricingLockedAt` (₹ and $ price points per PRD §8).
 
@@ -415,7 +415,7 @@ Pilot: ~50 creators × ≤500 DMs/day ≈ 25k messages/day peak — trivially ha
 **Consequence:** WhatsApp (V2, PRD §9) becomes "write one adapter"; slight risk the mock diverges from real API behavior — mitigated by contract tests run against both adapters in staging.
 
 ### ADR-4 · Dual-rail billing: Razorpay (INR) + Paddle MoR (international)
-**Decision:** One `BillingProvider` interface, two rails selected by org currency. Razorpay for INR (UPI Autopay mandates); Paddle as merchant of record for everything else — Paddle owns global sales-tax/VAT/GST compliance so the founding team files nothing internationally. Subscription created only after the 7-day active-use gate on both rails.
+**Decision:** One `BillingProvider` interface, two rails selected by org currency. Razorpay for INR (UPI Autopay mandates); Paddle as merchant of record for everything else — Paddle owns global sales-tax/VAT/GST compliance so the founding team files nothing internationally. Subscription created only after the 30 free days from the first Instagram connect, on both rails.
 **Alternatives rejected:** Stripe direct for international (lower fees but we become liable for tax registration/filing in every jurisdiction we cross thresholds in); Stripe India for INR (weaker UPI mandate support); manual invoicing (doesn't exercise the real billing loop the pilot must validate); single global provider (no one rail serves both UPI mandates and MoR tax handling well).
 **Consequence:** two webhook formats normalized to internal events; both backed by a reconciliation poller; Paddle's ~5% take on international revenue accepted as the cost of zero tax ops.
 

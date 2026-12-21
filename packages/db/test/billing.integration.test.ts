@@ -34,6 +34,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres bi
 
   beforeAll(async () => {
     process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+    process.env.TOKEN_ENCRYPTION_KEY ||= "11".repeat(32);
     vi.resetModules();
     db = await import("../src/index");
     ({ prisma } = await import("../src/client"));
@@ -89,12 +90,34 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres bi
     expect(await prisma.billingEventReceipt.count({ where: { orgId: alpha.org.id, eventId: `forged-tag-${alpha.org.id}` } })).toBe(0);
   });
 
+  it("starts the 30 free days at the Instagram connect, never restarts them, and raises the first invoice only after them", async () => {
+    const created = await organization();
+    const orgId = db.asOrgId(created.org.id);
+    await db.ensureSubscription(orgId, "solo");
+    expect((await db.getSubscription(orgId))?.activeUseStartedAt).toBeNull();
+    const connect = () => db.connectGraphAccount(orgId, { igUserId: created.igAccount.igUserId, handle: created.igAccount.handle, accountType: "creator", accessToken: "t" });
+
+    await connect();
+    expect((await db.getSubscription(orgId))?.activeUseStartedAt).toBeInstanceOf(Date);
+
+    const day29 = new Date(Date.now() - 29 * 864e5);
+    await prisma.subscription.update({ where: { orgId }, data: { activeUseStartedAt: day29 } });
+    await connect();
+    expect((await db.getSubscription(orgId))?.activeUseStartedAt).toEqual(day29);
+    expect(await db.claimFirstInvoice(orgId)).toBeNull();
+    expect(await db.listSubscriptionsDueFirstInvoice()).not.toContainEqual(expect.objectContaining({ orgId }));
+
+    await prisma.subscription.update({ where: { orgId }, data: { activeUseStartedAt: new Date(Date.now() - 31 * 864e5) } });
+    expect(await db.listSubscriptionsDueFirstInvoice()).toContainEqual(expect.objectContaining({ orgId }));
+    expect(await db.claimFirstInvoice(orgId)).toMatchObject({ orgId });
+  });
+
   it("makes a pending cancellation unclaimable for first invoice and deletes billing receipts with the org", async () => {
     const created = await organization();
     const orgId = await subscription(created, `sub-delete-${created.org.id}`);
     await prisma.subscription.update({
       where: { orgId: created.org.id },
-      data: { externalId: null, activeUseStartedAt: new Date(Date.now() - 8 * 864e5), firstInvoiceRequestedAt: null },
+      data: { externalId: null, activeUseStartedAt: new Date(Date.now() - 31 * 864e5), firstInvoiceRequestedAt: null },
     });
     await db.requestCancellation(orgId, created.seat.id);
     expect(await db.claimFirstInvoice(orgId)).toBeNull();
@@ -114,6 +137,45 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres bi
     expect(await prisma.billingEventReceipt.count({ where: { orgId: receiptOrg.org.id } })).toBe(0);
     expect(await db.countOrgResidue(receiptOrg.org.id)).toMatchObject({ org: 0, billingEvents: 0 });
   });
+  it("lists stale first-invoice claims without a rail id, cancelled orgs included, and releases them in any status", async () => {
+    const hourAgo = new Date(Date.now() - 60 * 60_000);
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    const claimed = async (hasRailId: boolean, firstInvoiceRequestedAt: Date, status: "pending_first_invoice" | "cancelled" = "pending_first_invoice") => {
+      const created = await organization();
+      const orgId = await subscription(created, `sub-sweep-${created.org.id}`);
+      await prisma.subscription.update({
+        where: { orgId },
+        data: { ...(hasRailId ? {} : { externalId: null }), firstInvoiceRequestedAt, status, activeUseStartedAt: new Date(Date.now() - 31 * 864e5) },
+      });
+      return orgId;
+    };
+    const stale = await claimed(false, old);
+    const fresh = await claimed(false, new Date());
+    const saved = await claimed(true, old);
+    const cancelled = await claimed(false, old, "cancelled");
+
+    const listed = await db.listStaleFirstInvoiceClaims(hourAgo);
+    expect(listed).toContainEqual({ orgId: stale, rail: "razorpay", claimedAt: old });
+    expect(listed).toContainEqual({ orgId: cancelled, rail: "razorpay", claimedAt: old });
+    expect(listed.map((s) => s.orgId)).not.toContain(fresh);
+    expect(listed.map((s) => s.orgId)).not.toContain(saved);
+
+    // Only the claim it was given: a newer claim on the same org stays put.
+    await db.releaseFirstInvoiceClaim(stale, new Date(old.getTime() - 1));
+    expect((await db.getSubscription(stale))?.firstInvoiceRequestedAt).toEqual(old);
+    await db.releaseFirstInvoiceClaim(stale, old);
+    expect((await db.getSubscription(stale))?.firstInvoiceRequestedAt).toBeNull();
+    expect(await db.claimFirstInvoice(stale)).toMatchObject({ orgId: stale });
+
+    await db.releaseFirstInvoiceClaim(cancelled, old);
+    expect((await db.getSubscription(cancelled))?.firstInvoiceRequestedAt).toBeNull();
+    expect(await db.claimFirstInvoice(cancelled)).toBeNull();
+    expect((await db.listStaleFirstInvoiceClaims(hourAgo)).map((s) => s.orgId)).not.toContain(cancelled);
+
+    await db.releaseFirstInvoiceClaim(saved, old);
+    expect((await db.getSubscription(saved))?.firstInvoiceRequestedAt).toEqual(old);
+  });
+
   it("applies concurrent deliveries of the same event once", async () => {
     const created = await organization("USD");
     await subscription(created, `concurrent-${created.org.id}`);

@@ -316,6 +316,7 @@ model Seat {
   covers         IgAccount[]      @relation("CoveredBy")
   creatorNotes   CreatorNote[]
   shortlists     Shortlist[]
+  consentAccounts IgAccount[]     @relation("AccountConsentPerson")
 
   @@unique([orgId, userId])
   @@index([orgId])
@@ -329,6 +330,10 @@ model IgAccount {
   platform       Platform        @default(instagram)
   provider       MessagingProviderKind @default(mock)
   igUserId       String
+  // The id Meta may put in deauthorize / data-deletion signed_requests: Instagram
+  // Login's app-scoped user id, or the Unified Login token's user. Callbacks match
+  // it or igUserId. Null for accounts connected before 28 Nov 2026.
+  metaUserId     String?
   handle         String
   accountType    String // "business" | "creator" — personal rejected at connect (PRD §6.1)
   // AES-256-GCM encrypted at the application layer (ARCHITECTURE.md §8).
@@ -376,6 +381,10 @@ model IgAccount {
   coverSeatId               String?
   coverFrom                 String?
   coverTo                   String?
+  // The person this creator account belongs to: the only seat that may grant
+  // writing- or speaking-voice consent for it (repos/consent-person.ts). Null =
+  // the default: a solo or studio workspace's creator seat; nobody on roster.
+  consentSeatId             String?
 
   lookedAfterBy Seat?             @relation("LookedAfterBy", fields: [lookedAfterBySeatId], references: [id], onDelete: SetNull)
   coveredBy     Seat?             @relation("CoveredBy", fields: [coverSeatId], references: [id], onDelete: SetNull)
@@ -383,6 +392,7 @@ model IgAccount {
 
   org        Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner      IgAccount?           @relation("ChannelOwner", fields: [ownerAccountId], references: [id], onDelete: SetNull)
+  consentSeat Seat?               @relation("AccountConsentPerson", fields: [consentSeatId], references: [id], onDelete: SetNull)
   channelAccounts IgAccount[]     @relation("ChannelOwner")
   threads    Thread[]
   voice      VoiceProfile?
@@ -398,6 +408,23 @@ model IgAccount {
 
   @@unique([platform, igUserId])
   @@index([orgId])
+  @@index([metaUserId])
+}
+
+// A Meta data-deletion callback (a person removed DealDock in Instagram or Facebook
+// and asked for their data to be deleted). System-level: it may match no org.
+// The worker's retention job deletes the matched Instagram accounts' data.
+model MetaDeletionRequest {
+  id               String    @id @default(cuid())
+  // Shown to the person by Meta; looks up the status page. Random, unguessable.
+  confirmationCode String    @unique
+  metaUserId       String
+  status           String    @default("pending") // "pending" | "completed"
+  accountsDeleted  Int       @default(0)
+  createdAt        DateTime  @default(now())
+  completedAt      DateTime?
+
+  @@index([status, createdAt])
 }
 
 // ── Threads & messages ───────────────────────────────────────────────────
@@ -961,6 +988,8 @@ model VoiceProfile {
   // never be used for drafting until consentedAt is present.
   enabled     Boolean @default(false)
   consentedAt DateTime?
+  // The seat that granted the current consent (kept as recorded if the seat is later removed).
+  consentSeatId String?
   revokedAt   DateTime?
   styleCard   Json?
   sampleMessageIds String[]
@@ -972,6 +1001,7 @@ model VoiceProfile {
   learningPaused     Boolean   @default(false) // drafts still use rules; no new learning
   lastDistilledAt    DateTime?
   styleOverrides     Json?     // Partial<StyleCard> the creator edited by hand
+  rebuildRequestedAt DateTime? // "Rebuild my writing style": set by the reset, cleared once a refresh lands
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1072,6 +1102,8 @@ model SpeakingVoice {
   consentedAt       DateTime
   consentSeatId     String?
   disclosureEnabled Boolean             @default(true)
+  // Bumped on every re-recording; an approved voice-note clip is bound to one revision.
+  revision          Int                 @default(1)
   sampleSeconds     Float               @default(0)
   sampleAssetIds    String[]            @default([])
   lastError         String?
@@ -1083,6 +1115,33 @@ model SpeakingVoice {
   org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   igAccount   IgAccount    @relation(fields: [igAccountId], references: [id], onDelete: Cascade)
   consentSeat Seat?        @relation("SpeakingVoiceConsent", fields: [consentSeatId], references: [id], onDelete: SetNull)
+}
+
+/**
+ * A cloned voice to delete at its speech vendor. Written in the same
+ * transaction that stops DealDock using the voice (re-recorded, revoked, a
+ * discarded clone, the account or workspace deleted), so the vendor id is
+ * never forgotten before the vendor confirms. No foreign keys: the row
+ * outlives the account and organization it came from. The worker deletes it
+ * (retention queue, retried with backoff) and the daily retention tick sweeps
+ * what is left. deletedAt is the vendor's confirmation; the receipt is
+ * purged 30 days later.
+ */
+model VendorVoiceDeletion {
+  id              String    @id @default(cuid())
+  orgId           String
+  provider        String
+  externalVoiceId String
+  reason          String // replaced | revoked | discarded | account_deleted | org_deleted
+  attempts        Int       @default(0)
+  lastError       String?
+  deletedAt       DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, externalVoiceId])
+  @@index([deletedAt, createdAt])
 }
 
 /**
@@ -1100,6 +1159,9 @@ model AudioAsset {
   durationMs Int?
   text       String? // TTS source text or transcript snapshot
   sha256     String
+  // A voice-note clip's binding: hash of the draft, voice, voice revision and spoken text.
+  // Unique, so one approval has one clip and concurrent previews never synthesize twice.
+  bindingKey String?  @unique
 
   createdAt DateTime  @default(now())
   expiresAt DateTime?
@@ -1154,11 +1216,11 @@ model Subscription {
   orgId String @unique
   rail  BillingRail
   externalId String? @unique // razorpaySubscriptionId | paddleSubscriptionId
-  // Hosted mandate/checkout page the creator opens once the 7-day gate fires.
+  // Hosted mandate/checkout page the creator opens once the free days (repos/billing.ts FREE_DAYS) end.
   checkoutUrl String?
   tier  Tier
   status SubscriptionStatus @default(pending_first_invoice)
-  activeUseStartedAt DateTime?
+  activeUseStartedAt DateTime? // first Instagram connect: the free days start here
   firstInvoiceRequestedAt DateTime?
   currentPeriodEnd   DateTime?
   cancelledAt        DateTime?

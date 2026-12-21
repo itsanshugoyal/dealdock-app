@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { buildDealRead, CLASSIFICATION_LABELS, HIGH_INTENT_LABELS, isFeatureEnabled, type ClassificationLabel, type InboxResponse, type NextStepRead } from "@dealdock/core";
-import { listInboxPage, listOffers, listVoiceRulesByAccount, markActiveUseStarted, type InboxRow as InboxRecord } from "@dealdock/db";
+import { listInboxPage, listOffers, listVoiceRulesByAccount, type InboxRow as InboxRecord } from "@dealdock/db";
 import { requireAuth } from "../auth";
 import { toInboxRow } from "../dto/inbox";
 import { isHumanAgentEnabled } from "../feature-flags";
@@ -24,8 +24,6 @@ export async function inboxRoutes(app: FastifyInstance) {
     const parsed = InboxQuery.safeParse(req.query);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_query" });
     const auth = req.auth!;
-    // First real inbox interaction starts the 7-day billing clock (PRD §6.12).
-    await markActiveUseStarted(auth.orgId);
     const now = new Date();
     // Docky's read (flag dealRead) feeds each row's next step; while it's off the read isn't even loaded.
     const withDealRead = isFeatureEnabled("dealRead");

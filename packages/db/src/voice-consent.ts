@@ -17,6 +17,7 @@ const LOCKED_PROFILE = {
   revokedAt: true,
   learningPaused: true,
   excludedMessageIds: true,
+  rebuildRequestedAt: true,
 } as const;
 
 /**

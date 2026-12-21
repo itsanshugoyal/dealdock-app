@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sentry": { "type": "http", "url": "https://mcp.sentry.dev/mcp" },
+    "posthog": { "type": "http", "url": "https://mcp.posthog.com/mcp" },
+    "railway": { "type": "http", "url": "https://mcp.railway.com/mcp" },
+    "vercel": { "type": "http", "url": "https://mcp.vercel.com" },
+    "clerk": { "type": "http", "url": "https://mcp.clerk.com/mcp" },
+    "razorpay": { "type": "http", "url": "https://mcp.razorpay.com/mcp" },
+    "paddle": { "type": "http", "url": "https://mcp.paddle.com/mcp" },
+    "uptimerobot": { "type": "http", "url": "https://mcp.uptimerobot.com/mcp" }
+  }
+}

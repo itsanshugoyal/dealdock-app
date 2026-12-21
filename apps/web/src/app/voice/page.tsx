@@ -187,7 +187,12 @@ function ConsentGate({ studio }: { studio: VoiceStudio }) {
         <li className="flex gap-3"><Check aria-hidden size={18} className="mt-0.5 shrink-0 text-brand" />Drafts are never sent without someone approving them.</li>
       </ul>
       <div className="px-6 pb-6">
-        <Button variant="primary" size="lg" fullWidth loading={busy} loadingLabel="Turning on…" onClick={() => void turnOn()}>Turn on voice learning</Button>
+        {/* Consent comes from the person the account belongs to, never from a workspace role. */}
+        {studio.canConsent ? (
+          <Button variant="primary" size="lg" fullWidth loading={busy} loadingLabel="Turning on…" onClick={() => void turnOn()}>Turn on voice learning</Button>
+        ) : (
+          <p className="text-body text-ink-2">Only @{studio.handle} can turn this on, signed in as themselves.</p>
+        )}
       </div>
     </section>
   );
@@ -830,8 +835,9 @@ function SpeakingVoice({ studio }: { studio: VoiceStudio }) {
   const { money } = useApp();
   // Indian rules: synthetic audio must open with a spoken disclosure, so it can't be switched off there.
   const disclosureRequired = voiceDisclosureRequired(money.currency);
-  // Recording, deleting and the AI disclosure are the creator's own (creator-only "manage_voice"); hidden until /me answers.
-  const canManage = useCan("manage_voice");
+  // Recording is the account's own person's alone (studio.canConsent); they or the owner ("manage_voice") may delete or change the disclosure. Hidden until /me answers.
+  const ownerCan = useCan("manage_voice");
+  const canManage = studio.canConsent || ownerCan;
   const [recording, setRecording] = useState(false);
   const [phrase, setPhrase] = useState(TEST_PHRASE);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -856,7 +862,7 @@ function SpeakingVoice({ studio }: { studio: VoiceStudio }) {
   };
   const setDisclosure = (enabled: boolean) => toastAction(() => appStore.setSpeakingDisclosure(enabled, studio.igAccountId), { fallback: "Couldn't save that setting." });
 
-  const canRecord = studio.speechAvailable && canManage === true;
+  const canRecord = studio.speechAvailable && studio.canConsent;
   const status = speaking.status;
 
   return (
@@ -901,14 +907,14 @@ function SpeakingVoice({ studio }: { studio: VoiceStudio }) {
             </div>
             {canRecord
               ? <Button variant="primary" icon={Mic} className="self-start" onClick={() => setRecording(true)}>{status === "failed" ? "Record again" : "Record my voice"}</Button>
-              : canManage === false && <p className="text-caption text-ink-3">Only @{studio.handle} can record their own voice.</p>}
+              : <p className="text-caption text-ink-3">Only @{studio.handle} can record their own voice, signed in as themselves.</p>}
           </div>
         )}
       </div>
 
       {(status === "ready" || status === "pending" || status === "failed") && canManage === true && (
         <div className="flex flex-wrap gap-2 border-t border-hairline px-4 py-3 md:px-5">
-          {status === "ready" && <Button variant="ghost" size="sm" icon={Mic} onClick={() => setRecording(true)}>Record again</Button>}
+          {status === "ready" && studio.canConsent && <Button variant="ghost" size="sm" icon={Mic} onClick={() => setRecording(true)}>Record again</Button>}
           <Button variant="danger-ghost" size="sm" icon={Trash2} onClick={() => setConfirmDelete(true)}>Delete voice</Button>
         </div>
       )}
@@ -929,13 +935,38 @@ function sampleOrigin(sample: VoiceSampleDto): string {
   return "DealDock draft you reworked";
 }
 
+/** A style rebuild lands from the worker: check at 5, 10, then every 20 s while the page is visible, for about 5 minutes. */
+const REBUILD_POLL = { delays: [5_000, 10_000, 20_000], maxMs: 300_000 } as const;
+
 function Samples({ studio }: { studio: VoiceStudio }) {
   const { money, timezone } = useApp();
+  // Rebuilding resets what was learned: only seats that manage settings see it.
+  const canRebuild = useCan("manage_settings") === true;
   const [all, setAll] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [confirmRebuild, setConfirmRebuild] = useState(false);
+  const [starting, setStarting] = useState(false);
   const locale = money.locale ?? "en-IN";
   const included = studio.samples.filter((sample) => !sample.excluded).length;
   const shown = all ? studio.samples : studio.samples.slice(0, 4);
+  const rebuilding = Boolean(studio.rebuildingSince);
+
+  const gaveUp = usePoll(async () => {
+    await appStore.loadVoice(studio.igAccountId);
+    return false;
+  }, { ...REBUILD_POLL, enabled: rebuilding });
+
+  const rebuild = async () => {
+    setStarting(true);
+    try {
+      await appStore.rebuildVoice(studio.igAccountId);
+      setConfirmRebuild(false);
+    } catch (failure) {
+      toast(errorMessage(failure, "Couldn't start the rebuild. Try again."), { tone: "error" });
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const refresh = async () => {
     setRefreshing(true);
@@ -975,6 +1006,24 @@ function Samples({ studio }: { studio: VoiceStudio }) {
           )}
         </>
       )}
+      {rebuilding ? (
+        <div role="status" className="flex items-center gap-3 border-t border-hairline px-4 py-3 md:px-5">
+          <RefreshCw aria-hidden size={16} className="shrink-0 animate-spin text-ink-3 motion-reduce:animate-none" />
+          <p className="min-w-0 flex-1 text-caption text-ink-2">
+            {gaveUp
+              ? "This is taking longer than usual. It keeps going on our side, so check back in a few minutes."
+              : "Rebuilding your writing style from the replies you kept. Drafts use it within a few minutes."}
+          </p>
+        </div>
+      ) : canRebuild && included < studio.samples.length && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-hairline px-4 py-3 md:px-5">
+          <p className="min-w-0 flex-1 text-caption text-ink-3">What DealDock already learned from replies you left out stays until you rebuild.</p>
+          <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => setConfirmRebuild(true)}>Rebuild style</Button>
+        </div>
+      )}
+      <ConfirmDialog open={confirmRebuild} onClose={() => setConfirmRebuild(false)} title="Rebuild your writing style from the replies you kept?" confirmLabel="Rebuild" busy={starting} busyLabel="Starting…" onConfirm={() => void rebuild()}>
+        DealDock clears what it learned and measures your style again from the {included} {pluralize(included, "reply", "replies")} you kept. Rules you added or pinned stay, and habits from your edits come back as you keep editing. Drafts use the rebuilt style within a few minutes.
+      </ConfirmDialog>
     </Group>
   );
 }

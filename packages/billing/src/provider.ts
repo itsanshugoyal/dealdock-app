@@ -27,7 +27,7 @@ export interface CreateSubscriptionInput {
   currencyCode: string;
   customerEmail: string;
   customerName?: string;
-  /** Stable DB reservation id; prevents a timeout from creating two mandates. */
+  /** Echoed in Razorpay notes / Paddle custom_data so a person can match the create in the rail dashboard. */
   requestKey: string;
 }
 
@@ -95,6 +95,11 @@ export interface BillingProvider {
   cancelAtPeriodEnd(externalId: string): Promise<void>;
   /** Remote status fetch for the reconciliation poller (webhooks can be lost). */
   fetchStatus(externalId: string): Promise<BillingStatusSnapshot>;
+  /**
+   * Stale-claim sweep: the live checkout tagged with this org and created at or after `since`.
+   * null means the rail definitely has none. A failed lookup or more than one match throws.
+   */
+  findCreated(orgId: string, since: Date): Promise<CreatedSubscription | null>;
   verifyWebhook(req: BillingWebhookRequest): boolean;
   parseEvents(payload: unknown): BillingEvent[];
 }
