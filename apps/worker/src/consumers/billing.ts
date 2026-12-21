@@ -1,10 +1,11 @@
 import { Queue, Worker, type Job } from "bullmq";
 import * as Sentry from "@sentry/node";
 import { QUEUES } from "@dealdock/core";
-import { providerForCurrency, providerForRail } from "@dealdock/billing";
+import { providerForCurrency, providerForRail, type BillingProvider, type CreatedSubscription } from "@dealdock/billing";
 import {
   applyBillingEvent,
   asOrgId,
+  listStaleFirstInvoiceClaims,
   listSubscriptionsDueFirstInvoice,
   listSubscriptionsForReconciliation,
   saveRailSubscription,
@@ -13,8 +14,28 @@ import {
 } from "@dealdock/db";
 import { bullmqOptions } from "../connection";
 
+type Notify = (data: { orgId: string; kind: "billing_checkout_ready"; checkoutUrl: string | null }) => Promise<unknown>;
+
+/** A claim this old with no saved rail id had an ambiguous create (or a failed save): the sweep asks the rail. */
+const STALE_CLAIM_MS = 60 * 60_000;
+/** The rail's created_at can trail our claim timestamp by clock skew. */
+const CLOCK_SKEW_MS = 15 * 60_000;
+
+/** Store a created checkout and nudge the creator; shared by the create pass and the stale-claim sweep. */
+async function saveCreated(provider: BillingProvider, orgId: string, claimedAt: Date, created: CreatedSubscription, notify: Notify) {
+  const saved = await saveRailSubscription(asOrgId(orgId), created);
+  if (!saved.saved) {
+    // Cancelled while the checkout was being created: cancel it remotely and drop the claim so the sweep doesn't revisit it.
+    await provider.cancelAtPeriodEnd(created.externalId);
+    await releaseFirstInvoiceClaim(asOrgId(orgId), claimedAt);
+    return;
+  }
+  // Creator gets nudged to authorize the mandate (banner + push). GET /billing still has the link if this fails.
+  await notify({ orgId, kind: "billing_checkout_ready", checkoutUrl: created.checkoutUrl });
+}
+
 /** Hourly first-invoice pass. Exported for tests; returns how many orgs were due. */
-export async function requestFirstInvoices(notify: (data: { orgId: string; kind: "billing_checkout_ready"; checkoutUrl: string | null }) => Promise<unknown>) {
+export async function requestFirstInvoices(notify: Notify) {
   const due = await listSubscriptionsDueFirstInvoice();
   for (const d of due) {
     const provider = providerForCurrency(d.currencyCode);
@@ -39,25 +60,13 @@ export async function requestFirstInvoices(notify: (data: { orgId: string; kind:
           await releaseFirstInvoiceClaim(asOrgId(d.orgId), claim.claimedAt);
           console.error(`billing: ${provider.rail} refused subscription for org ${d.orgId}: ${(err as Error).message}`);
         } else {
-          // shortcut: a timeout/5xx may have created it remotely, so the claim stays and the org needs a manual check
-          // in the rail dashboard; add a stale-claim sweep that reconciles by requestKey when volume makes this costly.
-          console.error(`billing: NEEDS MANUAL CHECK, ${provider.rail} create was ambiguous for org ${d.orgId}: ${(err as Error).message}`);
-          // Pages someone: Sentry titles scrubbed events by error type, so the type is the alert.
-          Sentry.captureException(Object.assign(new Error("ambiguous subscription create"), { name: "BillingNeedsManualCheck" }), { level: "fatal", tags: { rail: provider.rail, org: d.orgId } });
+          // A timeout/5xx may have created it remotely, so the claim stays; sweepStaleFirstInvoiceClaims settles it.
+          console.error(`billing: ${provider.rail} create was ambiguous for org ${d.orgId}, the claim sweep will check: ${(err as Error).message}`);
+          Sentry.captureException(Object.assign(new Error("ambiguous subscription create"), { name: "BillingAmbiguousCreate" }), { level: "warning", tags: { rail: provider.rail, org: d.orgId } });
         }
         continue;
       }
-      const saved = await saveRailSubscription(asOrgId(d.orgId), created);
-      if (!saved.saved) {
-        await provider.cancelAtPeriodEnd(created.externalId);
-        continue;
-      }
-      // Creator gets nudged to authorize the mandate (banner + push). GET /billing still has the link if this fails.
-      await notify({
-        orgId: d.orgId,
-        kind: "billing_checkout_ready",
-        checkoutUrl: created.checkoutUrl,
-      });
+      await saveCreated(provider, d.orgId, claim.claimedAt, created, notify);
     } catch (err) {
       // One org's failure must not hold up the rest of this tick.
       console.error(`billing: first invoice failed for org ${d.orgId}: ${(err as Error).message}`);
@@ -67,10 +76,40 @@ export async function requestFirstInvoices(notify: (data: { orgId: string; kind:
 }
 
 /**
+ * Settle first-invoice claims that never saved a rail id: save the checkout the rail has,
+ * or release the claim so the create pass retries. Exported for tests; returns how many were stale.
+ */
+export async function sweepStaleFirstInvoiceClaims(notify: Notify, now = Date.now()) {
+  const stale = await listStaleFirstInvoiceClaims(new Date(now - STALE_CLAIM_MS));
+  for (const s of stale) {
+    const provider = providerForRail(s.rail);
+    try {
+      let found;
+      try {
+        found = await provider.findCreated(s.orgId, new Date(s.claimedAt.getTime() - CLOCK_SKEW_MS));
+      } catch (err) {
+        // Can't tell whether a checkout exists, so the claim stays and a person checks the rail dashboard.
+        console.error(`billing: NEEDS MANUAL CHECK, ${s.rail} claim sweep lookup failed for org ${s.orgId}: ${(err as Error).message}`);
+        // Pages someone: Sentry titles scrubbed events by error type, so the type is the alert.
+        Sentry.captureException(Object.assign(new Error("stale first-invoice claim unresolved"), { name: "BillingNeedsManualCheck" }), { level: "fatal", tags: { rail: s.rail, org: s.orgId } });
+        continue;
+      }
+      if (found) await saveCreated(provider, s.orgId, s.claimedAt, found, notify);
+      else await releaseFirstInvoiceClaim(asOrgId(s.orgId), s.claimedAt);
+    } catch (err) {
+      // The claim stays, so the next sweep retries; one org must not hold up the rest.
+      console.error(`billing: claim sweep failed for org ${s.orgId}: ${(err as Error).message}`);
+    }
+  }
+  return stale.length;
+}
+
+/**
  * Billing scheduler (ARCHITECTURE.md §9, PRD §6.12):
  *  - hourly: orgs past the 7-day active-use gate → create the rail
  *    subscription → store the mandate/checkout URL the creator authorizes.
- *    Invoiced-after-the-fact trust mechanics, not a free trial.
+ *    Invoiced-after-the-fact trust mechanics, not a free trial. Stale claims
+ *    from ambiguous creates are swept first.
  *  - daily: reconciliation poller — webhooks get lost; remote status wins.
  */
 export function startBillingScheduler() {
@@ -84,7 +123,10 @@ export function startBillingScheduler() {
     QUEUES.billing,
     async (job: Job) => {
       if (job.name === "first-invoice-tick") {
-        return { firstInvoicesRequested: await requestFirstInvoices((data) => notifications.add("billing-checkout-ready", data)) };
+        const notify: Notify = (data) => notifications.add("billing-checkout-ready", data);
+        // Sweep first so a claim it releases is retried in this same tick.
+        const staleClaims = await sweepStaleFirstInvoiceClaims(notify);
+        return { staleClaims, firstInvoicesRequested: await requestFirstInvoices(notify) };
       }
 
       if (job.name === "reconcile-tick") {

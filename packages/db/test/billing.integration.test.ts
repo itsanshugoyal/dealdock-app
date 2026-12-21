@@ -137,6 +137,45 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres bi
     expect(await prisma.billingEventReceipt.count({ where: { orgId: receiptOrg.org.id } })).toBe(0);
     expect(await db.countOrgResidue(receiptOrg.org.id)).toMatchObject({ org: 0, billingEvents: 0 });
   });
+  it("lists stale first-invoice claims without a rail id, cancelled orgs included, and releases them in any status", async () => {
+    const hourAgo = new Date(Date.now() - 60 * 60_000);
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    const claimed = async (hasRailId: boolean, firstInvoiceRequestedAt: Date, status: "pending_first_invoice" | "cancelled" = "pending_first_invoice") => {
+      const created = await organization();
+      const orgId = await subscription(created, `sub-sweep-${created.org.id}`);
+      await prisma.subscription.update({
+        where: { orgId },
+        data: { ...(hasRailId ? {} : { externalId: null }), firstInvoiceRequestedAt, status, activeUseStartedAt: new Date(Date.now() - 31 * 864e5) },
+      });
+      return orgId;
+    };
+    const stale = await claimed(false, old);
+    const fresh = await claimed(false, new Date());
+    const saved = await claimed(true, old);
+    const cancelled = await claimed(false, old, "cancelled");
+
+    const listed = await db.listStaleFirstInvoiceClaims(hourAgo);
+    expect(listed).toContainEqual({ orgId: stale, rail: "razorpay", claimedAt: old });
+    expect(listed).toContainEqual({ orgId: cancelled, rail: "razorpay", claimedAt: old });
+    expect(listed.map((s) => s.orgId)).not.toContain(fresh);
+    expect(listed.map((s) => s.orgId)).not.toContain(saved);
+
+    // Only the claim it was given: a newer claim on the same org stays put.
+    await db.releaseFirstInvoiceClaim(stale, new Date(old.getTime() - 1));
+    expect((await db.getSubscription(stale))?.firstInvoiceRequestedAt).toEqual(old);
+    await db.releaseFirstInvoiceClaim(stale, old);
+    expect((await db.getSubscription(stale))?.firstInvoiceRequestedAt).toBeNull();
+    expect(await db.claimFirstInvoice(stale)).toMatchObject({ orgId: stale });
+
+    await db.releaseFirstInvoiceClaim(cancelled, old);
+    expect((await db.getSubscription(cancelled))?.firstInvoiceRequestedAt).toBeNull();
+    expect(await db.claimFirstInvoice(cancelled)).toBeNull();
+    expect((await db.listStaleFirstInvoiceClaims(hourAgo)).map((s) => s.orgId)).not.toContain(cancelled);
+
+    await db.releaseFirstInvoiceClaim(saved, old);
+    expect((await db.getSubscription(saved))?.firstInvoiceRequestedAt).toEqual(old);
+  });
+
   it("applies concurrent deliveries of the same event once", async () => {
     const created = await organization("USD");
     await subscription(created, `concurrent-${created.org.id}`);
