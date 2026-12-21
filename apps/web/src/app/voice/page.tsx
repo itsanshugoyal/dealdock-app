@@ -742,13 +742,38 @@ function sampleOrigin(sample: VoiceSampleDto): string {
   return "DealDock draft you reworked";
 }
 
+/** A style rebuild lands from the worker: check at 5, 10, then every 20 s while the page is visible, for about 5 minutes. */
+const REBUILD_POLL = { delays: [5_000, 10_000, 20_000], maxMs: 300_000 } as const;
+
 function Samples({ studio }: { studio: VoiceStudio }) {
   const { money, timezone } = useApp();
+  // Rebuilding resets what was learned: only seats that manage settings see it.
+  const canRebuild = useCan("manage_settings") === true;
   const [all, setAll] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [confirmRebuild, setConfirmRebuild] = useState(false);
+  const [starting, setStarting] = useState(false);
   const locale = money.locale ?? "en-IN";
   const included = studio.samples.filter((sample) => !sample.excluded).length;
   const shown = all ? studio.samples : studio.samples.slice(0, 4);
+  const rebuilding = Boolean(studio.rebuildingSince);
+
+  const gaveUp = usePoll(async () => {
+    await appStore.loadVoice(studio.igAccountId);
+    return false;
+  }, { ...REBUILD_POLL, enabled: rebuilding });
+
+  const rebuild = async () => {
+    setStarting(true);
+    try {
+      await appStore.rebuildVoice(studio.igAccountId);
+      setConfirmRebuild(false);
+    } catch (failure) {
+      toast(errorMessage(failure, "Couldn't start the rebuild. Try again."), { tone: "error" });
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const refresh = async () => {
     setRefreshing(true);
@@ -788,6 +813,24 @@ function Samples({ studio }: { studio: VoiceStudio }) {
           )}
         </>
       )}
+      {rebuilding ? (
+        <div role="status" className="flex items-center gap-3 border-t border-hairline px-4 py-3 md:px-5">
+          <RefreshCw aria-hidden size={16} className="shrink-0 animate-spin text-ink-3 motion-reduce:animate-none" />
+          <p className="min-w-0 flex-1 text-caption text-ink-2">
+            {gaveUp
+              ? "This is taking longer than usual. It keeps going on our side, so check back in a few minutes."
+              : "Rebuilding your writing style from the replies you kept. Drafts use it within a few minutes."}
+          </p>
+        </div>
+      ) : canRebuild && included < studio.samples.length && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-hairline px-4 py-3 md:px-5">
+          <p className="min-w-0 flex-1 text-caption text-ink-3">What DealDock already learned from replies you left out stays until you rebuild.</p>
+          <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => setConfirmRebuild(true)}>Rebuild style</Button>
+        </div>
+      )}
+      <ConfirmDialog open={confirmRebuild} onClose={() => setConfirmRebuild(false)} title="Rebuild your writing style from the replies you kept?" confirmLabel="Rebuild" busy={starting} busyLabel="Starting…" onConfirm={() => void rebuild()}>
+        DealDock clears what it learned and measures your style again from the {included} {pluralize(included, "reply", "replies")} you kept. Rules you added or pinned stay, and habits from your edits come back as you keep editing. Drafts use the rebuilt style within a few minutes.
+      </ConfirmDialog>
     </Group>
   );
 }

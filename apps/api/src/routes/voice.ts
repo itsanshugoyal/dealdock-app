@@ -6,6 +6,7 @@ import {
   type MeasuredStyle,
   type StyleCard,
   type VoicePreviewResponse,
+  type VoiceRebuildResponse,
   type VoiceSampleDto,
   type VoiceStudio,
 } from "@dealdock/core";
@@ -33,6 +34,7 @@ import {
   listVoiceAccounts,
   listVoiceRules,
   loadVoiceCorpus,
+  rebuildVoiceProfile,
   refreshVoiceProfile,
   setLearningPaused,
   setSampleExcluded,
@@ -166,6 +168,7 @@ async function voiceStudio(orgId: OrgId, account: { id: string; handle: string }
     metrics,
     speaking,
     speechAvailable: isSpeechConfigured(),
+    rebuildingSince: state.rebuildingSince?.toISOString() ?? null,
   } satisfies VoiceStudio;
 }
 
@@ -297,6 +300,21 @@ export async function voiceRoutes(app: FastifyInstance) {
     const result = await sendRefresh(reply, () => refreshVoiceNow(auth.orgId, account.id));
     if (!result) return reply;
     return { styleCard: result.styleCard, sampleCount: result.sampleCount, status: result.status };
+  });
+
+  /**
+   * Rebuild the writing style from the samples kept: learned rules and the
+   * card are reset and the worker re-measures them (db rebuildVoiceProfile).
+   * A second call while one is pending answers "running" and starts nothing.
+   */
+  app.post("/voice/rebuild", settingsWrite, async (req, reply) => {
+    const parsed = AccountRef.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
+    const auth = req.auth!;
+    const account = await requireIgAccount(auth.orgId, parsed.data.igAccountId, reply);
+    if (!account) return reply;
+    const result = await rebuildVoiceProfile(auth.orgId, auth.seatId, account.id);
+    return reply.code(result.status === "started" ? 202 : 200).send({ status: result.status, startedAt: result.startedAt.toISOString() } satisfies VoiceRebuildResponse);
   });
 
   /** Pause learning: drafts keep using what was learned; nothing new is learned. */

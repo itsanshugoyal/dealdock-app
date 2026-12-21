@@ -1022,6 +1022,10 @@ export class ApiStore implements AppStoreApi {
     await this.write("/voice/refresh", jsonInit("POST", { igAccountId: this.voiceAccount(igAccountId) }));
     await this.loadVoice(this.voiceAccount(igAccountId));
   }
+  async rebuildVoice(igAccountId?: string) {
+    await this.write("/voice/rebuild", jsonInit("POST", { igAccountId: this.voiceAccount(igAccountId) }));
+    await this.loadVoice(this.voiceAccount(igAccountId));
+  }
   async setLearningPaused(paused: boolean, igAccountId?: string) {
     await this.write("/voice/learning", jsonInit("PUT", { igAccountId: this.voiceAccount(igAccountId), paused }), () =>
       this.patchSlice("voice", (studio) => ({ ...studio, learningPaused: paused })));
@@ -1529,7 +1533,7 @@ function sortOffers(offers: OfferDto[]): OfferDto[] {
 function toVoiceStudio(raw: unknown): VoiceStudio {
   const row = obj(raw);
   if (!str(row.igAccountId) || !Array.isArray(row.rules) || !Array.isArray(row.samples)) throw new Error("Your voice could not be read.");
-  return { ...(raw as VoiceStudio), overrides: obj(row.overrides) as Partial<StyleCard>, measured: arr(row.measured) as VoiceStudio["measured"] };
+  return { ...(raw as VoiceStudio), overrides: obj(row.overrides) as Partial<StyleCard>, measured: arr(row.measured) as VoiceStudio["measured"], rebuildingSince: str(row.rebuildingSince) || null };
 }
 function toSettings(raw: unknown): SettingsView {
   const row = obj(raw);

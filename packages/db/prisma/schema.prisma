@@ -748,6 +748,7 @@ model VoiceProfile {
   learningPaused     Boolean   @default(false) // drafts still use rules; no new learning
   lastDistilledAt    DateTime?
   styleOverrides     Json?     // Partial<StyleCard> the creator edited by hand
+  rebuildRequestedAt DateTime? // "Rebuild my writing style": set by the reset, cleared once a refresh lands
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

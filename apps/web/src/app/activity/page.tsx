@@ -67,6 +67,7 @@ const ACTIONS: Record<AuditAction, Described> = {
   "voice.style_overridden": { kind: "studio", text: () => "adjusted the writing style" },
   "voice.sample_excluded": { kind: "studio", text: () => "left a reply out of Your voice" },
   "voice.sample_included": { kind: "studio", text: () => "put a reply back into Your voice" },
+  "voice.style_rebuilt": { kind: "studio", text: () => "rebuilt the writing style from the replies kept" },
   "voice.rule_created": { kind: "studio", text: () => "added a rule to Your voice" },
   "voice.rule_updated": { kind: "studio", text: () => "edited a rule in Your voice" },
   "voice.rule_pinned": { kind: "studio", text: () => "pinned a rule in Your voice" },

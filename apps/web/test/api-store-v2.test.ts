@@ -218,6 +218,23 @@ describe("v2 store invariants", () => {
     expect(store.getSnapshot().voice.data?.rules.map((rule) => rule.id)).toEqual(["rule-b"]);
   });
 
+  it("starts a style rebuild for the open account and shows it running until the API says it landed", async () => {
+    online();
+    const bodies: Array<{ igAccountId?: string }> = [];
+    let since: string | null = null;
+    serve({
+      "GET /voice?igAccountId=ig-2": () => ({ igAccountId: "ig-2", rules: [], samples: [], ...(since ? { rebuildingSince: since } : {}) }),
+      "POST /voice/rebuild": (init) => { bodies.push(JSON.parse(String(init.body))); since = iso(0); return new Response(JSON.stringify({ status: "started", startedAt: since }), { status: 202 }); },
+    });
+    const store = await signedIn();
+    await store.loadVoice("ig-2");
+    // An API without the field reads as "not rebuilding".
+    expect(store.getSnapshot().voice.data?.rebuildingSince).toBeNull();
+    await store.rebuildVoice();
+    expect(bodies).toEqual([{ igAccountId: "ig-2" }]);
+    expect(store.getSnapshot().voice.data?.rebuildingSince).toBe(since);
+  });
+
   it("clears lazy slices on an account switch and never publishes a late old-tenant slice", async () => {
     online();
     let releaseOld: (() => void) | undefined;
