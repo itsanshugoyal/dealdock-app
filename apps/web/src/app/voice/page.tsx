@@ -147,7 +147,12 @@ function ConsentGate({ studio }: { studio: VoiceStudio }) {
         <li className="flex gap-3"><Check aria-hidden size={18} className="mt-0.5 shrink-0 text-recovered" />Drafts are never sent without someone approving them.</li>
       </ul>
       <div className="px-6 pb-6">
-        <Button variant="money" size="lg" fullWidth loading={busy} loadingLabel="Turning on…" onClick={() => void turnOn()}>Turn on voice learning</Button>
+        {/* Consent comes from the person the account belongs to, never from a workspace role. */}
+        {studio.canConsent ? (
+          <Button variant="money" size="lg" fullWidth loading={busy} loadingLabel="Turning on…" onClick={() => void turnOn()}>Turn on voice learning</Button>
+        ) : (
+          <p className="text-body text-ink-2">Only @{studio.handle} can turn this on, signed in as themselves.</p>
+        )}
       </div>
     </section>
   );
@@ -643,8 +648,9 @@ function SpeakingVoice({ studio }: { studio: VoiceStudio }) {
   const { money } = useApp();
   // Indian rules: synthetic audio must open with a spoken disclosure, so it can't be switched off there.
   const disclosureRequired = voiceDisclosureRequired(money.currency);
-  // Recording, deleting and the AI disclosure are the creator's own (creator-only "manage_voice"); hidden until /me answers.
-  const canManage = useCan("manage_voice");
+  // Recording is the account's own person's alone (studio.canConsent); they or the owner ("manage_voice") may delete or change the disclosure. Hidden until /me answers.
+  const ownerCan = useCan("manage_voice");
+  const canManage = studio.canConsent || ownerCan;
   const [recording, setRecording] = useState(false);
   const [phrase, setPhrase] = useState(TEST_PHRASE);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -669,7 +675,7 @@ function SpeakingVoice({ studio }: { studio: VoiceStudio }) {
   };
   const setDisclosure = (enabled: boolean) => toastAction(() => appStore.setSpeakingDisclosure(enabled, studio.igAccountId), { fallback: "Couldn't save that setting." });
 
-  const canRecord = studio.speechAvailable && canManage === true;
+  const canRecord = studio.speechAvailable && studio.canConsent;
   const status = speaking.status;
 
   return (
@@ -714,14 +720,14 @@ function SpeakingVoice({ studio }: { studio: VoiceStudio }) {
             </div>
             {canRecord
               ? <Button variant="money" icon={Mic} className="self-start" onClick={() => setRecording(true)}>{status === "failed" ? "Record again" : "Record my voice"}</Button>
-              : canManage === false && <p className="text-caption text-ink-3">Only @{studio.handle} can record their own voice.</p>}
+              : <p className="text-caption text-ink-3">Only @{studio.handle} can record their own voice, signed in as themselves.</p>}
           </div>
         )}
       </div>
 
       {(status === "ready" || status === "pending" || status === "failed") && canManage === true && (
         <div className="flex flex-wrap gap-2 border-t border-hairline px-4 py-3 md:px-5">
-          {status === "ready" && <Button variant="ghost" size="sm" icon={Mic} onClick={() => setRecording(true)}>Record again</Button>}
+          {status === "ready" && studio.canConsent && <Button variant="ghost" size="sm" icon={Mic} onClick={() => setRecording(true)}>Record again</Button>}
           <Button variant="danger-ghost" size="sm" icon={Trash2} onClick={() => setConfirmDelete(true)}>Delete voice</Button>
         </div>
       )}

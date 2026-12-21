@@ -1,4 +1,5 @@
 import { prisma } from "../client";
+import { queueVendorVoiceDeletionsFor } from "./speaking-voice";
 
 /**
  * SYSTEM-CONTEXT retention queries (PRD §6.11, §5.7 — the privacy promises
@@ -10,7 +11,9 @@ import { prisma } from "../client";
  * drafts, ledger, deals and their invoices, billing profiles, voice profiles,
  * voice rules, draft feedback, offers, speaking voices, audio assets, audit
  * logs, subscriptions, push subscriptions). Deals and ledger entries without
- * a thread go with their creator account, and so do comment leads.
+ * a thread go with their creator account, and so do comment leads. Cloned
+ * voices held by a speech vendor are queued for deletion there first
+ * (VendorVoiceDeletion outlives the org until the vendor confirms).
  *  - audio clips with an expiry: purged by the daily tick once expiresAt passes.
  */
 
@@ -50,6 +53,8 @@ export async function hardDeleteOrg(orgId: string) {
       tx.seat.findMany({ where: { orgId }, select: { userId: true } }),
       tx.webhookEventOrg.findMany({ where: { orgId }, select: { webhookEventId: true } }),
     ]);
+    // The cascade can't reach a cloned voice at the speech vendor: queue it first, in this transaction.
+    const vendorVoices = await queueVendorVoiceDeletionsFor(tx, { orgId }, "org_deleted");
     await tx.organization.delete({ where: { id: orgId } });
 
     // A user can be a manager in another organization. Delete only identities
@@ -72,6 +77,7 @@ export async function hardDeleteOrg(orgId: string) {
       deletedMessages: messageCount,
       deletedLedgerEntries: ledgerCount,
       deletedUsers: users.count,
+      queuedVendorVoiceDeletions: vendorVoices,
     };
   });
 }
