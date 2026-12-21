@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { InvoiceDto, LearnedSignal } from "@dealdock/core";
-import { ArrowRight, BookOpenText, CheckCheck, ChevronRight, Clock, Download, ExternalLink, FileText, Hourglass, Info, Undo2 } from "lucide-react";
-import { atHandle } from "../../lib/format";
+import type { DraftChip, InvoiceDto, LearnedSignal, LeaveTopic } from "@dealdock/core";
+import { ArrowRight, BookOpenText, CheckCheck, ChevronRight, Clock, Download, ExternalLink, FileText, Hand, Hourglass, Info, Mic, Undo2 } from "lucide-react";
+import { displayName } from "../../lib/format";
+import { useShortcut } from "../../lib/keyboard";
 import { secondsLeft, undoAction, type PendingAction } from "../../lib/undo";
 import { appStore, type DemoThread } from "../../lib/use-demo";
 import type { SendResult } from "../../lib/types";
@@ -13,7 +14,8 @@ import { ListenButton, Tag } from "../kit";
 import { downloadInvoice } from "../invoices";
 import { Button } from "../ui/button";
 import { cx } from "../ui/cx";
-import { Switch } from "../ui/field";
+import { Skeleton } from "../ui/feedback";
+import { Segmented } from "../ui/selection";
 import { Sheet } from "../ui/sheet";
 import { toastAction } from "../ui/toast";
 import type { ReactNode } from "react";
@@ -24,13 +26,13 @@ import type { ReactNode } from "react";
  */
 export function DockyPutIn({ notes, onWhy }: { notes: DraftNote[]; onWhy: () => void }) {
   return (
-    <div className="flex items-start gap-2 px-3.5 pb-2">
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+    <div className="px-3.5 pb-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 leading-5">
         <p className="shrink-0 text-caption font-semibold text-docky-ink">Docky put in</p>
         <ul className="contents text-caption">
           {notes.map((note) => (
             <li key={note.text} className={cx("inline-flex min-w-0 items-center gap-1", note.tone === "used" ? "text-ink-2" : note.tone === "check" ? "text-waiting" : "text-ink")}>
-              {note.tone === "used" ? <CheckCheck aria-hidden size={13} className="shrink-0 text-brand" /> : note.tone === "check" ? <Info aria-hidden size={13} className="shrink-0" /> : <span aria-hidden className="h-3 w-3 shrink-0 rounded-full border-[1.5px] border-dashed border-ink-3" />}
+              {note.tone === "used" ? <CheckCheck aria-hidden size={13} className="shrink-0 text-ink-3" /> : note.tone === "check" ? <Info aria-hidden size={13} className="shrink-0" /> : <span aria-hidden className="h-3 w-3 shrink-0 rounded-full border-[1.5px] border-ink-3" />}
               <span className={note.tone === "check" ? "line-clamp-2" : "truncate"}>{note.tone === "missing" && <span className="sr-only">Missing: </span>}{note.text}</span>
               {note.fix && <Link href={note.fix.href} className="dd-hit shrink-0 font-semibold text-brand underline-offset-2 hover:underline">{note.fix.label}</Link>}
             </li>
@@ -40,6 +42,22 @@ export function DockyPutIn({ notes, onWhy }: { notes: DraftNote[]; onWhy: () => 
           Why this draft<ChevronRight aria-hidden size={13} />
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Leave to me: the topic this message is about is the creator's to answer, so
+ * the draft above it is only their holding line. Sits where "Docky put in" goes.
+ */
+export function LeftToYouNote({ topic, children, className }: { topic: LeaveTopic; children?: ReactNode; className?: string }) {
+  return (
+    <div role="note" className={cx("flex flex-wrap items-center gap-x-3 gap-y-2", className)}>
+      <p className="flex min-w-0 flex-1 basis-64 items-start gap-2 text-caption text-ink-2">
+        <Hand aria-hidden size={15} className="mt-px shrink-0 text-docky-ink" />
+        <span><b className="font-semibold text-ink">Yours to answer: {topic.label}.</b> This is only your holding line.</span>
+      </p>
+      {children}
     </div>
   );
 }
@@ -59,13 +77,75 @@ export function InvoiceChip({ invoice, onOpen }: { invoice: InvoiceDto; onOpen: 
   );
 }
 
-export function VoiceToggle({ checked, onChange, text, igAccountId }: { checked: boolean; onChange: (value: boolean) => void; text: string; igAccountId?: string }) {
+/** Text or a voice note in the creator's own recorded voice (design guide 07 · E4): a row at the foot of the draft's card. */
+export function SendAs({ voice, onChange, text, igAccountId }: { voice: boolean; onChange: (value: boolean) => void; text: string; igAccountId?: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-surface px-3 py-2 shadow-card">
-      <Switch checked={checked} onChange={onChange} label={<span className="text-[14px] font-semibold">Send as a voice note in your voice</span>} className="flex-1 items-center" />
-      <ListenButton text={text} igAccountId={igAccountId} />
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-hairline px-3 py-2">
+      <span className="text-caption text-ink-3">Send as</span>
+      <Segmented
+        label="Send as"
+        value={voice ? "voice" : "text"}
+        onChange={(value) => onChange(value === "voice")}
+        options={[{ value: "text", label: "Text" }, { value: "voice", label: <span className="inline-flex items-center gap-1.5"><Mic aria-hidden size={13} />Voice note</span> }]}
+      />
+      <span className="ml-auto flex items-center gap-2 text-caption text-ink-3"><span className="max-sm:hidden">In your recorded voice</span><ListenButton text={text} igAccountId={igAccountId} /></span>
     </div>
   );
+}
+
+/** Who an email goes from and to, and its subject, above the draft (07 · E3). On a short screen one line carries it. */
+export function EmailHead({ from, to, address, subject }: { from: string | null; to: string; address: string; subject: string | null }) {
+  const re = subject ? (/^re:/i.test(subject) ? subject : `Re: ${subject}`) : null;
+  const rows: Array<[string, ReactNode]> = [
+    ...(from ? [["From", <bdi key="f">{from}</bdi>] as [string, ReactNode]] : []),
+    ["To", <span key="t">{to !== address && <>{to} </>}<bdi className={to !== address ? "text-ink-3" : undefined}>{to !== address ? `<${address}>` : address}</bdi></span>],
+    ...(re ? [["Subject", <bdi key="s">{re}</bdi>] as [string, ReactNode]] : []),
+  ];
+  return (
+    <dl className="border-b border-hairline text-[13px] text-ink">
+      {rows.map(([label, value], index) => (
+        <div key={label} className={cx("grid grid-cols-[64px_minmax(0,1fr)] px-3.5 py-[7px]", index > 0 && "border-t border-hairline", label !== "To" && "max-sm:hidden [@media(max-height:820px)]:hidden")}>
+          <dt className="text-ink-3">{label}</dt>
+          <dd className="min-w-0 truncate">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The draft's own field, inside its card: no box until you're in it, then a blue ring (design guide 07 · B2). */
+export const DRAFT_FIELD = "text-message mx-1.5 block min-h-[36px] w-[calc(100%-0.75rem)] resize-none rounded-[10px] bg-transparent px-2 pb-1.5 pt-1 text-ink outline-none [field-sizing:content] focus:shadow-[inset_0_0_0_1.5px_var(--dd-focus),0_0_0_3px_color-mix(in_oklab,var(--dd-focus)_14%,transparent)]";
+
+const BUSY_WORDS: Partial<Record<DraftChip, string>> = {
+  shorter: "Docky is making it shorter…",
+  warmer: "Docky is making it warmer…",
+  more_formal: "Docky is making it more formal…",
+  more_hinglish: "Docky is putting it in Hinglish…",
+  quote_rate: "Docky is adding your rate…",
+  ask_budget: "Docky is asking their budget…",
+  decline_politely: "Docky is writing a polite no…",
+};
+
+/** What Docky is doing to the draft, in the card's title while it's written (07 · B3). */
+export function busyWords(chip: DraftChip | "regenerate", asked = false): string {
+  if (asked) return "Docky is changing it…";
+  return chip === "regenerate" ? "Docky is writing another…" : BUSY_WORDS[chip] ?? "Docky is rewriting it…";
+}
+
+/** The draft's place while Docky writes: as tall as the draft it replaces, so nothing jumps. */
+export function DraftWriting({ height }: { height: number | null }) {
+  return (
+    <div aria-hidden className="flex flex-col gap-2.5 px-3.5 pb-3 pt-2" style={{ minHeight: height ?? undefined }}>
+      <Skeleton className="h-3 w-[94%] rounded-full" />
+      <Skeleton className="h-3 w-[86%] rounded-full" />
+      <Skeleton className="h-3 w-[48%] rounded-full" />
+    </div>
+  );
+}
+
+/** A solid, quiet box for when there's no draft to show (07 · C): what's going on, then what to do. */
+export function ComposerWell({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("flex flex-col items-start gap-3 rounded-2xl bg-inset px-4 py-3.5 text-[13.5px] leading-5 text-ink-2", className)}>{children}</div>;
 }
 
 /**
@@ -79,6 +159,8 @@ export function SendingBanner({ action, recipient }: { action: PendingAction | n
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
   }, []);
+  // Z undoes a send as it undoes everything else that shows Undo.
+  useShortcut(["z", "mod+z"], () => { if (action) undoAction(action.id); }, { enabled: Boolean(action) });
   return (
     <div role="status" className="relative flex h-[60px] items-center gap-3 overflow-hidden rounded-full bg-brand px-5 text-on-brand">
       {action && <span aria-hidden className="dd-drain absolute inset-x-0 bottom-0 h-1 bg-on-brand/40" style={{ ["--dd-drain" as string]: `${action.seconds}s` }} />}
@@ -122,7 +204,7 @@ export function SentPanel({ result, attachment = null, learned, recipient, email
       {!uncertain && igAccountId && learned.map((signal) => <LearnedHint key={signal.key} igAccountId={igAccountId} signal={signal} onDone={() => onDismissLearned(signal.key)} />)}
       <div className="flex flex-wrap gap-2">
         {!uncertain && !waiting && <Button variant="secondary" icon={Hourglass} onClick={onWaiting}>Move to waiting</Button>}
-        {next && <Button variant="primary" iconRight={ArrowRight} onClick={onNext}>Next: {atHandle(next.handle)}</Button>}
+        {next && <Button variant="primary" iconRight={ArrowRight} onClick={onNext}>Next: {displayName(next.participant, next.handle)}</Button>}
       </div>
     </div>
   );

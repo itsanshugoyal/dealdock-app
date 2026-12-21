@@ -29,9 +29,9 @@ import {
   buildRevenueReport,
   fiscalYearStartMonth,
   minorToDecimal,
-  MONTH_CSV_HEADER,
+  monthCsvHeader,
   monthCsvName,
-  RANGE_CSV_HEADER,
+  rangeCsvHeader,
   rangeCsvName,
   type ReportGiftRow,
   type ReportInvoiceRow,
@@ -57,7 +57,10 @@ import {
   formatInvoiceNumber,
   forwardStage,
   GST_INVOICE_NUMBER_MAX,
+  draftMarks,
   invoiceDeclaration,
+  invoiceProof,
+  publicInvoice,
   invoiceLineDescription,
   invoiceNumberYear,
   InvoicePartySchema,
@@ -71,6 +74,7 @@ import {
   type InvoicePaymentDto,
   invoiceTitle,
   isDealOpen,
+  isMoneyOpen,
   isDomainError,
   isNudgeDue,
   isStoryDeliverable,
@@ -135,6 +139,22 @@ import {
   knowledgeSuggestions,
   summarizeInstagramProfile,
   type InstagramProfile,
+  DEFAULT_LEAVE_TO_ME,
+  leaveTopicOf,
+  LeaveToMeSchema,
+  BrandPageSchema,
+  CreatorNoteRequestSchema,
+  CreatorPatchSchema,
+  EMPTY_BRAND_PAGE,
+  ShortlistRequestSchema,
+  type BrandPage,
+  type CreatorPatch,
+  type CreatorsResponse,
+  type ShortlistDto,
+  type ShortlistRequest,
+  type LeaveToMe,
+  type LeaveToMeResponse,
+  type LeaveTopic,
 } from "@dealdock/core";
 import {
   applyChip, applyInstruction, asEmail, baseDraft, SIGNOFF, DAY, dealDraft, DEMO_ACCOUNT_ID, DEMO_ACCOUNTS, DEMO_BILL_TO, DEMO_BILLING, DEMO_CREATOR, DEMO_EMAIL_INBOX, DEMO_GOAL_MINOR, DEMO_LEAK_BASELINE_MINOR, demoPdf,
@@ -148,7 +168,10 @@ import { leadPaymentsOf, leadSourcesView, seedPipeline, type DemoLeadEvent } fro
 import { commentReplyDraft, seedCommentKeywords, seedCommentLeads } from "./demo-comment-leads";
 import { isCommerceLabel, labelNoun } from "./format";
 import { emptySnapshot, failed, IDLE, ready } from "./snapshot";
-import { demoFeatures } from "./demo-previews";
+import {
+  demoBrandPage, demoCreatorOffers, demoCreatorProfile, demoCreators, DEMO_EXCLUSIVITY, demoExclusivityEnds, DEMO_KNOWLEDGE, DEMO_POST_LINKS, DEMO_POST_RESULTS, demoLabels, demoNotes, demoPublicShortlist, newDemoShortlist, seedCreatorNotes, type DemoCreatorLabels, type DemoCreatorNote,
+} from "./demo-creators";
+import { demoFeatures, demoPlan, demoStart, type DemoPlan, type DemoStart } from "./demo-previews";
 import { SEED_READS } from "./demo-reads";
 import { demoDealHistory, type DemoDealNote } from "./deal-history";
 import type {
@@ -170,7 +193,8 @@ type DemoRecord = DemoThread & { nudgeDismissedAt: number | null };
 interface DemoBillingProfile { igAccountId: string | null; input: BillingProfileInput; numberYear: string; nextNumber: number; updatedAt: string }
 
 type Listener = () => void;
-const STORAGE_KEY = "dealdock-demo-v2";
+/** The busy month and the new account are kept apart, so trying one never loses what was done in the other. */
+const STORAGE_KEYS: Record<DemoStart, string> = { busy: "dealdock-demo-v2", new: "dealdock-demo-new-v1" };
 const ACTOR = { seatId: "seat-diya", name: DEMO_CREATOR.name, role: "creator" };
 const MANAGER = { seatId: "seat-kabir", name: "Kabir Rao", role: "manager" };
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -180,6 +204,8 @@ const STAGE_MOVES: Record<DealDto["stage"], ReadonlyArray<DealDto["stage"]>> = {
 interface DemoState {
   /** Bumped when stored rows change meaning (3: canonical audit action names; 4: invoices carry their payments), so older sessions re-seed. */
   version: 7;
+  /** A new account (Settings → Previews): it starts empty, and only what's connected or added in it shows. */
+  fresh?: boolean;
   threads: DemoRecord[];
   missingFacts: Record<string, string[]>;
   ledger: DemoLedgerEntry[];
@@ -207,6 +233,15 @@ interface DemoState {
   commentLeads?: CommentLeadDto[];
   /** About you by creator account (preview creatorKnowledge); absent until one is saved. */
   knowledge?: Record<string, { knowledge: CreatorKnowledge; updatedAt: string }>;
+  /** Leave to me, by account; an account without one uses the defaults. */
+  leaveToMe?: Record<string, LeaveToMe>;
+  /** Creators (previews creatorPages, brandPage, brandShortlist): what was changed here; absent until something was. */
+  creatorLabels?: Record<string, DemoCreatorLabels>;
+  creatorNotes?: DemoCreatorNote[];
+  brandPages?: Record<string, BrandPage>;
+  shortlists?: ShortlistDto[];
+  /** Which creator an activity row without a conversation is about, by row id (the API reads it off the row's entity). */
+  creatorRows?: Record<string, string>;
   /** Instagram profiles read so far (preview instagramProfileSync), by creator account; absent in older sessions. */
   instagramProfiles?: Record<string, InstagramProfile>;
   /** The creator's answer per demo post (preview postDetection), by media id; absent until one is answered. */
@@ -234,6 +269,8 @@ interface DemoState {
 
 class DemoStore implements AppStoreApi {
   private state: DemoState | null = null;
+  /** Which of the two demo workspaces `state` is. */
+  private start: DemoStart = "busy";
   private listeners = new Set<Listener>();
   private snapshotCache: AppSnapshot | null = null;
   private requested = new Set<SliceKey>();
@@ -248,18 +285,70 @@ class DemoStore implements AppStoreApi {
   private auditLimit = 100;
   private voiceAccount = DEMO_ACCOUNT_ID;
   private knowledgeAccount = DEMO_ACCOUNT_ID;
+  private leaveAccount = DEMO_ACCOUNT_ID;
+  private creatorAccount = DEMO_ACCOUNT_ID;
+  private brandPageAccount = DEMO_ACCOUNT_ID;
   private initializing: Promise<void> | null = null;
 
   init() {
     if (!this.initializing) {
       this.initializing = Promise.resolve().then(() => {
-        this.state = this.restore() ?? seed(Date.now());
+        this.open();
+        this.previewSeeds();
         this.emit();
       });
     }
     return this.initializing;
   }
-  async refresh() { await this.init(); this.emit(); }
+  async refresh() {
+    await this.init();
+    if (this.start !== demoStart()) this.open();
+    this.previewSeeds();
+    this.emit();
+  }
+  /** Opens the workspace this browser asked for: the one it left, or a newly made one. */
+  private open(): DemoState {
+    this.start = demoStart();
+    this.state = this.restore() ?? (this.start === "new" ? seedNew(Date.now()) : seed(Date.now()));
+    return this.state;
+  }
+  /** What shows what a preview does (a conversation, another creator's own price) is here only while that preview is on. */
+  private previewSeeds() {
+    // A new account has none of the busy month's extras.
+    if (this.s.fresh) return;
+    const on = demoFeatures();
+    const now = Date.now();
+    for (const offer of demoCreatorOffers(now)) {
+      const here = this.s.offers.some((item) => item.id === offer.id);
+      const wanted = on.creatorPages || on.brandShortlist;
+      if (wanted && !here) this.s.offers.push(offer);
+      else if (!wanted && here) this.s.offers = this.s.offers.filter((item) => item.id !== offer.id);
+    }
+    this.s.deals = this.s.deals?.map((deal) => {
+      if (deal.id !== "deal-glowtonic" || (deal.terms.exclusivity ?? DEMO_EXCLUSIVITY) !== DEMO_EXCLUSIVITY) return deal;
+      const exclusivity = on.creatorPages ? { exclusivity: DEMO_EXCLUSIVITY, exclusivityEndsAt: demoExclusivityEnds(now, DEMO_TIMEZONE) } : { exclusivity: null, exclusivityEndsAt: null };
+      return { ...deal, terms: { ...deal.terms, ...exclusivity } };
+    });
+    // Two pieces that went out have their links, so there's something to pick for the brand page.
+    this.s.deals = this.s.deals?.map((deal) => {
+      const url = DEMO_POST_LINKS[deal.id];
+      const first = deal.terms.deliverables[0];
+      if (!url || !first || (first.postUrl ?? url) !== url) return deal;
+      const post = on.brandPage ? { postUrl: url, postedAt: first.postedAt ?? first.dueAt, metrics: first.metrics ?? DEMO_POST_RESULTS } : { postUrl: null, postedAt: null, metrics: null };
+      return { ...deal, terms: { ...deal.terms, deliverables: [{ ...first, ...post }, ...deal.terms.deliverables.slice(1)] } };
+    });
+    for (const item of SEED_THREADS) {
+      if (!item.preview) continue;
+      const here = this.s.threads.some((thread) => thread.id === item.id);
+      if (on[item.preview] && !here) this.s.threads.push(this.leaveTheSeed(seedThread(item, now)));
+      else if (!on[item.preview] && here) this.s.threads = this.s.threads.filter((thread) => thread.id !== item.id);
+    }
+  }
+  private leaveTheSeed(thread: DemoRecord): DemoRecord {
+    const topic = this.leftTopic(thread);
+    if (topic && thread.draft) thread.draft = this.holdingDraft(thread, topic, thread.draft);
+    return thread;
+  }
   /**
    * The demo has no server to ask, so a live refresh only picks up messages a test or a demo script left in
    * sessionStorage under `dealdock-demo-incoming` (a JSON list of { threadId, text }), as if Instagram had sent them.
@@ -294,7 +383,7 @@ class DemoStore implements AppStoreApi {
     return () => { this.listeners.delete(fn); };
   };
   getSnapshot = (): AppSnapshot => {
-    if (!this.snapshotCache) this.snapshotCache = this.state ? this.project(this.state, Date.now()) : emptySnapshot("idle", 1);
+    if (!this.snapshotCache) this.snapshotCache = this.state ? this.project(onPlan(this.state, demoPlan()), Date.now()) : emptySnapshot("idle", 1);
     return this.snapshotCache;
   };
 
@@ -304,8 +393,7 @@ class DemoStore implements AppStoreApi {
     this.listeners.forEach((fn) => fn());
   }
   private get s(): DemoState {
-    if (!this.state) this.state = this.restore() ?? seed(Date.now());
-    return this.state;
+    return this.state ?? this.open();
   }
   private thread(id: string): DemoRecord | undefined {
     return this.s.threads.find((thread) => thread.id === id || thread.classificationId === id);
@@ -328,7 +416,8 @@ class DemoStore implements AppStoreApi {
       .filter((thread) => (thread.routedTo === "inbox" ? thread.state !== "closed" && isCommerceLabel(thread.topLabel) : !thread.reviewed))
       .map(rowOf);
     const currentMonth = monthKey(now);
-    const ledger = state.ledger.filter((entry) => monthKey(entry.closedAt) === currentMonth);
+    // As GET /ledger: every row says whose money it is.
+    const ledger = state.ledger.filter((entry) => monthKey(entry.closedAt) === currentMonth).map((entry) => ({ ...entry, igAccountId: entryAccount(state, entry) ?? DEMO_ACCOUNT_ID }));
     const details: AppSnapshot["details"] = {};
     for (const id of this.detailIds) {
       const thread = decorated.find((item) => item.id === id);
@@ -365,15 +454,23 @@ class DemoStore implements AppStoreApi {
       // As the API: a route that doesn't exist while its preview is off.
       postSuggestions: !has("postSuggestions") ? IDLE : demoFeatures().postDetection ? ready(postSuggestionsOf(state, now)) : failed(IDLE, "This isn't available.", 404),
       paymentHints: !has("paymentHints") ? IDLE : demoFeatures().paymentDetection ? ready(paymentHintsOf(state, now)) : failed(IDLE, "This isn't available.", 404),
-      deals: has("deals") ? ready((state.deals ?? []).filter((deal) => (this.dealsQuery.status === "all" || isDealOpen(deal)) && (!this.dealsQuery.igAccountId || deal.igAccountId === this.dealsQuery.igAccountId)).map((deal) => withPaid(deal, state.ledger))) : IDLE,
+      deals: has("deals") ? ready((state.deals ?? []).filter((deal) => (this.dealsQuery.status === "all" || isMoneyOpen(deal)) && (!this.dealsQuery.igAccountId || deal.igAccountId === this.dealsQuery.igAccountId)).map((deal) => withPaid(deal, state.ledger))) : IDLE,
       // The API's rule (core renewalsDue) on the org's calendar.
       renewals: has("renewals") ? ready(renewalsDue((state.deals ?? []).map((deal) => withPaid(deal, state.ledger)), now, state.settings.timezone).map(({ deal, festive }) => ({ deal, festive }))) : IDLE,
       leadSources: has("leadSources") ? ready(leadSourcesView(state.leadSources ?? [], state.leadEvents ?? [])) : IDLE,
       billingProfile: has("billingProfile") ? ready(billingOf(state, this.billingAccount, now)) : IDLE,
       insights: has("insights") ? ready(insightsOf(state, decorated, now, this.insightsMonths)) : IDLE,
       offers: has("offers") ? ready([...state.offers].sort((a, b) => a.sortOrder - b.sortOrder)) : IDLE,
-      voice: has("voice") ? ready(this.studio(state, now)) : IDLE,
+      // As the API: a voice belongs to a connected account.
+      voice: !has("voice") ? IDLE : state.settings.accounts.length ? ready(this.studio(state, now)) : failed(IDLE, "Connect an Instagram account first.", 409),
       knowledge: has("knowledge") ? ready(this.knowledgeOf(this.knowledgeAccount)) : IDLE,
+      leaveToMe: has("leaveToMe") ? ready(this.leaveToMeOf(this.leaveAccount)) : IDLE,
+      // As the API: routes that don't exist while their preview is off.
+      creators: !has("creators") ? IDLE : demoFeatures().creatorPages ? ready(this.creatorsOf(state, decorated, now)) : failed(IDLE, "This isn't available.", 404),
+      creatorNotes: !has("creatorNotes") ? IDLE : demoFeatures().creatorPages ? ready({ igAccountId: this.creatorAccount, notes: demoNotes(this.notes(), this.creatorAccount, state.seats, ACTOR.seatId) }) : failed(IDLE, "This isn't available.", 404),
+      creatorActivity: !has("creatorActivity") ? IDLE : demoFeatures().creatorPages ? ready(this.activityOf(state, this.creatorAccount)) : failed(IDLE, "This isn't available.", 404),
+      brandPage: !has("brandPage") ? IDLE : demoFeatures().brandPage ? ready({ igAccountId: this.brandPageAccount, page: state.brandPages?.[this.brandPageAccount] ?? EMPTY_BRAND_PAGE }) : failed(IDLE, "This isn't available.", 404),
+      shortlists: !has("shortlists") ? IDLE : demoFeatures().brandShortlist ? ready([...(state.shortlists ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) : failed(IDLE, "This isn't available.", 404),
       audit: has("audit") ? ready(state.audit.slice(0, this.auditLimit)) : IDLE,
       settings: has("settings") ? ready(state.settings) : IDLE,
       me: has("me") ? ready<MeView>({ clerkUserId: "user_demo", orgId: "org_demo", role: "creator", name: DEMO_CREATOR.name, email: DEMO_CREATOR.email, tier: state.settings.tier }) : IDLE,
@@ -443,6 +540,7 @@ class DemoStore implements AppStoreApi {
         nudgeDue: decorated.nudgeDue,
         read: decorated.scamReason ? null : decorated.dealRead ?? null,
         missingFacts: decorated.draft?.context?.missingFacts ?? [],
+        leftToYou: demoFeatures().leaveToMe && Boolean(decorated.draft?.context?.leftToYou),
       }),
     };
   }
@@ -467,9 +565,11 @@ class DemoStore implements AppStoreApi {
   }
 
   private studio(state: DemoState, now: number): VoiceStudio {
-    const account = DEMO_ACCOUNTS.find((item) => item.id === this.voiceAccount) ?? DEMO_ACCOUNTS[0]!;
+    const accounts = DEMO_ACCOUNTS.filter((item) => state.settings.accounts.some((account) => account.id === item.id));
+    const account = accounts.find((item) => item.id === this.voiceAccount) ?? accounts[0]!;
     const consent = state.consent[account.id] ?? { granted: false, consentedAt: null, revokedAt: null };
-    const primary = account.id === DEMO_ACCOUNT_ID && consent.granted;
+    // In a new account there's nothing learned or sent yet, so its numbers are blank like any other creator's.
+    const primary = account.id === DEMO_ACCOUNT_ID && consent.granted && !state.fresh;
     const included = primary ? state.samples.filter((sample) => !sample.excluded).map((sample) => sample.text) : [];
     const scoped = (scope: VoiceRuleScope, pattern: RegExp) => measureStyle(included.filter((text) => pattern.test(text)), scope);
     const weekStart = mondayOf(now);
@@ -477,7 +577,7 @@ class DemoStore implements AppStoreApi {
     return {
       igAccountId: account.id,
       handle: account.handle,
-      accounts: DEMO_ACCOUNTS,
+      accounts,
       consent,
       learningPaused: state.learningPausedBy?.[account.id] ?? false,
       refreshedAt: primary ? state.refreshedAt : null,
@@ -532,11 +632,11 @@ class DemoStore implements AppStoreApi {
 
   private persist() {
     if (!this.state) return;
-    try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(this.state)); } catch { /* storage full/unavailable — demo continues in memory */ }
+    try { sessionStorage.setItem(STORAGE_KEYS[this.start], JSON.stringify(this.state)); } catch { /* storage full/unavailable — demo continues in memory */ }
   }
   private restore(): DemoState | null {
     try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
+      const raw = sessionStorage.getItem(STORAGE_KEYS[this.start]);
       if (!raw) return null;
       const data = JSON.parse(raw) as DemoState;
       // Validate before trusting persisted data; any drift re-seeds instead of rendering a poisoned row.
@@ -550,7 +650,7 @@ class DemoStore implements AppStoreApi {
       if (data.emailAccounts === undefined) {
         const now = Date.now();
         data.emailAccounts = seedEmailAccounts(now);
-        for (const item of SEED_THREADS) if (!data.threads.some((thread) => thread.id === item.id)) data.threads.push(seedThread(item, now));
+        for (const item of SEED_THREADS) if (!item.preview && !data.threads.some((thread) => thread.id === item.id)) data.threads.push(seedThread(item, now));
       }
       // One saved before invoices gains the billing details and the sample invoices.
       data.billingProfiles ??= [seedInvoices(Date.now(), data)];
@@ -609,10 +709,18 @@ class DemoStore implements AppStoreApi {
     const instruction = tone ? undefined : request.instruction;
     const steering = Boolean(request.chips?.length || instruction);
     const email = thread.channel === "email";
-    let body = steering && thread.draft ? thread.draft.body
+    // Leave to me, as the API: a topic the creator keeps gets only their holding line, unless they typed what to say or asked for an answer anyway.
+    const left = !purpose && subject.kind === "reply" && !instruction?.trim() && !request.answerAnyway ? this.leftTopic(thread) : null;
+    if (left) {
+      thread.draft = this.holdingDraft(thread, left, { id: `d-${thread.id}-${Date.now()}`, version: (thread.draft?.version ?? 0) + 1, chips: request.chips ?? [] });
+      this.emit();
+      return thread.draft;
+    }
+    const onTheLine = Boolean(thread.draft?.context?.leftToYou);
+    let body = steering && thread.draft && !onTheLine ? thread.draft.body
       : purpose && deal ? dealDraft(purpose, withPaid(deal, this.s.ledger), this.s.money, this.s.settings.timezone, Date.now(), invoice, this.s.offers, tone)
       : baseDraft(subject, this.s.offers, this.s.money);
-    if (email && !(steering && thread.draft)) body = asEmail(body);
+    if (email && !(steering && thread.draft && !onTheLine)) body = asEmail(body);
     // About you: a fresh reply answers what they asked with the creator's own FAQ answer, as the API's prompt does.
     const faq = !purpose && !(steering && thread.draft) ? this.faqsFor(thread)[0] : undefined;
     if (faq && !body.includes(faq.answer)) body = body.endsWith(SIGNOFF) ? `${body.slice(0, -SIGNOFF.length)}${faq.answer} ${SIGNOFF}` : `${body}\n\n${faq.answer}`;
@@ -824,7 +932,7 @@ class DemoStore implements AppStoreApi {
       const lines = reportRowsOf(state, account).entries.filter((line) => months.has(line.month)).sort((a, b) => a.date.localeCompare(b.date));
       const money = (value: number | null) => (value === null ? "" : minorToDecimal(value));
       // As the API's report CSV (Pinned 5): fees in rupees, with the invoice's GST and total and the TDS kept.
-      const csv = [RANGE_CSV_HEADER,
+      const csv = [rangeCsvHeader(state.money.currency),
         ...lines.map((line) => [line.date, line.name ?? line.handle, line.creatorHandle, line.dealType, line.dealTitle ?? line.note ?? "", line.invoiceNumber ?? "", minorToDecimal(line.amountMinor), money(line.invoiceTaxMinor), money(line.invoiceTotalMinor), money(line.tdsMinor)].map(csvCell).join(","))].join("\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       const link = document.createElement("a");
@@ -839,7 +947,7 @@ class DemoStore implements AppStoreApi {
     const attachment = request.pathname.startsWith("/email/messages/") || /^\/invoices\/[^/]+\/pdf$/.test(request.pathname);
     const csvMonth = request.pathname === "/ledger/export.csv";
     const body = attachment ? demoPdf(fallbackName) : csvMonth
-      ? [MONTH_CSV_HEADER, ...selected.map((entry) => ledgerRowOf(state, entry)).map((row) => [DAY_FORMAT.format(new Date(row.closedAt)), row.counterpartyName ?? row.handle, row.creatorHandle, row.dealType, row.dealTitle ?? row.note ?? "", row.invoiceNumber ?? "", minorToDecimal(row.amountMinor), row.tdsMinor == null ? "" : minorToDecimal(row.tdsMinor)].map(csvCell).join(","))].join("\n")
+      ? [monthCsvHeader(state.money.currency), ...selected.map((entry) => ledgerRowOf(state, entry)).map((row) => [DAY_FORMAT.format(new Date(row.closedAt)), row.counterpartyName ?? row.handle, row.creatorHandle, row.dealType, row.dealTitle ?? row.note ?? "", row.invoiceNumber ?? "", minorToDecimal(row.amountMinor), row.tdsMinor == null ? "" : minorToDecimal(row.tdsMinor)].map(csvCell).join(","))].join("\n")
       : JSON.stringify({ exportedAt: new Date().toISOString(), demo: true, ledger: state.ledger, deals: state.deals ?? [], invoices: (state.deals ?? []).flatMap((deal) => deal.invoices ?? []), billingProfiles: (state.billingProfiles ?? []).map((profile) => profileDto(profile, state.settings.timezone, Date.now())), emailInboxes: dataSummaryOf(state).emailInboxes, threads: state.threads.map((thread) => ({ handle: thread.handle, messages: thread.messages.map((message) => ({ direction: message.direction, text: message.text, sentAt: message.sentAt })) })) }, null, 2);
     const url = URL.createObjectURL(new Blob([body], { type: attachment ? "application/pdf" : request.pathname.endsWith(".csv") ? "text/csv" : "application/json" }));
     const link = document.createElement("a");
@@ -966,7 +1074,8 @@ class DemoStore implements AppStoreApi {
     const moneyChanged = (patch.amountMinor !== undefined && patch.amountMinor !== deal.amountMinor) || (patch.dealType !== undefined && patch.dealType !== deal.dealType);
     if (moneyChanged && !isDealOpen({ stage: stage ?? deal.stage })) throw demoError(409, "deal_not_open", "This deal is paid or cancelled, so its amount can't change.");
     // Invoices bill shares of this fee: void them before changing it.
-    if (stage === "cancelled" && deal.invoices?.some((invoice) => invoice.status === "issued")) throw demoError(409, "void_invoices_first", "This deal has an unpaid invoice. Void it before cancelling the deal.");
+    if (patch.keepInvoices !== undefined && patch.stage !== "cancelled") throw demoError(400, "invalid_body", "Keeping invoices goes with cancelling the deal.");
+    if (stage === "cancelled" && !patch.keepInvoices && deal.invoices?.some((invoice) => invoice.status === "issued")) throw demoError(409, "void_invoices_first", "This deal has an unpaid invoice. Void it, or keep it open, when you cancel the deal.");
     if (patch.amountMinor !== undefined && patch.amountMinor !== deal.amountMinor && liveInvoices(deal).length) throw demoError(409, "deal_has_invoices", "This deal has invoices. Void them before changing the amount.");
     const at = new Date().toISOString();
     const terms = patch.terms ? this.dealTerms(patch.terms, deal.terms) : deal.terms;
@@ -1146,7 +1255,8 @@ class DemoStore implements AppStoreApi {
     if (invoice.status === "paid") throw demoError(409, "invoice_already_paid", "This invoice is already paid.");
     if (invoice.status === "void") throw demoError(409, "invoice_void", "This invoice was voided, so it can't be paid.");
     if (invoice.status === "draft") throw demoError(409, "not_issued", "Issue this invoice before marking it paid.");
-    if (!isDealOpen(deal)) throw demoError(409, "deal_not_open", "This deal is paid or cancelled.");
+    // As the API: an invoice kept open on a cancelled deal can still be paid.
+    if (!isDealOpen(deal) && deal.stage !== "cancelled") throw demoError(409, "deal_not_open", "This deal is already paid.");
     const paid = payInvoice(deal, invoice, request, Date.now(), `pay-${Date.now().toString(36)}-${invoice.payments.length + 1}`);
     await wait(300);
     this.saveDeal(paid.deal);
@@ -1154,6 +1264,36 @@ class DemoStore implements AppStoreApi {
     this.recordRevenue(paid.deal, paid.revenueMinor, paid.payment.paidAt, paid.invoice, paid.payment);
     this.emit();
     return { invoice: paid.invoice, deal: withPaid(paid.deal, this.s.ledger), payment: paid.payment };
+  }
+  async setInvoiceLink(invoiceId: string, on: boolean) {
+    await this.init();
+    this.requireInvoices();
+    if (!demoFeatures().invoiceLinks) throw demoError(404, "feature_disabled", "This isn't available.");
+    const { deal, invoice } = this.invoice(invoiceId);
+    if (on && invoice.status !== "issued" && invoice.status !== "paid") throw demoError(409, "not_issued", "Only an issued invoice can have a link.");
+    if (on === Boolean(invoice.linkToken)) return invoice;
+    const at = new Date().toISOString();
+    const saved: InvoiceDto = { ...invoice, linkToken: on ? randomToken() : null, updatedAt: at };
+    this.saveDeal({ ...deal, invoices: (deal.invoices ?? []).map((item) => (item.id === invoiceId ? saved : item)), updatedAt: at });
+    this.audit(on ? "invoice.link_created" : "invoice.link_turned_off", { threadId: deal.threadId, handle: deal.counterpartyHandle });
+    this.emit();
+    return saved;
+  }
+  async loadPublicInvoice(token: string) {
+    await this.init();
+    if (!demoFeatures().invoiceLinks || !demoFeatures().invoices) return null;
+    const deal = (this.s.deals ?? []).find((item) => (item.invoices ?? []).some((invoice) => invoice.linkToken === token));
+    const invoice = deal?.invoices?.find((item) => item.linkToken === token);
+    return deal && invoice && invoice.status !== "draft" ? publicInvoice(invoice, invoiceProof(deal.terms)) : null;
+  }
+  async downloadPublicInvoice(token: string, fileName: string) {
+    if (!(await this.loadPublicInvoice(token))) throw demoError(404, "not_found", "The PDF couldn't be downloaded. Try again.");
+    const url = URL.createObjectURL(new Blob([demoPdf(fileName)], { type: "application/pdf" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    URL.revokeObjectURL(url);
   }
   async markInvoiceReminded(invoiceId: string, via: "sent" | "copied" = "sent") {
     await this.init();
@@ -1370,6 +1510,7 @@ class DemoStore implements AppStoreApi {
       })),
       // As the API: the media kit numbers only with the preview on and the creator's say-so.
       ...(demoFeatures().instagramProfileSync ? { stats: account.rateCardStats ? this.rateCardStats(account.id) : null } : {}),
+      ...(demoFeatures().brandPage ? pageOrNone(demoBrandPage({ saved: this.s.brandPages?.[account.id], about: this.knowledgeOf(account.id), deals: (this.s.deals ?? []).map((deal) => withPaid(deal, this.s.ledger)), igAccountId: account.id, features: demoFeatures(), timeZone: this.s.settings.timezone, now: Date.now() })) : {}),
     };
   }
   private rateCardStats(igAccountId: string): PublicRateCard["stats"] {
@@ -1675,10 +1816,23 @@ class DemoStore implements AppStoreApi {
   async previewVoice(request: VoicePreviewRequest): Promise<VoicePreviewResponse> {
     await wait(500);
     const subject: DraftSubject = { label: request.label, kind: "reply", firstName: null, hinglish: /\b(hai|kya|aap|bhai|kitna|haan)\b/i.test(request.inboundText) };
+    const left = !request.instruction?.trim() && demoFeatures().leaveToMe ? leaveTopicOf(request.inboundText, this.leaveToMeOf(request.igAccountId ?? this.voiceAccount).settings, request.label) : null;
+    if (left) return { body: this.leaveToMeOf(request.igAccountId ?? this.voiceAccount).settings.holdingLine, context: { rules: [], exemplars: [], offers: [], lessons: [], missingFacts: [], leftToYou: left } };
     let body = baseDraft(subject, this.s.offers, this.s.money);
     for (const chip of request.chips ?? []) body = applyChip(body, chip, subject, this.s.offers, this.s.money);
     if (request.instruction) body = applyInstruction(body, request.instruction);
-    return { body, context: this.contextFor({ topLabel: request.label, id: "" }) };
+    const igAccountId = request.igAccountId ?? this.voiceAccount;
+    const context = this.contextFor({ topLabel: request.label, id: "", igAccountId, messages: [{ direction: "inbound", text: request.inboundText }] as DemoThread["messages"] });
+    const included = this.s.samples.filter((sample) => !sample.excluded).map((sample) => sample.text);
+    const style = { ...(included.length >= 3 ? styleCardFrom(included) : { greeting: "", signoff: "" }), ...this.s.overrides };
+    return {
+      body, context,
+      // As the API: the numbers in the preview are read off the draft itself.
+      marks: draftMarks(body, {
+        rules: context.rules, offers: this.s.offers.filter((offer) => context.offers.some((given) => given.id === offer.id)), faqs: this.knowledgeOf(igAccountId).knowledge.faqs.filter((faq) => context.knowledge?.includes(faq.question)),
+        greetings: [style.greeting, "Heyy"].filter(Boolean), signoffs: [style.signoff].filter(Boolean), rateCardUrl: null, missingFacts: context.missingFacts.filter((fact) => !/^\s*check\b/i.test(fact)),
+      }),
+    };
   }
 
   // ── Speaking voice ─────────────────────────────────────────────────────
@@ -1746,6 +1900,9 @@ class DemoStore implements AppStoreApi {
       this.s.rules = [];
       this.s.overrides = {};
       for (const thread of this.s.threads) if (thread.igAccountId === igAccountId) thread.draft = null;
+    } else if (consented && this.s.fresh) {
+      // Docky can write now: the conversations he read when Instagram was connected get their drafts.
+      for (const thread of this.s.threads) thread.draft ??= this.leaveTheSeed(seedThread(SEED_THREADS.find((item) => item.id === thread.id) ?? SEED_THREADS[0]!, Date.now())).draft;
     } else if (consented && igAccountId === DEMO_ACCOUNT_ID && !this.s.rules.length) {
       this.s.rules = seedRules(Date.now());
     }
@@ -1900,8 +2057,27 @@ class DemoStore implements AppStoreApi {
   // ── Instagram + onboarding ─────────────────────────────────────────────
 
   async connectInstagram() {
+    await this.init();
+    if (this.s.fresh) this.connectFresh();
     // The demo "OAuth" returns straight to onboarding, as the real callback does.
     return { authorizeUrl: `/onboarding?step=connect&connected=${encodeURIComponent(DEMO_ACCOUNTS[0]!.handle)}` };
+  }
+  /** In a new account, connecting brings the creator's account and the DMs Docky reads in it; drafts wait for their voice permission. */
+  private connectFresh() {
+    const now = Date.now();
+    const [account] = DEMO_ACCOUNTS;
+    const { accounts, voiceConsent } = this.s.settings;
+    const here = accounts.some((item) => item.id === account!.id);
+    this.s.settings = {
+      ...this.s.settings,
+      accounts: here ? accounts.map((item) => (item.id === account!.id ? { ...item, status: "active" } : item)) : [{ id: account!.id, handle: account!.handle, status: "active", provider: "mock" }, ...accounts],
+      voiceConsent: here ? voiceConsent : [...voiceConsent, { igAccountId: account!.id, consented: false }],
+    };
+    if (!here) {
+      this.s.threads = SEED_THREADS.filter((item) => !item.preview && !item.account && (item.channel ?? "instagram") === "instagram").map((item) => ({ ...seedThread(item, now), draft: null }));
+      this.s.missingFacts = Object.fromEntries(SEED_THREADS.filter((item) => item.missingFacts).map((item) => [item.id, item.missingFacts!]));
+    }
+    this.emit();
   }
   async disconnectInstagram(igAccountId?: string) {
     // As the API: an account that isn't this workspace's is a 404, never a silent no-op.
@@ -2004,11 +2180,12 @@ class DemoStore implements AppStoreApi {
     const saved = this.s.knowledge?.[igAccountId];
     const paid = (this.s.deals ?? []).filter((deal) => deal.igAccountId === igAccountId && deal.stage === "paid" && deal.dealType === "brand");
     const pastBrands = [...new Map(paid.map((deal) => (deal.counterpartyName ?? deal.counterpartyHandle).trim()).map((name) => [name.toLowerCase(), name])).values()].slice(0, 8);
-    const knowledge = saved?.knowledge ?? EMPTY_KNOWLEDGE;
+    const knowledge = saved?.knowledge ?? (this.s.fresh ? undefined : DEMO_KNOWLEDGE[igAccountId]) ?? EMPTY_KNOWLEDGE;
     const base = { igAccountId, knowledge, pastBrands, updatedAt: saved?.updatedAt ?? null };
     if (!demoFeatures().instagramProfileSync) return base;
-    // As the API: the profile read so far (Diya's was read when she connected), and answers from this creator's deals.
-    const instagram = this.s.instagramProfiles?.[igAccountId] ?? (igAccountId === DEMO_ACCOUNT_ID ? summarizeInstagramProfile(DEMO_INSTAGRAM_PROFILE, new Date(Date.parse(this.s.refreshedAt))) : null);
+    // As the API: the profile read so far (Diya's when they connected; the others' while the Creators preview is on), and answers from this creator's deals.
+    const seeded = !this.s.settings.accounts.some((item) => item.id === igAccountId) ? null : igAccountId === DEMO_ACCOUNT_ID ? DEMO_INSTAGRAM_PROFILE : demoFeatures().creatorPages ? demoCreatorProfile(igAccountId) : null;
+    const instagram = this.s.instagramProfiles?.[igAccountId] ?? (seeded ? summarizeInstagramProfile(seeded, new Date(Date.parse(this.s.refreshedAt))) : null);
     const deals = (this.s.deals ?? []).filter((deal) => deal.igAccountId === igAccountId);
     return { ...base, instagram, suggestions: knowledgeSuggestions(knowledge, deals, Date.now(), this.s.settings.timezone) };
   }
@@ -2019,7 +2196,7 @@ class DemoStore implements AppStoreApi {
     const account = this.s.settings.accounts.find((item) => item.id === id);
     if (!account) throw demoError(404, "not_found", "That creator isn't in this workspace.");
     // Fictional numbers: Diya's own, or a smaller account's for the other creators.
-    const raw = id === DEMO_ACCOUNT_ID ? DEMO_INSTAGRAM_PROFILE : { ...DEMO_INSTAGRAM_PROFILE, username: account.handle, name: null, biography: null, website: null, followersCount: 38_600, mediaCount: 204 };
+    const raw = id === DEMO_ACCOUNT_ID ? DEMO_INSTAGRAM_PROFILE : (demoFeatures().creatorPages ? demoCreatorProfile(id) : null) ?? { ...DEMO_INSTAGRAM_PROFILE, username: account.handle, name: null, biography: null, website: null, followersCount: 38_600, mediaCount: 204 };
     this.s.instagramProfiles = { ...this.s.instagramProfiles, [id]: summarizeInstagramProfile(raw, new Date()) };
     this.knowledgeAccount = id;
     this.requested.add("knowledge");
@@ -2054,6 +2231,181 @@ class DemoStore implements AppStoreApi {
     return this.knowledgeOf(igAccountId);
   }
 
+  // ── Leave to me (preview leaveToMe) ────────────────────────────────────
+
+  private leaveToMeOf(igAccountId: string): LeaveToMeResponse {
+    const saved = this.s.leaveToMe?.[igAccountId];
+    return { igAccountId, settings: saved ?? DEFAULT_LEAVE_TO_ME, saved: Boolean(saved) };
+  }
+  /** The kept topic their unanswered messages are about, by the API's own rule in core. */
+  private leftTopic(thread: Pick<DemoRecord, "messages" | "igAccountId" | "topLabel">): LeaveTopic | null {
+    if (!demoFeatures().leaveToMe) return null;
+    const lastOut = thread.messages.map((message) => message.direction).lastIndexOf("outbound");
+    const said = thread.messages.slice(lastOut + 1).map((message) => message.text || message.audio?.transcript || "").join("\n");
+    return leaveTopicOf(said, this.leaveToMeOf(thread.igAccountId ?? DEMO_ACCOUNT_ID).settings, thread.topLabel);
+  }
+  private holdingDraft(thread: DemoRecord, topic: LeaveTopic, draft: Pick<DraftDto, "id" | "version"> & { chips?: DraftDto["chips"] }): DraftDto {
+    const line = this.leaveToMeOf(thread.igAccountId ?? DEMO_ACCOUNT_ID).settings.holdingLine;
+    return {
+      id: draft.id, body: thread.channel === "email" ? `Hi,\n\n${line}\n\n${DEMO_CREATOR.firstName}` : line, kind: "reply", status: "ready", version: draft.version,
+      label: thread.topLabel, instruction: null, chips: draft.chips ?? [], alternatives: [], chosenAlternative: null,
+      context: { rules: [], exemplars: [], offers: [], lessons: [], missingFacts: [], leftToYou: topic }, purpose: null,
+    };
+  }
+  async loadLeaveToMe(igAccountId?: string): Promise<LeaveToMeResponse | null> {
+    await this.init();
+    // As the API: a route that doesn't exist while Leave to me is off.
+    if (!demoFeatures().leaveToMe) throw demoError(404, "feature_disabled", "This isn't available.");
+    this.leaveAccount = igAccountId ?? DEMO_ACCOUNT_ID;
+    return this.load("leaveToMe");
+  }
+  async saveLeaveToMe(igAccountId: string, settings: LeaveToMe) {
+    await this.init();
+    if (!demoFeatures().leaveToMe) throw demoError(404, "feature_disabled", "This isn't available.");
+    const parsed = LeaveToMeSchema.safeParse(settings);
+    if (!parsed.success) throw demoError(400, "invalid_body", "Check your topics and the holding line.");
+    this.s.leaveToMe = { ...this.s.leaveToMe, [igAccountId]: parsed.data };
+    this.leaveAccount = igAccountId;
+    this.audit("leave_to_me.updated");
+    this.requested.add("leaveToMe");
+    this.emit();
+    return this.leaveToMeOf(igAccountId);
+  }
+
+  // ── Creators, what brands see and shortlists ───────────────────────────
+
+  private requirePreview(name: "creatorPages" | "brandPage" | "brandShortlist") {
+    if (!demoFeatures()[name]) throw demoError(404, "feature_disabled", "This isn't available.");
+  }
+  private requireCreator(igAccountId: string) {
+    if (!this.s.settings.accounts.some((account) => account.id === igAccountId)) throw demoError(404, "ig_account_not_in_org", "That creator isn't in this workspace.");
+  }
+  private notes(): DemoCreatorNote[] { return this.s.creatorNotes ?? seedCreatorNotes(this.s.joinedAt + 180 * DAY); }
+  private creatorsOf(state: DemoState, threads: DemoThread[], now: number): CreatorsResponse {
+    return demoCreators({
+      settings: state.settings, seats: state.seats, threads, missingFacts: state.missingFacts, reads: SEED_READS, deals: state.deals ?? [], offers: state.offers,
+      ledger: state.ledger.map((entry) => ({ igAccountId: entryAccount(state, entry) ?? DEMO_ACCOUNT_ID, amountMinor: entry.amountMinor, month: monthKey(entry.closedAt) })),
+      months: lastMonths(now, 6), knowledge: (id) => this.knowledgeOf(id), payment: (id) => billingOf(state, id, now).profile?.payment ?? null,
+      emailOwners: new Set((state.emailAccounts ?? []).filter((inbox) => inbox.status === "active").flatMap((inbox) => (inbox.ownerAccountId ? [inbox.ownerAccountId] : []))),
+      voiceOn: (id) => Boolean(state.consent[id]?.granted), labels: state.creatorLabels, features: demoFeatures(), joinedAt: state.joinedAt, now,
+    });
+  }
+  /** The rows about one creator, as the API picks them: their conversations, deals and account. */
+  private activityOf(state: DemoState, igAccountId: string): AuditRow[] {
+    const handles = new Set([...state.threads.filter((thread) => (thread.igAccountId ?? DEMO_ACCOUNT_ID) === igAccountId).map((thread) => thread.handle), ...(state.deals ?? []).filter((deal) => deal.igAccountId === igAccountId).map((deal) => deal.counterpartyHandle)]);
+    return state.audit.filter((row) => (row.handle ? handles.has(row.handle) : state.creatorRows?.[row.id] === igAccountId)).slice(0, 100);
+  }
+  private auditCreator(action: AuditAction, igAccountId: string) {
+    this.audit(action);
+    this.s.creatorRows = { ...this.s.creatorRows, [this.s.audit[0]!.id]: igAccountId };
+  }
+  async loadCreators() {
+    await this.init();
+    return this.load("creators");
+  }
+  async updateCreator(igAccountId: string, patch: CreatorPatch) {
+    await this.init();
+    this.requirePreview("creatorPages");
+    this.requireCreator(igAccountId);
+    const parsed = CreatorPatchSchema.safeParse(patch);
+    if (!parsed.success) throw demoError(400, "invalid_body", "Check the person and the dates.");
+    const { goalMinor, lookedAfterBySeatId, cover } = parsed.data;
+    for (const id of [lookedAfterBySeatId, cover?.seatId]) if (id && !this.s.seats.some((seat) => seat.id === id)) throw demoError(404, "seat_not_in_org", "That person isn't on your team any more.");
+    const labels = demoLabels(this.s.creatorLabels, igAccountId);
+    this.s.creatorLabels = {
+      ...this.s.creatorLabels,
+      [igAccountId]: { goalMinor: goalMinor === undefined ? labels.goalMinor : goalMinor, lookedAfterBySeatId: lookedAfterBySeatId === undefined ? labels.lookedAfterBySeatId : lookedAfterBySeatId, cover: cover === undefined ? labels.cover : cover },
+    };
+    if (goalMinor !== undefined) this.auditCreator("creator.goal_changed", igAccountId);
+    if (lookedAfterBySeatId !== undefined) this.auditCreator("creator.looked_after_changed", igAccountId);
+    if (cover !== undefined) this.auditCreator("creator.cover_changed", igAccountId);
+    this.requested.add("creators");
+    this.emit();
+    return this.getSnapshot().creators.data!;
+  }
+  async loadCreatorNotes(igAccountId: string) {
+    await this.init();
+    this.creatorAccount = igAccountId;
+    return this.load("creatorNotes");
+  }
+  async addCreatorNote(igAccountId: string, body: string, idempotencyKey: string) {
+    await this.init();
+    this.requirePreview("creatorPages");
+    this.requireCreator(igAccountId);
+    const parsed = CreatorNoteRequestSchema.safeParse({ body, idempotencyKey });
+    if (!parsed.success) throw demoError(400, "invalid_body", "Write a note of up to 1,000 characters.");
+    const id = `cnote-${idempotencyKey}`;
+    if (!this.notes().some((note) => note.id === id)) {
+      this.s.creatorNotes = [...this.notes(), { id, igAccountId, body: parsed.data.body, createdAt: new Date().toISOString(), seatId: ACTOR.seatId }];
+      this.auditCreator("creator.note_added", igAccountId);
+      this.emit();
+    }
+    return demoNotes(this.notes(), igAccountId, this.s.seats, ACTOR.seatId).find((note) => note.id === id)!;
+  }
+  async deleteCreatorNote(igAccountId: string, noteId: string) {
+    await this.init();
+    this.requirePreview("creatorPages");
+    this.s.creatorNotes = this.notes().filter((note) => note.id !== noteId || note.igAccountId !== igAccountId);
+    this.auditCreator("creator.note_deleted", igAccountId);
+    this.emit();
+  }
+  async loadCreatorActivity(igAccountId: string) {
+    await this.init();
+    this.creatorAccount = igAccountId;
+    return this.load("creatorActivity");
+  }
+  async loadBrandPage(igAccountId: string) {
+    await this.init();
+    this.brandPageAccount = igAccountId;
+    return this.load("brandPage");
+  }
+  async saveBrandPage(igAccountId: string, page: BrandPage) {
+    await this.init();
+    this.requirePreview("brandPage");
+    this.requireCreator(igAccountId);
+    const parsed = BrandPageSchema.safeParse(page);
+    if (!parsed.success) throw demoError(400, "invalid_body", "Pick up to 6 posts and 12 brands.");
+    this.s.brandPages = { ...this.s.brandPages, [igAccountId]: parsed.data };
+    this.brandPageAccount = igAccountId;
+    this.auditCreator("brand_page.updated", igAccountId);
+    this.requested.add("brandPage");
+    this.emit();
+    return { igAccountId, page: parsed.data };
+  }
+  async loadShortlists() { return this.load("shortlists"); }
+  async createShortlist(request: ShortlistRequest) {
+    await this.init();
+    this.requirePreview("brandShortlist");
+    const parsed = ShortlistRequestSchema.safeParse(request);
+    if (!parsed.success) throw demoError(400, "invalid_body", "Name the brand and pick one to five creators.");
+    parsed.data.creators.forEach((creator) => this.requireCreator(creator.igAccountId));
+    const now = Date.now();
+    const made = newDemoShortlist(parsed.data, `shortlist-${now.toString(36)}`, randomToken(), now);
+    this.s.shortlists = [made, ...(this.s.shortlists ?? [])];
+    this.audit("shortlist.created");
+    this.emit();
+    return made;
+  }
+  async revokeShortlist(id: string) {
+    await this.init();
+    this.requirePreview("brandShortlist");
+    const current = (this.s.shortlists ?? []).find((item) => item.id === id);
+    if (!current) throw demoError(404, "shortlist_not_found", "This shortlist isn't here any more.");
+    const off = { ...current, revokedAt: current.revokedAt ?? new Date().toISOString() };
+    this.s.shortlists = (this.s.shortlists ?? []).map((item) => (item.id === id ? off : item));
+    this.audit("shortlist.turned_off");
+    this.emit();
+    return off;
+  }
+  async loadPublicShortlist(token: string) {
+    await this.init();
+    if (!demoFeatures().brandShortlist) return null;
+    return demoPublicShortlist({
+      row: (this.s.shortlists ?? []).find((item) => item.token === token), settings: this.s.settings, offers: [...this.s.offers].sort((a, b) => a.sortOrder - b.sortOrder), knowledge: (id) => this.knowledgeOf(id),
+      features: demoFeatures(), workspace: DEMO_CREATOR.workspace, currencyCode: this.s.money.currency, locale: this.s.money.locale ?? "en-IN", now: Date.now(),
+    });
+  }
+
   /** As the API flags a brand reply: add-ons they asked about with no price set, and exclusivities with other brands still running. */
   private brandFlags(thread: Partial<Pick<DemoThread, "topLabel" | "messages" | "igAccountId" | "handle">>): string[] {
     if (thread.topLabel !== "brand_deal" || !thread.messages) return [];
@@ -2071,11 +2423,36 @@ class DemoStore implements AppStoreApi {
   }
 }
 
+/** The page's key only when something was picked, as the API leaves it out. */
+const pageOrNone = (page: ReturnType<typeof demoBrandPage>) => (page ? { page } : {});
+
+/**
+ * The sample workspace on a smaller plan (Settings → Previews): Diya alone on Solo, with an assistant on Studio.
+ * Only what's shown changes; nothing stored is removed, so Roster brings everyone back.
+ */
+function onPlan(state: DemoState, plan: DemoPlan): DemoState {
+  if (plan === "roster") return state;
+  const mine = (igAccountId: string | null | undefined) => (igAccountId ?? DEMO_ACCOUNT_ID) === DEMO_ACCOUNT_ID;
+  const owner = state.seats.filter((seat) => seat.role === "creator");
+  return {
+    ...state,
+    threads: state.threads.filter((thread) => mine(thread.igAccountId)),
+    ledger: state.ledger.filter((entry) => mine(entryAccount(state, entry))),
+    deals: (state.deals ?? []).filter((deal) => mine(deal.igAccountId)),
+    offers: state.offers.filter((offer) => mine(offer.igAccountId)),
+    // Studio's second seat is an assistant: the same person, so their notes and sales keep a name.
+    seats: plan === "solo" ? owner : [...owner, ...state.seats.filter((seat) => seat.id === MANAGER.seatId).map((seat) => ({ ...seat, role: "assistant" as const }))],
+    settings: { ...state.settings, tier: plan, accounts: state.settings.accounts.filter((account) => mine(account.id)), voiceConsent: state.settings.voiceConsent.filter((item) => mine(item.igAccountId)) },
+    billing: { ...state.billing, tier: plan },
+  };
+}
+
 // ── Seeding ──────────────────────────────────────────────────────────────
 
 function seed(now: number): DemoState {
   const offers = seedOffers(now);
-  const threads: DemoRecord[] = SEED_THREADS.map((item) => seedThread(item, now));
+  // Conversations made for a preview join when it is on (previewThreads).
+  const threads: DemoRecord[] = SEED_THREADS.filter((item) => !item.preview).map((item) => seedThread(item, now));
   const ledger: DemoLedgerEntry[] = [];
   SEED_SALES.forEach((sale, index) => {
     const closedAt = saleTime(now, sale.monthsAgo, sale.day, index);
@@ -2158,6 +2535,21 @@ function seed(now: number): DemoState {
   return state;
 }
 
+/** A workspace on its first day: signed up, nothing connected, nothing earned. Today's first run and every page's empty state. */
+function seedNew(now: number): DemoState {
+  const state = seed(now);
+  return {
+    ...state,
+    fresh: true,
+    threads: [], missingFacts: {}, ledger: [], offers: [], rules: [], samples: [], deals: [], dealNotes: [], emailAccounts: [], billingProfiles: [],
+    leadSources: [], leadEvents: [], commentKeywords: {}, commentLeads: [], creatorNotes: [], ignoreList: [], businessContext: {}, audit: [], consent: {},
+    settings: { ...state.settings, accounts: [], voiceConsent: [], monthlyGoalMinor: null },
+    seats: state.seats.filter((seat) => seat.role === "creator").map((seat) => ({ ...seat, createdAt: new Date(now).toISOString() })),
+    billing: { ...state.billing, activeUseStartedAt: null },
+    refreshedAt: new Date(now).toISOString(), lastDistilledAt: new Date(now).toISOString(), joinedAt: now,
+  };
+}
+
 function seedThread(item: SeedThread, now: number): DemoRecord {
   const messages: DemoMessage[] = item.messages.map((message, index) => ({
     id: `${item.id}-m${index + 1}`,
@@ -2221,7 +2613,7 @@ function seedThread(item: SeedThread, now: number): DemoRecord {
     thread.draft = {
       id: `d-${item.id}-seed`, body: item.draftBody ? expandDemoDates(item.draftBody, now) : baseDraft(subject, seedOffers(now), DEMO_MONEY), kind: item.draft, status: "ready", version: 1,
       label: thread.topLabel, instruction: null, chips: [], alternatives: [], chosenAlternative: null,
-      context: { rules: [{ id: "rule-signoff", text: "Sign off with “– D”" }], exemplars: [], offers: [], lessons: [], missingFacts: [] }, purpose: null,
+      context: { rules: [{ id: "rule-signoff", text: "Sign off with “– D”" }], exemplars: [], offers: [], lessons: [], missingFacts: item.missingFacts ?? [] }, purpose: null,
     };
   }
   return thread;
@@ -2381,8 +2773,8 @@ function seedInvoices(now: number, state: Pick<DemoState, "deals" | "ledger">): 
         // The design guide's Pune Run Expo: the session done, Reel 1 live, Reel 2 with the brand in its second round.
         deliverables: [
           { id: "d1", label: "Stage session", dueAt: iso(now - 9 * DAY), done: true, status: "posted", format: "live", postedAt: iso(now - 9 * DAY) },
-          { id: "d3", label: "Reel 1", dueAt: iso(now - 2 * DAY), done: true, status: "posted", format: "reel", postedAt: iso(now - 5 * DAY), approvedVia: "link", approvedAt: iso(now - 7 * DAY) },
-          { id: "d2", label: "Reel 2", dueAt: iso(now + 5 * DAY), done: false, status: "approval", format: "reel", draftDueAt: iso(now - DAY), goLiveAt: iso(now + 3 * DAY), revisionsUsed: 1 },
+          { id: "d3", label: "Reel 1", dueAt: iso(now - 2 * DAY), done: true, status: "posted", format: "reel", postedAt: iso(demoHour(now - 5 * DAY, 19)), approvedVia: "link", approvedAt: iso(now - 7 * DAY), postUrl: "https://www.instagram.com/reel/DEMOEXPO1/", metrics: { views: 48_200, reach: 31_400, likes: 2_140, comments: 86, shares: 312, saves: 540 }, metricsAt: iso(now - 14 * HOUR) },
+          { id: "d2", label: "Reel 2", dueAt: iso(now + 5 * DAY), done: false, status: "approval", format: "reel", draftDueAt: iso(now - DAY), goLiveAt: iso(demoHour(now + 3 * DAY, 18)), revisionsUsed: 1 },
         ],
         advancePercent: 30, paymentDays: 15, notes: "Agreed on a call with their marketing team.",
         brief: {
@@ -2428,7 +2820,7 @@ function seedOtherDeals(now: number, state: Pick<DemoState, "deals">): void {
   const gifted: DealDto = {
     ...base, id: "deal-nomadloop", counterpartyHandle: "nomadloop", counterpartyName: "Nomad Loop", title: "Gifted trail pouch + 1 reel", amountMinor: 0, stage: "agreed",
     terms: normalizeDealTerms({
-      deliverables: [{ id: "d1", label: "Reel", dueAt: iso(now + 9 * DAY), done: false, status: "drafting", format: "reel", draftDueAt: iso(now + 6 * DAY), goLiveAt: iso(now + 9 * DAY) }],
+      deliverables: [{ id: "d1", label: "Reel", dueAt: iso(now + 9 * DAY), done: false, status: "drafting", format: "reel", draftDueAt: iso(now + 6 * DAY), goLiveAt: iso(demoHour(now + 9 * DAY, 11)) }],
       notes: "Product only, no fee. They may ask for a second reel later.", brief: { mustInclude: ["Show the pouch on a trail"], hashtags: ["#gifted"], mentions: ["@nomadloop"], links: [], promoCode: null, avoid: [], productShipped: true, productReceived: true, checked: [] },
     }),
     agreedAt: iso(now - 4 * DAY), createdAt: iso(now - 4 * DAY), updatedAt: iso(now - 4 * DAY),
@@ -2541,7 +2933,7 @@ function payInvoice(deal: DealDto, invoice: InvoiceDto, input: InvoicePaidInput,
   const invoices = (deal.invoices ?? []).map((item) => (item.id === invoice.id ? paid : item));
   const settled = invoices.filter((item) => item.status === "paid");
   const sum = (pick: (item: InvoiceDto) => number | null) => settled.reduce((total, item) => total + (pick(item) ?? 0), 0);
-  const covered = plan.closes && sum((item) => item.subtotalMinor) >= deal.amountMinor;
+  const covered = plan.closes && deal.stage !== "cancelled" && sum((item) => item.subtotalMinor) >= deal.amountMinor;
   const next: DealDto = covered
     ? { ...deal, invoices, stage: "paid", paidAt, receivedMinor: sum((item) => item.receivedMinor), tdsMinor: settled.some((item) => item.tdsMinor !== null) ? sum((item) => item.tdsMinor) : null, updatedAt }
     : { ...deal, invoices, ...(plan.closes ? { dueAt: dueAfter(deal, invoice, invoices) } : {}), updatedAt };
@@ -2672,6 +3064,11 @@ function zonedNoon(day: string, timeZone: string): number {
   return guess - (shown - guess);
 }
 /** The next Saturday-style wall-clock moment (weekday 0 = Sunday), in the demo's time zone, at or after `from`: the session is always "Sat 10:00", whatever time the demo opens. */
+/** The same calendar day in the demo's time zone (India, no daylight saving) at a round hour, so posting times read like a plan. */
+function demoHour(at: number, hour: number): number {
+  const offset = 5.5 * 3_600_000;
+  return Math.floor((at + offset) / 86_400_000) * 86_400_000 - offset + hour * 3_600_000;
+}
 function nextWallTime(from: number, weekday: number, hour: number, minute: number): number {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: DEMO_TIMEZONE, weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
   const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -2845,9 +3242,9 @@ function insightsOf(state: DemoState, threads: DemoThread[], now: number, monthC
       nudgesDue: threads.filter((thread) => thread.nudgeDue).length,
       reviewCount: threads.filter((thread) => thread.routedTo === "review_queue" && !thread.reviewed).length,
     },
-    speed: { medianFirstReplyMinutes: 130, prevMedianFirstReplyMinutes: 220, within4hPct: 78, within24hPct: 92, sampleSize: 14 },
-    voice: { voiceMatchPct: WEEKLY_MATCH[WEEKLY_MATCH.length - 1]!, prevVoiceMatchPct: WEEKLY_MATCH[WEEKLY_MATCH.length - 2]!, sentThisWeek: WEEKLY_SENT[WEEKLY_SENT.length - 1]! + state.sentThisSession },
-    leak: { baselineMinMinor: DEMO_LEAK_BASELINE_MINOR, recoveredSinceJoinMinor: state.ledger.filter((entry) => entry.closedAt >= state.joinedAt).reduce((sum, entry) => sum + entry.amountMinor, 0), joinedAt: new Date(state.joinedAt).toISOString() },
+    speed: state.fresh ? { medianFirstReplyMinutes: null, prevMedianFirstReplyMinutes: null, within4hPct: null, within24hPct: null, sampleSize: 0 } : { medianFirstReplyMinutes: 130, prevMedianFirstReplyMinutes: 220, within4hPct: 78, within24hPct: 92, sampleSize: 14 },
+    voice: state.fresh ? { voiceMatchPct: null, prevVoiceMatchPct: null, sentThisWeek: state.sentThisSession } : { voiceMatchPct: WEEKLY_MATCH[WEEKLY_MATCH.length - 1]!, prevVoiceMatchPct: WEEKLY_MATCH[WEEKLY_MATCH.length - 2]!, sentThisWeek: WEEKLY_SENT[WEEKLY_SENT.length - 1]! + state.sentThisSession },
+    leak: { baselineMinMinor: state.fresh ? null : DEMO_LEAK_BASELINE_MINOR, recoveredSinceJoinMinor: state.ledger.filter((entry) => entry.closedAt >= state.joinedAt).reduce((sum, entry) => sum + entry.amountMinor, 0), joinedAt: new Date(state.joinedAt).toISOString() },
     topDeals: [...mtd].sort((a, b) => b.amountMinor - a.amountMinor).slice(0, 10).map((entry) => ({ id: entry.id, threadId: entry.threadId, handle: entry.handle, dealType: entry.dealType, amountMinor: entry.amountMinor, closedAt: new Date(entry.closedAt).toISOString() })),
   };
 }
@@ -2928,9 +3325,9 @@ const KEYWORD_ERRORS: Record<string, string> = {
 function dataSummaryOf(state: DemoState): DataSummary {
   const messages = state.threads.reduce((sum, thread) => sum + thread.messages.length, 0);
   return {
-    messagesProcessed: 1_140 + messages,
-    classifications: 1_090 + messages,
-    draftsGenerated: 38 + state.sentThisSession,
+    messagesProcessed: (state.fresh ? 0 : 1_140) + messages,
+    classifications: (state.fresh ? 0 : 1_090) + messages,
+    draftsGenerated: (state.fresh ? state.threads.filter((thread) => thread.draft).length : 38) + state.sentThisSession,
     ledgerEntries: state.ledger.length,
     auditRows: state.audit.length,
     deals: state.deals?.length ?? 0,

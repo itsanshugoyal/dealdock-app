@@ -38,8 +38,11 @@ describe("late payments", () => {
     const part = tealeaf({ invoices: [{ ...tealeaf().invoices![0]!, paidGrossMinor: 3_000_000 }] });
     expect(latePayments([part], NOW, { invoices: true, timeZone: TZ })[0]!.owedMinor).toBe(4_080_000);
   });
-  it("never come from a gifted or a cancelled deal", () => {
-    expect(latePayments([tealeaf({ amountMinor: 0, invoices: [] }), tealeaf({ stage: "cancelled" })], NOW, { invoices: true, timeZone: TZ })).toEqual([]);
+  it("never come from a gifted deal, and from a cancelled one only when its invoice was kept open", () => {
+    expect(latePayments([tealeaf({ amountMinor: 0, invoices: [] }), tealeaf({ stage: "cancelled", invoices: [] })], NOW, { invoices: true, timeZone: TZ })).toEqual([]);
+    expect(latePayments([tealeaf({ stage: "cancelled" })], NOW, { invoices: true, timeZone: TZ })).toMatchObject([{ owedMinor: 7_080_000, daysLate: 6 }]);
+    // Without invoices there is nothing to keep open.
+    expect(latePayments([tealeaf({ stage: "cancelled" })], NOW, { invoices: false, timeZone: TZ })).toEqual([]);
   });
   it("with invoices off use the deal's own due date", () => {
     const deal = tealeaf({ invoices: [] });

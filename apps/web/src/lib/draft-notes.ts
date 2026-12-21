@@ -13,6 +13,11 @@ export interface DraftNote {
   fix?: { label: string; href: string };
 }
 
+/** The reply names a sum: "₹1,50,000", "Rs 80k", "$500", "1.5 lakh". */
+export function namesPrice(text: string): boolean {
+  return /(?:₹|\brs\.?|\binr|\$|€|£)\s?\d|\b\d[\d,.]*\s?(?:k|lakhs?|lacs?|crores?)\b/i.test(text);
+}
+
 const PRICE = /\b(price|fee|rate|cost)\b/i;
 const MAX_USED = 3;
 
@@ -41,7 +46,7 @@ export function draftNotes(
   });
 
   const used: DraftNote[] = [];
-  for (const question of context.knowledge ?? []) used.push({ tone: "used", text: `Your answer to “${question.replace(/[?.s]+$/, "")}?”` });
+  for (const question of context.knowledge ?? []) used.push({ tone: "used", text: `Your answer to “${question.replace(/[?.\s]+$/, "")}?”` });
   for (const offer of context.offers) used.push({ tone: "used", text: `Your offer: ${offer.name}` });
   if ((rateCardUrl && body.includes(rateCardUrl)) || /\/rates\/[\w-]+/.test(body)) used.push({ tone: "used", text: "Your rate card link" });
   const plain = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

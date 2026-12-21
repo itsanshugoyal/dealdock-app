@@ -35,6 +35,22 @@ export function talkingThreads(threads: readonly DemoThread[], deals: readonly D
     .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
 }
 
+/** A conversation still in talks, as the Deals home shows it. */
+export interface TalkingPerson { id: string; handle: string; name: string | null }
+
+/**
+ * Search found no deal (Deals guide 04 · C2): the first conversation still in talks whose name or handle has every
+ * word typed, so the empty state can say the brand is a conversation and open it.
+ */
+export function talkingMatch<T extends TalkingPerson>(query: string, talking: readonly T[]): T | null {
+  const words = fold(query.replace(/@/g, "")).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return null;
+  return talking.find((person) => {
+    const haystack = fold(`${person.name ?? ""} ${person.handle}`);
+    return words.every((word) => haystack.includes(word));
+  }) ?? null;
+}
+
 /** What a stage group adds up to: fees while the work is on, what's owed once it's done. Null for done deals. */
 export function stageTotal(stage: DealWorkStage, deals: readonly DealDto[]): { minor: number; kind: "fees" | "to_invoice" | "owed" } | null {
   if (stage === "done") return null;
@@ -100,9 +116,14 @@ export function dealRowWords(deal: DealDto, fact: DealMoneyFact, nextEvent: Deal
     : live > 0 && live + done === total ? `${total} of ${total} live`
     : `${live + done} of ${total} done`;
   const moneyMain = rupees(fact.paidMinor);
-  const moneyRest = fact.state === "paid" ? `paid${fact.tdsMinor > 0 ? ` · ${rupees(fact.tdsMinor)} TDS` : ""}` : fact.state === "cancelled" ? "paid · kept" : fact.state === "no_fee" ? "" : `of ${rupees(fact.totalMinor)}`;
+  const moneyRest = fact.state === "paid" ? `paid${fact.tdsMinor > 0 ? ` · ${rupees(fact.tdsMinor)} TDS` : ""}` : fact.state === "cancelled" ? (fact.owedMinor > 0 ? `of ${rupees(fact.paidMinor + fact.owedMinor)}` : "paid · kept") : fact.state === "no_fee" ? "" : `of ${rupees(fact.totalMinor)}`;
 
-  if (pill === "cancelled") return { date: "Cancelled", dateTone: "normal", dateNote: "", pieces, moneyMain, moneyRest };
+  if (pill === "cancelled") {
+    // An invoice kept open when the deal was cancelled is still worth a line.
+    const due = fact.nextDue?.dueAt ?? null;
+    const late = fact.lateMinor > 0 && due !== null;
+    return { date: "Cancelled", dateTone: late ? "late" : "normal", dateNote: fact.owedMinor > 0 ? `${rupees(fact.owedMinor)} ${late ? "was due" : "still due"}${due ? ` ${weekdayDate(due, locale, ctx.timeZone)}` : ""}` : "", pieces, moneyMain, moneyRest };
+  }
   if (pill === "paid") {
     const paidAt = (deal.invoices ?? []).flatMap((invoice) => invoice.payments ?? []).map((payment) => payment.paidAt).sort().at(-1) ?? null;
     const rights = deal.terms.usageEndsAt && !deal.usageHandledAt ? `Ad rights end ${weekdayDate(deal.terms.usageEndsAt, locale, ctx.timeZone)}` : "No rights to track";

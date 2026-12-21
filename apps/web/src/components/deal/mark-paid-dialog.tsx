@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, Sparkles } from "lucide-react";
-import { formatMoneyExact, parseMoneyInput, type DealDto, type InvoiceDto } from "@dealdock/core";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CheckCheck, CircleAlert, CircleCheck } from "lucide-react";
+import { formatMoneyExact, parseMoneyInput, planInvoicePayment, type DealDto, type InvoiceDto } from "@dealdock/core";
 import { markPaidCheck, type MoneyWordsContext } from "../../lib/deal-words";
 import { dealWith, endOfDayIso } from "../../lib/deals";
 import { dayKey } from "../../lib/format";
 import { errorMessage } from "../../lib/snapshot";
 import { runUndoable } from "../../lib/undo";
 import { appStore } from "../../lib/use-demo";
+import { DockyMark } from "../docky";
 import { useLast } from "../sheet-parts";
 import { Button } from "../ui/button";
 import { cx } from "../ui/cx";
@@ -18,7 +19,8 @@ import { toast } from "../ui/toast";
 
 export interface MarkPaid {
   deal: DealDto;
-  invoice: InvoiceDto;
+  /** Null for a fee agreed without an invoice: it is recorded as a sale, and no invoice is made (08 · A4). */
+  invoice: InvoiceDto | null;
   /** TDS read from the message that said it was paid: pre-filled, never assumed. */
   tdsMinor?: number | null;
   /** The message Docky read, shown above the fields. */
@@ -27,15 +29,24 @@ export interface MarkPaid {
 
 const fieldText = moneyFieldText;
 
+/** What's left to pay: of the invoice, or of the fee once paid invoices (an advance) are taken off. */
+function dueOf(paying: MarkPaid): number {
+  if (paying.invoice) return Math.max(0, paying.invoice.totalMinor - paying.invoice.paidGrossMinor);
+  const settled = (paying.deal.invoices ?? []).filter((item) => item.status === "paid").reduce((sum, item) => sum + item.subtotalMinor, 0);
+  return Math.max(0, paying.deal.amountMinor - settled);
+}
+
 /**
- * Mark paid (09 · E). What arrived, when, and the TDS they held. When it covers the invoice a green line says so; when
- * it falls short the person picks "Only part arrived" (the invoice stays open for the rest) or "Close it anyway" (write
- * the rest off). Saving shows the new figures at once and a toast with Undo, which deletes the payment's ledger entry.
+ * Mark paid, everywhere in the app (Revenue 08 · A, Deals 09 · E): an invoice, or a fee that never had one. What arrived,
+ * when, and the TDS they held, with the sum worked out and what lands in revenue. When an invoice falls short the person
+ * picks: keep the rest owed, or close it for less. Saving shows the new figures at once and a toast with Undo, which
+ * deletes the payment's ledger entry.
  */
-export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkPaid | null; ctx: MoneyWordsContext; onClose: () => void; /** After it saves, before the toast: Revenue holds the row pale green, then folds it. */ onPaid?: (invoiceId: string) => void }) {
+export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkPaid | null; ctx: MoneyWordsContext; onClose: () => void; /** After an invoice is settled (not after a part payment), before the toast: Revenue holds the row pale green, then folds it. */ onPaid?: (invoiceId: string, paid: { at: string; short: boolean }) => void }) {
   const shown = useLast(paying);
   const today = dayKey(ctx.now, ctx.timeZone);
-  const remaining = shown ? Math.max(0, shown.invoice.totalMinor - shown.invoice.paidGrossMinor) : 0;
+  const invoice = shown?.invoice ?? null;
+  const remaining = shown ? dueOf(shown) : 0;
   const inr = ctx.money.currency === "INR";
   const [form, setForm] = useState({ received: "", tds: "", day: today });
   const [typedReceived, setTypedReceived] = useState(false);
@@ -47,23 +58,33 @@ export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkP
 
   useEffect(() => {
     if (!paying) return;
-    const due = Math.max(0, paying.invoice.totalMinor - paying.invoice.paidGrossMinor);
+    const due = dueOf(paying);
     const tds = paying.tdsMinor && paying.tdsMinor > 0 ? paying.tdsMinor : 0;
     setForm({ received: fieldText(Math.max(0, due - tds)), tds: tds ? fieldText(tds) : "", day: dayKey(Date.now(), ctx.timeZone) });
     setTypedReceived(false);
     setRest("part");
     setErrors({});
     setSaveError(null);
-    idempotency.current = `paid-${paying.invoice.id}-${Date.now()}`;
+    idempotency.current = `paid-${paying.invoice?.id ?? paying.deal.id}-${Date.now()}`;
     // Resets when the dialog opens for an invoice, never under the person's typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paying?.invoice.id, paying === null]);
+  }, [paying?.invoice?.id, paying?.deal.id, paying === null]);
 
   const receivedMinor = form.received ? parseMoneyInput(form.received) : null;
   const tdsMinor = form.tds ? parseMoneyInput(form.tds) : null;
-  const check = markPaidCheck(shown?.invoice ?? { totalMinor: 0, paidGrossMinor: 0 }, receivedMinor, tdsMinor, ctx);
+  const check = markPaidCheck(invoice ?? { totalMinor: remaining, paidGrossMinor: 0 }, receivedMinor, tdsMinor, ctx, invoice ? "invoice" : "fee");
   const gross = (receivedMinor ?? 0) + (tdsMinor ?? 0);
   const money = (minor: number) => formatMoneyExact(minor, ctx.money);
+  // The fee part of it, as the API will record it: GST never counts.
+  const revenueMinor = (() => {
+    if (!invoice) return gross;
+    try { return planInvoicePayment(invoice, invoice.payments, { receivedMinor: receivedMinor ?? 0, ...(tdsMinor ? { tdsMinor } : {}), close: !(check.kind === "short" && rest === "part") }).revenueMinor; } catch { return 0; }
+  })();
+  const monthOf = (at: string | number | Date) => new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: ctx.timeZone }).format(new Date(at));
+  const intoMonth = `${monthOf(/^\d{4}-\d{2}-\d{2}$/.test(form.day) ? `${form.day}T12:00:00Z` : ctx.now)}'s revenue`;
+  const tooMuch = check.kind === "over" && invoice !== null;
+  const feeBase = invoice ? Math.max(1, invoice.subtotalMinor) : remaining;
+  const tdsShare = tdsMinor ? Math.round((tdsMinor * 1000) / Math.max(1, feeBase)) / 10 : null;
 
   const submit = async () => {
     if (!shown) return;
@@ -73,27 +94,37 @@ export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkP
     if (form.tds && tdsMinor === null) next.tds = MONEY_INPUT_ERROR;
     if (!form.day || form.day > today) next.day = "Choose today or an earlier day.";
     setErrors(next);
-    if (Object.keys(next).length || receivedMinor === null) return;
+    if (Object.keys(next).length || receivedMinor === null || tooMuch) return;
+    const request = {
+      receivedMinor,
+      ...(tdsMinor ? { tdsMinor } : {}),
+      ...(form.day !== today ? { paidAt: endOfDayIso(form.day, ctx.timeZone) ?? undefined } : {}),
+      idempotencyKey: idempotency.current,
+    };
     setBusy(true);
     setSaveError(null);
     try {
-      const result = await appStore.markInvoicePaid(shown.invoice.id, {
-        receivedMinor,
-        ...(tdsMinor ? { tdsMinor } : {}),
-        ...(form.day !== today ? { paidAt: endOfDayIso(form.day, ctx.timeZone) ?? undefined } : {}),
-        idempotencyKey: idempotency.current,
-        ...(check.kind === "short" && rest === "part" ? { close: false } : {}),
-      });
+      let entryId: string | null;
+      let counted = revenueMinor;
+      let paidAt: string | null = null;
+      if (invoice) {
+        const { payment } = await appStore.markInvoicePaid(invoice.id, { ...request, ...(check.kind === "short" && rest === "part" ? { close: false } : {}) });
+        entryId = payment.ledgerEntryId;
+        counted = payment.revenueMinor;
+        paidAt = payment.paidAt;
+      } else {
+        const deal = await appStore.markDealPaid(shown.deal.id, request);
+        paidAt = deal.paidAt;
+        // The sale it just recorded: the newest one of this deal that no invoice made.
+        entryId = [...appStore.getSnapshot().ledger].filter((entry) => entry.dealId === deal.id && !entry.invoiceId).sort((a, b) => b.closedAt - a.closedAt)[0]?.id ?? null;
+      }
       onClose();
-      onPaid?.(shown.invoice.id);
-      const ledgerEntryId = result.payment.ledgerEntryId;
-      const paidMonth = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: ctx.timeZone }).format(new Date(result.payment.paidAt));
-      runUndoable({
-        message: `Marked ${money(gross)} paid · ${money(result.payment.revenueMinor)} is in ${paidMonth}'s revenue`,
-        commit: async () => {},
-        reverse: () => appStore.deleteLedger(ledgerEntryId),
-        onUndo: () => toast("Payment removed. The invoice is open again."),
-      });
+      if (invoice && !(check.kind === "short" && rest === "part")) onPaid?.(invoice.id, { at: paidAt ?? new Date(ctx.now).toISOString(), short: check.kind === "short" });
+      const message = `Marked ${money(gross)} paid · ${money(counted)} is in ${monthOf(paidAt ?? ctx.now)}'s revenue`;
+      if (entryId) {
+        const id = entryId;
+        runUndoable({ message, commit: async () => {}, reverse: () => appStore.deleteLedger(id), onUndo: () => toast(invoice ? "Payment removed. The invoice is open again." : "Payment removed. The deal is open again.") });
+      } else toast(message, { tone: "success" });
     } catch (failure) {
       setSaveError(errorMessage(failure, "That didn't save. Try again."));
     } finally {
@@ -102,60 +133,73 @@ export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkP
   };
 
   const short = check.kind === "short";
-  const label = short && rest === "part" ? `Save ${money(gross)}` : short ? "Mark paid and close" : "Mark paid";
+  const label = short && invoice ? (rest === "part" ? `Record ${money(gross)}` : "Mark paid and close") : "Mark paid";
   return (
     <Sheet
       open={paying !== null}
       onClose={onClose}
       title={shown ? `Mark ${money(remaining)} paid?` : "Mark paid"}
-      description={shown ? <><bdi>{shown.invoice.number}</bdi> · <bdi>{dealWith(shown.deal)}</bdi></> : undefined}
+      description={shown ? <><bdi>{dealWith(shown.deal)}</bdi> · {invoice ? <><bdi>{invoice.number}</bdi>{invoice.kind !== "full" && ` · ${invoice.kind}`}</> : "no invoice"}</> : undefined}
       placement="dialog"
-      footer={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button variant={short ? "primary" : "money"} icon={Check} loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>{label}</Button></>}
+      footer={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button variant="money" icon={CheckCheck} disabled={tooMuch} loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>{label}</Button></>}
     >
       {shown && (
         <form className="flex flex-col gap-4 pb-1" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           {shown.source && (
-            <div className="rounded-2xl bg-docky-tint px-4 py-3">
-              <p className="flex items-center gap-1.5 text-[14px] font-semibold text-docky-ink"><Sparkles aria-hidden size={14} />{shown.source.title} <span className="font-normal text-ink-2">· {shown.source.when}</span></p>
-              <p className="mt-1 text-[14px] text-ink-2">“{shown.source.excerpt}”</p>
+            <div className="dd-find flex items-start gap-2.5 rounded-xl px-3 py-2.5">
+              <DockyMark size={24} />
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-ink">{shown.source.title} <span className="font-normal text-ink-3">· {shown.source.when}</span></p>
+                <p className="mt-0.5 text-[12.5px] leading-[18px] text-ink-2">“{shown.source.excerpt}”</p>
+              </div>
             </div>
           )}
-          <div className={cx("grid gap-3", inr ? "sm:grid-cols-[1fr_1fr_120px]" : "sm:grid-cols-2")}>
-            <TextField label="Arrived on" type="date" max={today} value={form.day} error={errors.day} onChange={(event) => setForm((current) => ({ ...current, day: event.target.value }))} />
-            <MoneyField label="Reached your bank" value={form.received} error={errors.received} onChange={(text) => { setTypedReceived(true); setForm((current) => ({ ...current, received: text })); }} />
+          <div className={"grid gap-3 sm:grid-cols-2"}>
+            <TextField label="Arrived on" type="date" max={today} value={form.day} error={errors.day} className={inr ? "sm:col-span-2" : undefined} onChange={(event) => setForm((current) => ({ ...current, day: event.target.value }))} />
+            <MoneyField label="Reached your bank" value={form.received} error={errors.received ?? (tooMuch ? "More than the invoice" : undefined)} onChange={(text) => { setTypedReceived(true); setForm((current) => ({ ...current, received: text })); }} />
             {inr && (
               <MoneyField
                 label="TDS they held"
                 optional
                 value={form.tds}
                 error={errors.tds}
-                helper="10%"
+                helper={tdsShare ? `${tdsShare}% of the fee` : "Usually 10% of the fee"}
                 onChange={(text, minor) => setForm((current) => ({ ...current, tds: text, received: typedReceived ? current.received : fieldText(Math.max(0, remaining - (minor ?? 0))) }))}
               />
             )}
           </div>
-          {check.kind === "match" && <p role="status" className="flex items-center gap-2 rounded-xl bg-money-tint px-3 py-2 text-[14px] font-semibold text-recovered"><Check aria-hidden size={16} />{check.text}</p>}
+          {check.kind === "match" && <Sum tone="good">{check.text}. {invoice ? `${money(revenueMinor)} goes into ${intoMonth}.` : "It's recorded as a sale; no invoice is made."}</Sum>}
           {check.kind === "short" && (
             <>
-              <p role="status" className="flex items-center gap-2 rounded-xl bg-waiting-tint px-3 py-2 text-[14px] font-semibold text-waiting"><CircleAlert aria-hidden size={16} />{check.text}</p>
-              <fieldset className="flex flex-col gap-2">
+              <Sum tone="short">{invoice ? `${check.text}.` : `${money(gross)} arrived, ${money(check.shortMinor)} less than the fee. Mark paid closes the deal, and only what arrived counts in ${intoMonth}.`}</Sum>
+              {invoice && <fieldset className="flex flex-col gap-2.5">
                 <legend className="sr-only">What the rest is</legend>
                 {([
-                  { id: "part", title: "Only part arrived", hint: `Keep the invoice open for ${money(check.shortMinor)}` },
-                  { id: "close", title: "Close it anyway", hint: `Write off ${money(check.shortMinor)} (a discount you agreed)` },
+                  { id: "part", title: `Record ${money(gross)} and keep ${money(check.shortMinor)} owed`, hint: rest === "part" ? `${money(revenueMinor)}, the fee part, goes into ${intoMonth}` : "The fee part goes into revenue" },
+                  { id: "close", title: "They paid less on purpose: close the invoice", hint: "The rest is written off and leaves Owed" },
                 ] as const).map((option) => (
                   <label key={option.id} className="flex cursor-pointer items-start gap-3 text-[14px] text-ink">
-                    <input type="radio" name="rest" className="mt-1 h-4 w-4 accent-brand" checked={rest === option.id} onChange={() => setRest(option.id)} />
-                    <span><span className="block font-semibold">{option.title}</span><span className="block text-caption text-ink-3">{option.hint}</span></span>
+                    <input type="radio" name="rest" className="mt-0.5 dd-check" checked={rest === option.id} onChange={() => setRest(option.id)} />
+                    <span><span className="block font-medium">{option.title}</span><span className="block text-[12.5px] text-ink-3">{option.hint}</span></span>
                   </label>
                 ))}
-              </fieldset>
+              </fieldset>}
             </>
           )}
-          {check.kind === "over" && <p role="status" className="flex items-center gap-2 rounded-xl bg-waiting-tint px-3 py-2 text-[14px] font-semibold text-waiting"><CircleAlert aria-hidden size={16} />{check.text}. Check the amount.</p>}
+          {check.kind === "over" && (invoice ? <Sum tone="wrong">{check.text}. Check the amount, or record the extra as its own sale.</Sum> : <Sum tone="short">{check.text}. All of it counts in {intoMonth}.</Sum>)}
           {saveError && <p role="alert" className="text-[14px] text-danger">{saveError}</p>}
         </form>
       )}
     </Sheet>
+  );
+}
+
+/** The sum, worked out: green when it covers what's due, amber when it falls short, red when it can't be right. */
+function Sum({ tone, children }: { tone: "good" | "short" | "wrong"; children: ReactNode }) {
+  const Icon = tone === "good" ? CircleCheck : CircleAlert;
+  return (
+    <p role="status" className={cx("flex items-start gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium leading-[19px]", tone === "good" ? "bg-money-tint text-recovered" : tone === "short" ? "bg-waiting-tint text-waiting" : "bg-danger-tint text-danger")}>
+      <Icon aria-hidden size={16} className="mt-0.5 shrink-0" /><span>{children}</span>
+    </p>
   );
 }

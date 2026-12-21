@@ -23,7 +23,7 @@ const VIA: ReadonlyArray<{ id: Via; label: string; said: string }> = [
  * "Brand approved" (11 · A2): for an approval that didn't come through the review link, the creator says where the brand
  * said so: chat, a call or email. The change shows at once, and undoes for as long as the undo window runs.
  */
-export function BrandApprovedButton({ deal, item, variant = "secondary", open: controlled, onClose }: { deal: DealDto; item: DealDeliverable; variant?: "primary" | "secondary"; open?: boolean; onClose?: () => void }) {
+export function BrandApprovedButton({ deal, item, variant = "secondary", compact = false, small = false, open: controlled, onClose }: { deal: DealDto; item: DealDeliverable; variant?: "primary" | "secondary"; /** The board card's half-width button. */ compact?: boolean; small?: boolean; open?: boolean; onClose?: () => void }) {
   const [inner, setInner] = useState(false);
   // Controlled (the board asks it when a card is moved to Ready to post), the button is left out.
   const open = controlled ?? inner;
@@ -51,7 +51,7 @@ export function BrandApprovedButton({ deal, item, variant = "secondary", open: c
 
   return (
     <>
-      {controlled === undefined && <Button variant={variant} icon={Check} onClick={() => setOpen(true)}>Brand approved</Button>}
+      {controlled === undefined && <Button variant={variant} size={compact || small ? "sm" : "md"} icon={compact ? undefined : Check} onClick={() => setOpen(true)} className={compact ? "min-w-0 flex-auto !px-1 !text-[12px] !tracking-[-0.01em]" : undefined}>Brand approved</Button>}
       <Sheet
         open={open}
         onClose={() => setOpen(false)}

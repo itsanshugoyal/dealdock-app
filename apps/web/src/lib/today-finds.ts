@@ -4,7 +4,7 @@ import {
   type DealDeliverable, type DealDto, type InvoiceDto, type InvoiceKind, type PaymentHintDto, type PostSuggestionDto, type ReviewLinkDto,
 } from "@dealdock/core";
 import { shortPieceName } from "./deal-words";
-import { dealWith, deliverableName, openInvoice } from "./deals";
+import { openInvoice } from "./deals";
 import { brandOf } from "./today-deals";
 import { displayName, pluralize } from "./format";
 import type { DemoThread } from "./types";
@@ -129,7 +129,7 @@ export function orderFinds(finds: readonly ReadyFind[]): ReadyFind[] {
     .map(({ find }) => find);
 }
 
-/** Money Docky found that confirming would add to this month: the money card's dashed marker. */
+/** Money Docky found that confirming would add to this month: the money card's "found" chip. */
 export function foundMinor(finds: readonly ReadyFind[]): number {
   return finds.reduce((sum, find) => sum + revenueDelta(find), 0);
 }
@@ -150,8 +150,9 @@ export interface FindText {
   exact: (minor: number) => string;
   /** "21 Dec". */
   date: (at: number) => string;
-  /** This month's name ("December"). */
+  /** This month's name ("December") and its short form ("Dec"). */
   month: string;
+  monthShort: string;
   earnedMinor: number;
   owedMinor: number;
   agreedMinor: number;
@@ -184,23 +185,6 @@ export function findTitle(find: ReadyFind, text: Pick<FindText, "exact">, usageT
   }
 }
 
-/** The end of the source line: what applying records, or why Docky thinks so. */
-export function findEffect(find: ReadyFind): string {
-  switch (find.kind) {
-    case "agreed": return find.paid ? "records the deal as paid" : "records the deal";
-    case "payment": return find.invoice ? `marks ${find.invoice.number} paid` : "marks the deal paid";
-    case "post": return matchReasonText(find.suggestion.reasons).replace(/\.$/, "").toLowerCase() || "sets it live";
-    case "brand": return find.link.status === "approved" ? "it's ready to post" : "it's back to make";
-    case "invoice": {
-      if (find.invoiceKind === "advance") return "the terms say before work starts";
-      const { total } = dealProgress(find.deal);
-      return total === 1 ? "it's delivered" : `all ${total} delivered`;
-    }
-    case "usage": return "renew them or ask them to stop";
-    case "results": return "they go on the invoice";
-  }
-}
-
 /** One line on why Docky thinks so, under the evidence. */
 export function findReason(find: ReadyFind, text: Pick<FindText, "exact">): string {
   switch (find.kind) {
@@ -224,10 +208,15 @@ export function findReason(find: ReadyFind, text: Pick<FindText, "exact">): stri
   }
 }
 
+/** The fee this invoice asks for: the advance's share, or what's still owed. Before tax. */
+function invoicePartMinor(find: Extract<ReadyFind, { kind: "invoice" }>): number {
+  return find.invoiceKind === "advance" ? Math.round((find.deal.amountMinor * (find.deal.terms.advancePercent ?? 0)) / 100) : dealOwedMinor(find.deal);
+}
+
 /** The chip beside the title: money in green only when this month's revenue moves. */
-export function deltaChip(find: ReadyFind, text: Pick<FindText, "money" | "month" | "date">): { text: string; money: boolean } {
+export function deltaChip(find: ReadyFind, text: Pick<FindText, "money" | "monthShort" | "date">): { text: string; money: boolean } {
   const revenue = revenueDelta(find);
-  if (revenue > 0) return { text: `+${text.money(revenue)} ${text.month}`, money: true };
+  if (revenue > 0) return { text: `+${text.money(revenue)} ${text.monthShort}`, money: true };
   switch (find.kind) {
     case "agreed": return { text: find.amountMinor ? `${text.money(find.amountMinor)} agreed` : "New deal", money: false };
     case "payment": return { text: "Paid", money: false };
@@ -236,7 +225,7 @@ export function deltaChip(find: ReadyFind, text: Pick<FindText, "money" | "month
       return { text: total > 1 ? `${Math.min(total, delivered + 1)} of ${total} delivered` : "Live", money: false };
     }
     case "brand": return { text: find.link.status === "approved" ? "Ready to post" : "Changes asked", money: false };
-    case "invoice": return { text: `${text.money(dealOwedMinor(find.deal))} to invoice`, money: false };
+    case "invoice": return { text: `${text.money(invoicePartMinor(find))} to invoice`, money: false };
     case "usage": {
       const ends = Date.parse(find.deal.terms.usageEndsAt ?? "");
       return { text: Number.isFinite(ends) ? `Ends ${text.date(ends)}` : "Ending", money: false };
@@ -245,114 +234,94 @@ export function deltaChip(find: ReadyFind, text: Pick<FindText, "money" | "month
   }
 }
 
-export interface ChangeRow {
+export interface ChangeTile {
   label: string;
   /** Shown struck through, before the arrow; absent for something new. */
   before?: string;
   after: string;
-  /** Confirmed money after: emerald. */
+  /** This month's earned money moves: emerald. */
   money?: boolean;
+  sub: string;
 }
 
 /**
- * The expanded row's box: exactly what applying changes, before → after.
- * `title` says whether it will happen ("Will update"), already did (a
- * brand's answer) or is the next step; `money` tints it green.
+ * What applying a find changes, as two tiles (Today guide 06 · B): what it records or moves, then what follows from it.
+ * Emerald only where this month's revenue moves.
  */
-export function changeBox(find: ReadyFind, text: FindText, now: number): { title: string; money: boolean; rows: ChangeRow[] } {
+export function changeTiles(find: ReadyFind, text: FindText, now: number): [ChangeTile, ChangeTile] {
   const revenue = revenueDelta(find);
-  const monthRow = (): ChangeRow => ({ label: text.month, before: text.money(text.earnedMinor), after: text.money(text.earnedMinor + revenue), money: true });
+  const month = (sub: string): ChangeTile => ({ label: `${text.month} revenue`, before: text.exact(text.earnedMinor), after: text.exact(text.earnedMinor + revenue), money: true, sub });
+  const days = (item: DealDeliverable) => (isStoryDeliverable(item.label) ? STORY_RESULTS_AFTER_DAYS : RESULTS_AFTER_DAYS);
   switch (find.kind) {
     case "agreed": {
-      const rows: ChangeRow[] = [{ label: "New deal", after: who(find) }];
-      if (revenue > 0) rows.push(monthRow());
-      else if (find.amountMinor) rows.push({ label: "Agreed, in progress", before: text.money(text.agreedMinor), after: text.money(text.agreedMinor + find.amountMinor) });
-      else rows.push({ label: "Amount", after: "From the conversation" });
-      return { title: "Will update", money: revenue > 0, rows };
+      const records = (sub: string): ChangeTile => ({ label: "Records", after: `A deal \u00b7 ${who(find)}`, sub });
+      if (revenue > 0) return [records(`${text.exact(revenue)} \u00b7 paid`), month("fees only")];
+      if (find.amountMinor) return [records(text.exact(find.amountMinor)), { label: "Agreed, in progress", before: text.money(text.agreedMinor), after: text.money(text.agreedMinor + find.amountMinor), sub: "on Today and Deals" }];
+      return [records("you check the terms first"), { label: "Amount", after: "You type it", sub: "the message doesn\u2019t say" }];
     }
     case "payment": {
-      const gross = find.hint.amountMinor === null ? null : find.hint.amountMinor + (find.hint.tdsMinor ?? 0);
-      const left = find.invoice ? Math.max(0, find.invoice.totalMinor - (find.invoice.paidGrossMinor ?? 0)) : dealOwedMinor(find.deal);
-      const owedDrop = Math.min(dealOwedMinor(find.deal), gross === null ? left : Math.min(left, gross));
-      return {
-        title: "Will update",
-        money: true,
-        rows: [
-          find.invoice ? { label: find.invoice.number ?? "Invoice", before: "Sent", after: "Paid" } : { label: "Deal", before: "Waiting", after: "Paid" },
-          { label: "Owed to you", before: text.money(text.owedMinor), after: text.money(Math.max(0, text.owedMinor - owedDrop)) },
-          monthRow(),
-        ],
-      };
+      const kind = find.invoice?.kind === "advance" ? "Advance" : find.invoice?.kind === "balance" ? "Balance" : "Invoice";
+      const due = Date.parse(find.invoice?.dueAt ?? "");
+      const marks: ChangeTile = find.invoice
+        ? { label: "Marks paid", after: `${kind} ${find.invoice.number ?? ""}`.trim(), sub: Number.isFinite(due) ? `${due < now ? "was due" : "due"} ${text.date(due)}` : "open until now" }
+        : { label: "Marks paid", after: find.deal.title, sub: `${text.exact(dealOwedMinor(find.deal))} owed` };
+      return [marks, revenue > 0 ? month(`the ${text.exact(revenue)} fee`) : { label: "Owed to you", after: "Goes down", sub: "by what arrived" }];
     }
     case "post": {
       const posted = Date.parse(find.suggestion.postedAt ?? "");
-      const after = (Number.isFinite(posted) ? posted : now) + (isStoryDeliverable(find.item.label) ? STORY_RESULTS_AFTER_DAYS : RESULTS_AFTER_DAYS) * 86_400_000;
-      return {
-        title: "Will update",
-        money: false,
-        rows: [
-          { label: deliverableName(find.item.label), before: deliverableStageText(find.item), after: "Live" },
-          { label: "Results", after: `Asked for on ${text.date(after)}` },
-          { label: "Proof", after: "Post link saved for the invoice" },
-        ],
-      };
+      const after = (Number.isFinite(posted) ? posted : now) + days(find.item) * 86_400_000;
+      return [
+        { label: shortPieceName(find.item.label), before: deliverableStageText(find.item), after: "Live", sub: "link saved for the invoice" },
+        { label: "Results", after: `Due ${text.date(after)}`, sub: `${days(find.item)} ${pluralize(days(find.item), "day")} after it went live` },
+      ];
     }
-    case "brand":
-      return {
-        title: "Already updated",
-        money: false,
-        rows: find.link.status === "approved"
-          ? [{ label: deliverableName(find.item.label), before: "With the brand", after: "Ready to post" }, { label: "Next", after: "Post it" }]
-          : [{ label: deliverableName(find.item.label), before: "With the brand", after: "To make" }, { label: "Next", after: "Send the new draft" }],
-      };
+    case "brand": {
+      const approved = find.link.status === "approved";
+      return [
+        { label: shortPieceName(find.item.label), before: "With the brand", after: approved ? "Ready to post" : "Changes asked", sub: "already updated" },
+        approved ? { label: "Next", after: "Before you post", sub: "the checks for this piece" } : { label: "Next", after: `Share v${find.link.round + 1}`, sub: "when the changes are made" },
+      ];
+    }
     case "invoice": {
-      if (find.invoiceKind === "advance") return { title: "What's next", money: false, rows: [{ label: "Creates", after: `An advance invoice (${find.deal.terms.advancePercent ?? 0}%)` }, { label: "Fee", after: text.exact(find.deal.amountMinor) }] };
-      const { total } = dealProgress(find.deal);
-      return { title: "What's next", money: false, rows: [{ label: "Delivered", after: total === 1 ? "It's delivered" : `All ${total}` }, { label: "To invoice", after: text.exact(dealOwedMinor(find.deal)) }] };
+      const percent = find.deal.terms.advancePercent ?? 0;
+      const fee = find.deal.amountMinor;
+      const part = find.invoiceKind === "advance" ? invoicePartMinor(find) : null;
+      return [
+        { label: "Creates", after: find.invoiceKind === "advance" ? "The advance invoice" : find.invoiceKind === "balance" ? "The balance invoice" : "The invoice", sub: part !== null ? `${percent}% of ${text.exact(fee)}` : `the ${text.exact(fee)} fee` },
+        { label: "Owed to you", after: "Counts it", sub: "once you issue it" },
+      ];
     }
-    case "usage": {
-      const ends = Date.parse(find.deal.terms.usageEndsAt ?? "");
-      return { title: "What's next", money: false, rows: [{ label: "Usage rights", after: Number.isFinite(ends) ? `${ends < now ? "Ended" : "End"} ${text.date(ends)}` : "Ending" }, { label: "Next", after: "Renew them, or ask them to stop" }] };
-    }
+    case "usage":
+      return [{ label: "Drafts", after: "A renewal message", sub: "you copy or send it" }, { label: "If they stop", after: "Nothing changes", sub: "the deal stays paid" }];
     case "results":
-      return { title: "What's next", money: false, rows: [{ label: "Results", after: `${find.due.length} ${pluralize(find.due.length, "post")} to add` }, { label: "Invoice", after: "Shows them as proof" }] };
+      return [
+        { label: "Results", after: `Saved on ${find.due.length === 1 ? shortPieceName(find.due[0]!.label) : `${find.due.length} posts`}`, sub: "shown as proof on the invoice" },
+        { label: "Next up", after: "Copy results", sub: `for ${who(find)}` },
+      ];
   }
 }
 
-/* ── The digest: three rows, then the rest behind See all ─────────────── */
-
-/** Ready rows shown before See all. */
-export const DIGEST_LIMIT = 3;
-
-/**
- * What the digest shows: at most three ready rows until See all, then the
- * rest, the drafts and the messages to teach. With nothing ready, the
- * drafts and teach-me rows show straight away and there is no toggle; with
- * nothing more to show, there is no summary line either.
- */
-export function digestView(input: { ready: number; drafted: number; teach: number; expanded: boolean; limit?: number }): {
-  shownReady: number;
-  extraReady: number;
-  showGroups: boolean;
-  /** The "Also: …" line with See all / Show less. */
-  showSummary: boolean;
-} {
-  const limit = input.limit ?? DIGEST_LIMIT;
-  const extraReady = Math.max(0, input.ready - limit);
-  const openByDefault = input.ready === 0;
-  const expanded = input.expanded || openByDefault;
-  const more = extraReady > 0 || input.drafted > 0 || input.teach > 0;
-  return {
-    shownReady: expanded ? input.ready : Math.min(limit, input.ready),
-    extraReady,
-    showGroups: expanded && (input.drafted > 0 || input.teach > 0),
-    showSummary: !openByDefault && more,
-  };
+/** What opening a find asks, in two or three words, after its title in a one-line row. */
+export function findAsk(find: ReadyFind): string {
+  switch (find.kind) {
+    case "agreed": return find.paid ? "record the deal" : "record what you agreed";
+    case "payment": return "mark it paid";
+    case "post": return "say if it\u2019s the one";
+    case "brand": return find.link.status === "approved" ? "ready to post" : "read their note";
+    case "invoice": return find.invoiceKind === "advance" ? "before work starts" : "it\u2019s all delivered";
+    case "usage": return "draft a renewal";
+    case "results": return "add the numbers";
+  }
 }
+
+/* ── Counts, shared by every place that shows them ─────────────────────── */
+
+/** One-line rows shown beside the open find on Today before "See all". */
+export const ALSO_READY = 3;
 
 /**
  * Everything Docky found, counted once for every place that shows the number: the finds card's
- * heading, Today's sentence and Docky's badge in the rail. Ready to apply, drafted for you (comment
+ * heading, Today's sentence, Docky's page and his badge in the rail. Ready to apply, drafted for you (comment
  * replies and pitches), and the messages he'd like to learn from.
  */
 export function findsTotal(input: { ready: number; leads: number; renewals: number; review: number }): number {
@@ -366,21 +335,4 @@ export function digestCounts(input: { ready: number; drafted: number; teach: num
     input.drafted > 0 && `${input.drafted} drafted`,
     input.teach > 0 && `${input.teach} to teach me`,
   ].filter(Boolean).join(" · ");
-}
-
-/** The summary line after "Also:": "2 more ready, 5 drafts waiting for your send and 5 messages to teach me". */
-export function digestSummary(input: { extraReady: number; drafted: number; teach: number; /** Of the drafts, how many are comment replies (the rest are pitches). */ comments?: number }): string {
-  // Named for what they are, so they don't read as the conversation drafts Reply next counts.
-  const comments = Math.min(input.comments ?? 0, input.drafted);
-  const pitches = input.drafted - comments;
-  const drafts = input.comments === undefined
-    ? [input.drafted > 0 && `${input.drafted} ${pluralize(input.drafted, "draft")}`]
-    : [comments > 0 && `${comments} comment ${pluralize(comments, "reply", "replies")}`, pitches > 0 && `${pitches} ${pluralize(pitches, "pitch", "pitches")}`];
-  const drafted = drafts.filter((part): part is string => Boolean(part));
-  const parts = [
-    input.extraReady > 0 && `${input.extraReady} more ready`,
-    drafted.length > 0 && `${drafted.join(" and ")} waiting for your send`,
-    input.teach > 0 && `${input.teach} ${pluralize(input.teach, "message")} to teach me`,
-  ].filter((part): part is string => Boolean(part));
-  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? "";
 }

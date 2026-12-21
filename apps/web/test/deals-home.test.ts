@@ -29,8 +29,10 @@ describe("the four figures", () => {
     expect(homeFigures([expo()], [], 0, NOW, TZ, 18).nextPost).toEqual({ dealId: "expo", pieceId: "reel2", at: ist("2026-12-19", "18:00"), approved: false });
   });
 
-  it("a cancelled deal owes nothing", () => {
-    expect(homeFigures([expo({ stage: "cancelled" })], [], 0, NOW, TZ, 18).owedMinor).toBe(0);
+  it("a cancelled deal owes nothing, unless its unpaid invoice was kept open", () => {
+    const voided = expo({ stage: "cancelled", invoices: expo().invoices!.map((item) => (item.status === "issued" ? { ...item, status: "void" as const } : item)) });
+    expect(homeFigures([voided], [], 0, NOW, TZ, 18).owedMinor).toBe(0);
+    expect(homeFigures([expo({ stage: "cancelled" })], [], 0, NOW, TZ, 18).owedMinor).toBe(6_608_000);
   });
 });
 

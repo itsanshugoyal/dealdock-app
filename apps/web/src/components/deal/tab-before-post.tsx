@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Link2, Pencil } from "lucide-react";
+import { BadgeCheck, Check, ClipboardList, Copy, Link2, Pencil } from "lucide-react";
 import type { DealDeliverable, DealDto } from "@dealdock/core";
 import { postChecks, tickedAfter, type PostCheck } from "../../lib/post-checks";
 import { weekdayDateTime } from "../../lib/deal-words";
@@ -37,17 +37,17 @@ export function TabBeforePost({ deal, item, now, timeZone, locale }: { deal: Dea
     setTicking(null);
   };
 
-  const group = (title: string, hint: string, list: PostCheck[]) => list.length === 0 ? null : (
-    <fieldset className="min-w-0">
-      <legend className="flex w-full items-baseline justify-between gap-2 text-[15px] font-semibold text-ink">{title}<span className="text-label font-normal text-ink-3">{hint}</span></legend>
-      <ul className="mt-1 flex flex-col">
+  const group = (title: string, Icon: typeof Check, list: PostCheck[]) => list.length === 0 ? null : (
+    <fieldset className="min-w-0 rounded-xl bg-inset/45 px-3.5 pb-1.5 pt-3 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
+      <legend className="float-left flex w-full items-center gap-2 text-[13.5px] font-[650] leading-5 text-ink"><Icon aria-hidden size={14} className="text-ink-3" />{title}<span className="ml-auto text-[12px] font-normal text-ink-3">{list.filter((check) => check.on).length} of {list.length}</span></legend>
+      <ul className="clear-both flex flex-col pt-1">
         {list.map((check) => (
-          <li key={`${check.kind}-${check.id}`}>
-            <label className="flex min-h-11 cursor-pointer items-start gap-3 border-t border-hairline py-2 text-[14px] text-ink first:border-t-0">
-              <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand" checked={check.on} onChange={(event) => void tick(check, event.target.checked)} />
+          <li key={`${check.kind}-${check.id}`} className="border-t border-hairline first:border-t-0">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-2 text-[13px] text-ink">
+              <input type="checkbox" className="dd-check dd-check-round" checked={check.on} onChange={(event) => void tick(check, event.target.checked)} />
               <span className="min-w-0">
-                <span className={cx("block", check.on && "text-ink-2")}>{check.label}</span>
-                {check.detail && <span className="block break-words text-caption text-ink-3">{check.detail}</span>}
+                <span className={cx("block leading-[18px]", check.on ? "text-ink-2" : "font-semibold")}>{check.label}</span>
+                {check.detail && <span className="block break-words text-[12px] leading-4 text-ink-3">{check.detail}</span>}
               </span>
             </label>
           </li>
@@ -62,24 +62,24 @@ export function TabBeforePost({ deal, item, now, timeZone, locale }: { deal: Dea
   return (
     <div className="flex flex-col gap-4" data-testid="tab-post">
       {total > 0 && done === total ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-money-tint px-4 py-3">
-          <Check aria-hidden size={20} className="shrink-0 text-recovered" />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-inset/60 px-4 py-3">
+          <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-primary text-on-primary"><Check size={17} /></span>
           <div className="min-w-0 flex-1 basis-56">
-            <p className="text-[16px] font-semibold text-ink">All {total} checks done</p>
-            <p className="text-[14px] text-ink-2">{item.goLiveAt ? `Ready for ${weekdayDateTime(item.goLiveAt, locale, timeZone)}.` : "Ready when you are."}</p>
+            <p className="text-[14.5px] font-[650] text-ink">All {total} checks done</p>
+            <p className="text-[12.5px] leading-[18px] text-ink-3">{item.goLiveAt ? `Ready for ${weekdayDateTime(item.goLiveAt, locale, timeZone)}.` : "Ready when you are."}</p>
           </div>
           {captionBits && <Button variant="secondary" icon={Copy} onClick={() => void copyText(captionBits, "Caption bits copied.")}>Copy caption bits</Button>}
         </div>
       ) : (
-        <p className="text-[14px] text-ink-2">{done} of {total} checks done. Tick each one as you go; they save for this piece only.</p>
+        <p className="text-[13px] leading-5 text-ink-2"><b className="font-[650] text-ink">{done} of {total} checks done.</b> Tick each one as you go; they save for this piece only.</p>
       )}
-      <div className={cx("grid gap-x-8 gap-y-4", briefChecks.length > 0 && disclosure.length > 0 && "lg:grid-cols-2")}>
-        {group("From the brief", "Tick as you go", briefChecks)}
-        {group("Disclosure (ASCI)", "Tick as you go", disclosure)}
+      <div className={cx("grid items-start gap-3", briefChecks.length > 0 && disclosure.length > 0 && "lg:grid-cols-2")}>
+        {group("From the brief", ClipboardList, briefChecks)}
+        {group("Disclosure (ASCI)", BadgeCheck, disclosure)}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(true)}>{brief ? "Edit the brief" : "Add the brief"}</Button>
-        {!brief && <p className="text-caption text-ink-3">Add the brand&apos;s hashtags, tags, links, code and talking points to check them here before you post.</p>}
+        {!brief && <p className="text-[12.5px] text-ink-3">Add the brand&apos;s hashtags, tags, links, code and talking points to check them here before you post.</p>}
       </div>
       {editing && <BriefSheet deal={deal} brief={brief ?? EMPTY_BRIEF} onClose={() => setEditing(false)} />}
       <PostQuestionLine deal={deal} item={item} now={now} />

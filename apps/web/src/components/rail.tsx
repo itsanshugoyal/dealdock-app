@@ -1,19 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import {
-  AudioLines, ChartNoAxesCombined, Handshake, House, Keyboard, LogOut, MessagesSquare, Monitor, Moon, Settings, Sun, UsersRound, type LucideIcon,
+  AudioLines, ChartNoAxesCombined, CircleUser, Handshake, House, Keyboard, LogOut, MessagesSquare, Monitor, Moon, Settings, Sun, UsersRound, type LucideIcon,
 } from "lucide-react";
 import { dispatchCommand } from "../lib/commands";
-import { FINDS_HREF, railActive, railIdFor, railPlaces, SETTINGS_PLACE, type RailId, type RailPlace } from "../lib/frame";
+import { DOCKY_HREF, dockyHref, railActive, railIdFor, railPlaces, SETTINGS_PLACE, type RailId, type RailPlace } from "../lib/frame";
 import { needsYou, roleText, tierText, toCheck } from "../lib/format";
 import { useMediaQuery, useMinuteClock } from "../lib/keyboard";
 import { isOpenLead } from "../lib/comment-leads";
+import { splitPutOff, usePutOff } from "../lib/put-off";
 import { findsTotal, looksAgreed, readyFinds } from "../lib/today-finds";
 import { setUiPref, useUiPrefs } from "../lib/ui-prefs";
 import { appStore, useApp, useFeature, useLazy, useMe, usePaymentHints, usePostSuggestions, useSettings, type DemoThread } from "../lib/use-demo";
+import { useCreatorsPlace } from "../lib/use-creators-place";
 import { useAuthActions } from "./auth-session";
 import { Docky } from "./docky";
 import { Logo } from "./kit";
@@ -24,7 +26,7 @@ import { Menu } from "./ui/menu";
 import { usePopover } from "./ui/popover";
 import { Avatar } from "./ui/sender";
 
-const ICONS: Record<RailId, LucideIcon> = {
+const ICONS: Record<Exclude<RailId, "docky">, LucideIcon> = {
   today: House,
   inbox: MessagesSquare,
   deals: Handshake,
@@ -36,7 +38,7 @@ const ICONS: Record<RailId, LucideIcon> = {
 
 /** One rail item: an icon over a short label, a lighter tile and the brand orange when it's the current place. */
 const itemClass = (active: boolean) => cx(
-  "dd-press relative flex h-[54px] w-full flex-col items-center justify-center gap-[5px] rounded-xl text-[10.5px] font-semibold leading-[13px] tracking-[0.01em]",
+  "dd-press relative flex h-14 w-full flex-col items-center justify-center gap-1 rounded-xl text-[10.5px] font-semibold leading-[13px] tracking-[0.01em]",
   "outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-rail-focus",
   active ? "bg-rail-active text-on-rail" : "text-rail-idle hover:bg-rail-hover hover:text-on-rail",
 );
@@ -45,7 +47,7 @@ const itemClass = (active: boolean) => cx(
  * The desk's rail (frame, 16 Dec; md and up): a dark column, 78px wide, an icon over a short label
  * for each place. It never expands; a hover or focus tooltip says the place and its shortcut.
  * Top to bottom: the D mark, Today, Inbox (needs-you count), Deals (flag dealsWorkspace), Revenue,
- * Studio, Creators (Roster with more than one account: a short menu); then Docky with the finds ready
+ * Studio, Creators (Roster; a short menu while creatorPages is off); then Docky with the finds ready
  * to apply, Settings and the person signed in. Phones keep the tab bar.
  */
 export function Rail({ pathname, badge }: { pathname: string; badge: number }) {
@@ -53,22 +55,23 @@ export function Rail({ pathname, badge }: { pathname: string; badge: number }) {
   const { threads } = useApp();
   const search = useSearchParams();
   const accounts = settings.data?.accounts ?? [];
-  const creators = settings.data?.tier === "roster" && accounts.length > 1;
+  const creatorsAs = useCreatorsPlace();
   const deals = useFeature("dealsWorkspace");
   const pending = usePendingNav(`${pathname}?${search?.toString() ?? ""}`);
-  const finds = useFindsCount(pathname);
+  const finds = useFindsCount();
+  const dockyPage = useFeature("dockyPage");
   // The item just clicked lights at once; otherwise the route decides.
   const lit = pending.href ? railIdFor(pending.href) : railActive(pathname);
 
   const place = (item: RailPlace) => {
-    if (item.id === "creators") {
+    if (item.id === "creators" && creatorsAs === "menu") {
       return <CreatorsItem key={item.id} active={lit === "creators"} accounts={accounts} threads={threads} pathname={pathname} activeAccount={search?.get("account") ?? null} onNavigate={pending.start} />;
     }
     const count = item.id === "inbox" ? badge : 0;
     return (
       <li key={item.id}>
-        <RailLink href={item.href} label={item.label} shortcut={item.shortcut} icon={ICONS[item.id]} active={lit === item.id} onNavigate={() => pending.start(item.href)}
-          badge={<CountBadge count={count} className="absolute -right-3 -top-2 ring-2 ring-rail" />} srExtra={needsYouText(count)} />
+        <RailLink href={item.href} label={item.label} shortcut={item.shortcut} icon={ICONS[item.id as keyof typeof ICONS]} active={lit === item.id} onNavigate={() => pending.start(item.href)}
+          badge={<CountBadge count={count} className="absolute -right-[13px] -top-[5px] ring-2 ring-rail" />} srExtra={needsYouText(count)} />
       </li>
     );
   };
@@ -81,17 +84,17 @@ export function Rail({ pathname, badge }: { pathname: string; badge: number }) {
       </Link>
       <nav aria-label="Main" className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
         <ul className="flex flex-col gap-1 px-[7px]">
-          {railPlaces({ deals, creators }).map(place)}
+          {railPlaces({ deals, creators: creatorsAs === "menu" || creatorsAs === "list" }).map(place)}
         </ul>
         <ul className="mt-auto flex flex-col gap-1 px-[7px] pt-4">
-          <li><DockyItem count={finds} onToday={pathname === "/"} onNavigate={() => pending.start("/")} /></li>
+          <li><DockyItem count={finds} page={dockyPage} active={dockyPage && lit === "docky"} onToday={pathname === "/"} onNavigate={() => pending.start(dockyPage ? DOCKY_HREF : "/")} /></li>
           <li>
             <RailLink href={SETTINGS_PLACE.href} label={SETTINGS_PLACE.label} shortcut={SETTINGS_PLACE.shortcut} icon={ICONS.settings} active={lit === "settings"} onNavigate={() => pending.start(SETTINGS_PLACE.href)} />
           </li>
         </ul>
       </nav>
       <div className="mt-2 flex shrink-0 justify-center">
-        <AccountMenu />
+        <AccountMenu yourPage={creatorsAs === "yours"} active={creatorsAs === "yours" && lit === "creators"} onNavigate={pending.start} />
       </div>
     </aside>
   );
@@ -259,20 +262,21 @@ function CreatorsItem({ active, accounts, threads, pathname, activeAccount, onNa
 /**
  * Docky, pinned near the foot of the rail: his head, with the number of things he found in the brand
  * orange, the same number as the heading of his finds on Today (none when he found nothing). He opens
- * Today at his finds, all of them shown.
+ * his own page (flag dockyPage); while that's off, Today at his finds, all of them shown.
  */
-function DockyItem({ count, onToday, onNavigate }: { count: number; onToday: boolean; onNavigate: () => void }) {
+function DockyItem({ count, page, active, onToday, onNavigate }: { count: number; page: boolean; active: boolean; onToday: boolean; onNavigate: () => void }) {
   const tip = useRailTip();
   const words = count > 0 ? `, ${count > 99 ? "99+" : count} ${count === 1 ? "find" : "finds"}` : "";
   return (
     <>
       <Link
-        href={FINDS_HREF}
+        href={dockyHref(page)}
         onNavigate={onNavigate}
-        // Already on Today: no page to load, so ask the finds to open and come into view.
-        onClick={() => { tip.hide(); if (onToday) dispatchCommand("open-finds"); }}
+        // Already on Today with no page of his own: ask the finds to open and come into view.
+        onClick={() => { tip.hide(); if (onToday && !page) dispatchCommand("open-finds"); }}
+        aria-current={active ? "page" : undefined}
         {...tip.handlers}
-        className={itemClass(false)}
+        className={itemClass(active)}
       >
         <span className="relative flex">
           {/* His head in a round, softly orange disc: the art is never redrawn, only framed (as DockyMark does). */}
@@ -283,7 +287,7 @@ function DockyItem({ count, onToday, onNavigate }: { count: number; onToday: boo
         </span>
         <span>Docky<span className="sr-only">{words}</span></span>
       </Link>
-      <RailTip at={tip.at} label={count > 0 ? `Docky's finds · ${count}` : "Docky's finds"} />
+      <RailTip at={tip.at} label={count > 0 ? `Docky's finds · ${count}` : "Docky's finds"} shortcut={page ? "g d" : undefined} />
     </>
   );
 }
@@ -291,14 +295,12 @@ function DockyItem({ count, onToday, onNavigate }: { count: number; onToday: boo
 /**
  * Everything Docky found, counted as the heading of his finds on Today counts it (lib/today-finds
  * findsTotal): ready to apply, drafted for you and to teach him. Every deal is needed (usage
- * rights and results are on paid ones); Revenue loads only open deals for its own view, so there the
- * rail keeps the count it last had rather than recount from a partial list.
+ * rights and results are on paid ones); the count it last had stays while a page reloads them.
  */
-function useFindsCount(pathname: string): number {
+function useFindsCount(): number {
   const wide = useMediaQuery("(min-width: 768px)");
-  const owned = pathname.startsWith("/ledger");
   const { threads } = useApp();
-  const deals = useLazy("deals", () => appStore.loadDeals({ status: "all" }), ["all", undefined], wide && !owned);
+  const deals = useLazy("deals", () => appStore.loadDeals({ status: "all" }), ["all", undefined], wide);
   const paymentOn = useFeature("paymentDetection");
   const postOn = useFeature("postDetection");
   const brandReview = useFeature("brandReview");
@@ -310,9 +312,10 @@ function useFindsCount(pathname: string): number {
   const leads = useLazy("commentLeads", () => appStore.loadCommentLeads(), [], wide);
   const renewals = useLazy("renewals", () => appStore.loadRenewals(), [], wide);
   const now = useMinuteClock() || Date.now();
-  const live = deals.data && !owned
+  const off = usePutOff();
+  const live = deals.data
     ? findsTotal({
-        ready: readyFinds({
+        ready: splitPutOff(readyFinds({
           now,
           closed: threads.filter(looksAgreed),
           deals: deals.data,
@@ -320,7 +323,7 @@ function useFindsCount(pathname: string): number {
           suggestions: postOn ? suggestions.data ?? [] : null,
           brandReview,
           readyToInvoice: dealsWorkspace && invoicesOn,
-        }).length,
+        }), off, now).ready.length,
         leads: leads.data?.available ? leads.data.leads.filter((lead) => isOpenLead(lead, now)).length : 0,
         renewals: renewals.data?.length ?? 0,
         review: threads.filter(toCheck).length,
@@ -335,9 +338,10 @@ function useFindsCount(pathname: string): number {
 
 /**
  * The person signed in, at the foot of the rail: their avatar opens the workspace, plan and role,
- * appearance, keyboard shortcuts (also on "?") and signing out.
+ * Your page (Solo and Studio), appearance, keyboard shortcuts (also on "?") and signing out.
  */
-function AccountMenu() {
+function AccountMenu({ yourPage, active, onNavigate }: { yourPage: boolean; active: boolean; onNavigate: (href: string) => void }) {
+  const router = useRouter();
   const { workspaceName } = useApp();
   const me = useMe();
   const settings = useSettings();
@@ -356,6 +360,7 @@ function AccountMenu() {
         side="right"
         header={<><span className="block text-label font-semibold text-ink">{person}</span>{[name !== person ? name : null, role, tier].filter(Boolean).join(" · ")}</>}
         items={[
+          ...(yourPage ? [{ label: "Your page", icon: CircleUser, onSelect: () => { onNavigate("/roster"); router.push("/roster"); } }] : []),
           { label: "Keyboard shortcuts", icon: Keyboard, kbd: "?", onSelect: () => dispatchCommand("open-shortcuts") },
           { label: "Light", icon: Sun, checked: prefs.theme === "light", onSelect: () => setUiPref("theme", "light") },
           { label: "Dark", icon: Moon, checked: prefs.theme === "dark", onSelect: () => setUiPref("theme", "dark") },
@@ -363,7 +368,7 @@ function AccountMenu() {
           ...(signOut ? [{ label: "Sign out", icon: LogOut, destructive: true, onSelect: signOut }] : []),
         ]}
         trigger={(props) => (
-          <button type="button" {...props} {...tip.handlers} onClick={tip.hide} className="dd-press flex h-11 w-11 items-center justify-center rounded-full outline-none hover:bg-rail-hover focus-visible:outline-2 focus-visible:outline-rail-focus">
+          <button type="button" {...props} {...tip.handlers} onClick={tip.hide} className={cx("dd-press flex h-11 w-11 items-center justify-center rounded-full outline-none hover:bg-rail-hover focus-visible:outline-2 focus-visible:outline-rail-focus", active && "ring-2 ring-inset ring-rail-accent")}>
             <Avatar handle={person} name={person} size={32} />
           </button>
         )}

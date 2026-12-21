@@ -6,7 +6,7 @@ import type { DealReadDto, ReadCheck } from "@dealdock/core";
  */
 export type ReadView =
   | { state: "open"; columns: { asks: ReadCheck[]; missing: ReadCheck[]; flags: ReadCheck[] }; more: number }
-  | { state: "folded"; text: string; stillToAsk: ReadCheck[] };
+  | { state: "folded"; text: string; /** How many of the missing things the reply asked. */ asked: number; stillToAsk: ReadCheck[] };
 
 /** At most this many items in a column; the rest wait behind "N more". */
 export const READ_COLUMN_CAP = 3;
@@ -44,7 +44,7 @@ export function readState(read: DealReadDto, replies: ReadonlyArray<{ at: number
   const asked = (item: ReadCheck) => keyWords(item.text).some((word) => text.includes(word));
   const stillToAsk = read.missing.filter((item) => !asked(item));
   const done = read.missing.length - stillToAsk.length;
-  if (read.missing.length === 0 || done === 0) return { state: "folded", text: "You replied", stillToAsk };
-  if (stillToAsk.length === 0) return { state: "folded", text: `Your reply asked all ${read.missing.length}`, stillToAsk };
-  return { state: "folded", text: `Your reply asked ${done} of ${read.missing.length} · still to ask: ${lowerFirst(stillToAsk[0]!.text)}`, stillToAsk };
+  if (read.missing.length === 0 || done === 0) return { state: "folded", text: "You replied", asked: 0, stillToAsk };
+  if (stillToAsk.length === 0) return { state: "folded", text: read.missing.length === 1 ? "Your reply asked it" : `Your reply asked all ${read.missing.length}`, asked: done, stillToAsk };
+  return { state: "folded", text: `${stillToAsk.length} still to ask: ${lowerFirst(stillToAsk[0]!.text)}${stillToAsk.length > 1 ? ` and ${stillToAsk.length - 1} more` : ""}`, asked: done, stillToAsk };
 }

@@ -1,6 +1,7 @@
 import {
   canRemindAgain,
   compareOwed,
+  dealAskedMinor,
   dealOwedMinor,
   filledOwedId,
   invoicePaidGrossMinor,
@@ -97,8 +98,9 @@ export function owedRows(input: OwedInput): OwedRow[] {
 }
 
 export interface OwedSummary {
+  /** Asked for and not arrived: the same figure Deals and Today show. */
   owedMinor: number;
-  invoicedMinor: number;
+  /** Agreed and not asked for yet: listed under Owed, counted apart. */
   agreedMinor: number;
   lateMinor: number;
   late: string[];
@@ -111,10 +113,10 @@ export function owedSummary(rows: readonly OwedRow[], now: number, timezone: str
   const today = orgDayIndex(now, timezone);
   const lateRows = rows.filter((row) => row.dueAt && orgDayIndex(row.dueAt, timezone) < today);
   const upcoming = rows.filter((row) => row.dueAt && orgDayIndex(row.dueAt, timezone) >= today).sort((a, b) => Date.parse(a.dueAt!) - Date.parse(b.dueAt!))[0];
+  const askedMinor = rows.reduce((sum, row) => sum + dealAskedMinor(row.deal, now), 0);
   return {
-    owedMinor: rows.reduce((sum, row) => sum + row.owedMinor, 0),
-    invoicedMinor: rows.filter((row) => row.invoiced).reduce((sum, row) => sum + row.owedMinor, 0),
-    agreedMinor: rows.filter((row) => !row.invoiced).reduce((sum, row) => sum + row.owedMinor, 0),
+    owedMinor: askedMinor,
+    agreedMinor: rows.reduce((sum, row) => sum + row.owedMinor, 0) - askedMinor,
     lateMinor: lateRows.reduce((sum, row) => sum + row.owedMinor, 0),
     late: [...lateRows].sort((a, b) => b.owedMinor - a.owedMinor).map((row) => row.name),
     next: upcoming ? { at: upcoming.dueAt!, name: upcoming.name } : null,
@@ -144,6 +146,27 @@ export interface BrandRow {
   /** Mean days to pay of the sales that have a start date; null: "Not tracked". */
   paidWithin: number | null;
   rows: SaleRow[];
+}
+
+export interface SaleSort { by: "date" | "name" | "amount"; down: boolean }
+export const NEWEST: SaleSort = { by: "date", down: true };
+
+/** Date, Brand or client and Amount sort (05 · F1); a second press turns the order round. Ties keep newest first. */
+export function sortSales(rows: readonly SaleRow[], sort: SaleSort): SaleRow[] {
+  const turn = sort.down ? -1 : 1;
+  return [...rows].sort((a, b) => turn * (sort.by === "amount" ? a.entry.amountMinor - b.entry.amountMinor : sort.by === "name" ? a.name.localeCompare(b.name) : a.entry.closedAt - b.entry.closedAt) || b.entry.closedAt - a.entry.closedAt);
+}
+
+export function sortWords(sort: SaleSort): string {
+  return sort.by === "amount" ? (sort.down ? "Biggest first" : "Smallest first") : sort.by === "name" ? (sort.down ? "Name, Z to A" : "Name, A to Z") : sort.down ? "Newest first" : "Oldest first";
+}
+
+/** "Part of DM-2026-27-001 · ₹30,000 of ₹60,000": a sale that is one payment of an invoice paid in parts; null otherwise. */
+export function partOfInvoice(row: SaleRow, deals: readonly DealDto[], money: (minor: number) => string): string | null {
+  const number = row.entry.invoiceNumber;
+  if (!number) return null;
+  const invoice = deals.flatMap((deal) => deal.invoices ?? []).find((item) => item.number === number);
+  return invoice && invoice.subtotalMinor > row.entry.amountMinor ? `Part of ${number} · ${money(row.entry.amountMinor)} of ${money(invoice.subtotalMinor)}` : null;
 }
 
 /** One row per brand or client, biggest first, ties by name; shares add up to 100 (06 · A). */

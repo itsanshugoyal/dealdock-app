@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Check, CheckCheck, ExternalLink } from "lucide-react";
+import { Check, ExternalLink } from "lucide-react";
 import {
   matchReasonText,
   type BriefItemId, type DealDeliverable, type DealDto, type DisclosureItemId, type PaymentHintDto, type PostSuggestionDto,
@@ -10,10 +9,9 @@ import {
 import { dealWith, deliverableName } from "../lib/deals";
 import { hintInvoice } from "../lib/today-finds";
 import { agoText } from "../lib/format";
-import { appStore, useFeature, useMoneyContext, usePaymentHints, usePostSuggestions } from "../lib/use-demo";
-import { PaidSheet, type Paying } from "./deals";
+import { appStore, useFeature, useMoneyContext, usePostSuggestions } from "../lib/use-demo";
+import { type Paying } from "./deals";
 import { Button } from "./ui/button";
-import { MoneyValue } from "./ui/money-value";
 import { toast, toastAction } from "./ui/toast";
 
 /**
@@ -118,44 +116,3 @@ export function useHintDismiss(hint: Pick<PaymentHintDto, "id">) {
   return { busy, dismiss };
 }
 
-function PaymentHintRow({ hint, deal, now, onPay }: { hint: PaymentHintDto; deal: DealDto; now: number; onPay: () => void }) {
-  const { locale, timezone } = useMoneyContext();
-  const { busy, dismiss } = useHintDismiss(hint);
-  const brand = dealWith(deal);
-  return (
-    <div className="flex flex-col gap-3 px-5 py-4">
-      <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-semibold leading-5 text-ink">
-          {hint.amountMinor !== null ? <><MoneyValue minor={hint.amountMinor} mode="exact" kind="neutral" /> from <bdi>{brand}</bdi> looks paid</> : <><bdi>{brand}</bdi> says they paid</>}
-        </p>
-        <p className="mt-0.5 line-clamp-2 text-caption text-ink-2">“{hint.excerpt}”</p>
-        <p className="mt-0.5 text-caption text-ink-3">
-          {hint.sameThread ? "In your conversation" : "In your messages"} · {agoText(Date.parse(hint.at), now, locale, timezone)}
-          {hint.threadId && !hint.sameThread ? <> · <Link href={`/thread/${encodeURIComponent(hint.threadId)}`} className="underline underline-offset-2">Open it</Link></> : null}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="money" icon={CheckCheck} onClick={onPay} aria-label={`Mark paid: ${brand}`}>Mark paid</Button>
-        <Button size="sm" variant="ghost" loading={busy} onClick={() => void dismiss()} aria-label={`Not a payment: ${brand}`}>Not a payment</Button>
-      </div>
-    </div>
-  );
-}
-
-/** The deal page: a message that reads like this deal's payment, above its money. */
-export function PaymentHintLine({ deal, now }: { deal: DealDto; now: number }) {
-  const on = useFeature("paymentDetection");
-  const hints = usePaymentHints(on);
-  const [paying, setPaying] = useState<Paying | null>(null);
-  const hint = on ? hints.data?.find((entry) => entry.dealId === deal.id) : undefined;
-  return (
-    <>
-      {hint && (
-        <section aria-label="Looks paid" className="rounded-card bg-surface shadow-card">
-          <PaymentHintRow hint={hint} deal={deal} now={now} onPay={() => setPaying(payingFor(hint, deal))} />
-        </section>
-      )}
-      <PaidSheet paying={paying} onClose={() => setPaying(null)} />
-    </>
-  );
-}

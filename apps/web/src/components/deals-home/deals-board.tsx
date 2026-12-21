@@ -3,21 +3,24 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type DragEvent } from "react";
-import { Check, Eye, GripVertical, Send } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, Check, Clock, Eye, GripVertical, MessageSquareWarning, PenLine, Send, type LucideIcon } from "lucide-react";
 import { dealMoneyFact, dealPill, nextUp, type DealDeliverable, type DealDto, type DealViewFlags, type PieceStage } from "@dealdock/core";
-import { BOARD_STAGES, boardColumns, boardDealColumns, doneGroups, moveTarget, type BoardCard } from "../../lib/deals-board";
-import { moneyHeadline, pieceStateWords, shortPieceName, type MoneyWordsContext } from "../../lib/deal-words";
+import { BOARD_STAGES, boardColumns, boardDealColumns, cardFacts, doneGroups, doneWords, moveTarget, type BoardCard, type CardLine } from "../../lib/deals-board";
+import { moneyHeadline, shortPieceName, type MoneyWordsContext } from "../../lib/deal-words";
 import { nextUpRows } from "../../lib/next-up-rows";
 import { dealWith, deliverableName } from "../../lib/deals";
 import { runUndoable } from "../../lib/undo";
 import { appStore, useFeature } from "../../lib/use-demo";
 import { ReviewSheet } from "../brand-review";
 import { BrandApprovedButton } from "../deal/brand-approved";
-import { CoverTile, type CoverBadge } from "../deal/cover-tile";
+import { CoverTile } from "../deal/cover-tile";
 import { DealPill } from "../deal/deal-pill";
 import { MoneyBar } from "../deal/money-bar";
 import { useNextUpActions } from "../deal/next-up-actions";
+import { ChannelMark } from "../ui/channel-mark";
 import { Button } from "../ui/button";
+import { Count } from "../ui/card-head";
+import { buttonClasses } from "../ui/button-classes";
 import { TextField } from "../ui/field";
 import { Menu } from "../ui/menu";
 import { Sheet } from "../ui/sheet";
@@ -25,8 +28,9 @@ import { Avatar } from "../ui/sender";
 import { cx } from "../ui/cx";
 import { toast, toastAction } from "../ui/toast";
 
-const BADGE: Record<PieceStage, CoverBadge> = { to_make: null, with_brand: "brand", ready_to_post: "ready", live: "live", done: "done" };
-const DOT: Record<PieceStage, string> = { to_make: "bg-ink-3", with_brand: "bg-review", ready_to_post: "bg-info", live: "bg-ink", done: "bg-ink-3" };
+const LINE_ICON: Record<CardLine["icon"], LucideIcon> = { date: CalendarDays, waiting: Eye, clock: Clock, results: ChartNoAxesColumn, asked: MessageSquareWarning, pen: PenLine };
+const LINE_TONE: Record<CardLine["tone"], string> = { neutral: "text-ink-2 [&>svg]:text-ink-3", waiting: "font-semibold text-waiting", review: "font-semibold text-review", info: "font-semibold text-info" };
+const DOT: Record<PieceStage, string> = { to_make: "bg-ink-3", with_brand: "bg-review", ready_to_post: "bg-info", live: "bg-ink", done: "bg-edge" };
 const EMPTY: Record<PieceStage, string> = {
   to_make: "Nothing to make right now.",
   with_brand: "Nothing is waiting on a brand.",
@@ -73,7 +77,7 @@ function PieceCard({ card, ctx, flags, brandReview, onMove, dragging, onDragStar
   const router = useRouter();
   const { deal, item, index, stage } = card;
   const { run, sheets } = useNextUpActions(deal, ctx, { onOpenPiece: (pieceId, tab) => router.push(`/deals/${encodeURIComponent(deal.id)}?piece=${encodeURIComponent(pieceId)}${tab ? `&tab=${tab}` : ""}`) });
-  const state = pieceStateWords(deal, item, ctx.now, ctx);
+  const facts = cardFacts(card, { now: ctx.now, timeZone: ctx.timeZone, locale: ctx.locale, invoices: flags.invoices });
   const brand = deal.counterpartyName?.trim() || dealWith(deal);
   const link = `/deals/${encodeURIComponent(deal.id)}?piece=${encodeURIComponent(item.id)}`;
   const rows = nextUpRows(deal, nextUp(deal, ctx.now, flags).filter((entry) => entry.pieceId === item.id && entry.kind !== "nothing").slice(0, 1), { now: ctx.now, timeZone: ctx.timeZone, locale: ctx.locale, money: ctx.money, taxPercent: 0, brandReview });
@@ -84,13 +88,13 @@ function PieceCard({ card, ctx, flags, brandReview, onMove, dragging, onDragStar
 
   if (compact) {
     return (
-      <li className="flex items-center gap-3 px-3 py-2.5">
-        <CoverTile item={item} index={index} size={36} muted />
-        <div className="min-w-0 flex-1">
-          <Link href={link} className="block truncate text-[14px] font-semibold text-ink hover:underline">{name}</Link>
-          <p className="truncate text-label text-ink-2">{item.postedAt ? `Live ${new Intl.DateTimeFormat(ctx.locale ?? "en-IN", { day: "numeric", month: "short", timeZone: ctx.timeZone }).format(new Date(item.postedAt))}` : "No post"} · {item.metricsAt || item.status === "results" ? "results sent" : "no results"}</p>
+      <li className="grid grid-cols-[24px_minmax(0,1fr)_18px] items-center gap-[9px] px-2.5 py-[7px]">
+        <CoverTile item={item} index={index} seed={deal.id} size={24} height={34} />
+        <div className="min-w-0">
+          <Link href={link} className="block truncate text-[12.5px] font-semibold leading-[18px] text-ink hover:underline">{name}</Link>
+          <p className="text-[11.5px] leading-4 text-ink-3">{doneWords(item, ctx)}</p>
         </div>
-        <span role="img" aria-label="Done" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary"><Check aria-hidden size={13} /></span>
+        <span role="img" aria-label="Done" className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#2E2E36] text-white"><Check aria-hidden size={11} strokeWidth={2.5} /></span>
       </li>
     );
   }
@@ -101,30 +105,31 @@ function PieceCard({ card, ctx, flags, brandReview, onMove, dragging, onDragStar
       onDragEnd={onDragEnd}
       data-testid="board-card"
       data-stage={stage}
-      className={cx("group relative rounded-2xl bg-surface p-3 shadow-card ring-1 ring-hairline", stage === "with_brand" && "ring-2 ring-review", dragging && "opacity-45")}
+      className={cx("group relative rounded-[14px] bg-surface p-2.5 shadow-card", stage === "with_brand" && "!shadow-[0_0_0_1.5px_var(--dd-review),0_10px_24px_-14px_color-mix(in_oklab,var(--dd-review)_60%,transparent)]", dragging && "opacity-45")}
     >
-      <div className="flex items-start gap-3">
-        <CoverTile item={item} index={index} size={56} badge={BADGE[stage]} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
+      <div className="grid grid-cols-[58px_minmax(0,1fr)] gap-2.5">
+        <span className="relative">
+          <CoverTile item={item} index={index} seed={deal.id} size={58} height={100} title={name} corner={facts.corner} />
+          {stage === "live" && <span aria-hidden className="absolute right-1.5 top-1.5 flex overflow-hidden rounded-[5px] ring-[1.5px] ring-white/80"><ChannelMark channel="instagram" size={16} /></span>}
+        </span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 pr-7">
             <Avatar handle={deal.counterpartyHandle} name={brand} size={18} />
-            <span className="truncate text-label text-ink-2">{brand}</span>
+            <span className="truncate text-[11.8px] font-medium leading-4 text-ink-3">{brand}</span>
           </div>
-          <Link href={link} className="mt-0.5 block text-[15px] font-semibold leading-5 text-ink hover:underline">{item.label}</Link>
+          <Link href={link} className="mt-1 block text-[13.2px] font-[650] leading-[17px] text-ink hover:underline">{item.label}</Link>
+          {facts.lines.map((line) => { const Icon = LINE_ICON[line.icon]; return <p key={line.text} className={cx("mt-[5px] flex items-start gap-[5px] text-[12px] leading-4", LINE_TONE[line.tone])}><Icon aria-hidden size={12} className="mt-0.5 shrink-0" /><span className="min-w-0">{line.text}</span></p>; })}
+          {facts.chips.length > 0 && <p className="mt-[7px] flex flex-wrap gap-1">{facts.chips.map((chip) => <span key={chip} className="inline-flex h-5 items-center rounded-full px-[7px] text-[11px] font-semibold text-ink-2 shadow-[inset_0_0_0_1px_var(--dd-border)]">{chip}</span>)}</p>}
         </div>
       </div>
-      <p className={cx("mt-2.5 flex items-start gap-1.5 text-[13px]", state.tone === "waiting" ? "font-semibold text-waiting" : state.tone === "review" ? "text-review" : state.tone === "info" ? "text-info" : "text-ink-2")}>
-        {stage === "with_brand" && <Eye aria-hidden size={13} className="mt-0.5 shrink-0" />}{state.text}
-      </p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {action && <Button size="sm" variant={stage === "with_brand" ? "primary" : "secondary"} onClick={() => void run(action.row)}>{action.label}</Button>}
-        {stage === "with_brand" && <BrandApprovedButton deal={deal} item={item} />}
-        <span className="ml-auto flex items-center gap-1">
-          <Link href={link} className="rounded-md px-1.5 py-1 text-label font-semibold text-ink-2 hover:text-ink">Open</Link>
-          <Menu label={`Move ${name}`} align="end" items={otherStages.map((entry) => ({ label: `Move to ${entry.label}`, onSelect: () => onMove(card, entry.id) }))} />
-        </span>
+      {facts.note && (
+        <p className="mt-2.5 rounded-xl px-2.5 py-2 text-[12px] leading-[17px] text-ink-2 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">{facts.note.who} on v{facts.note.round}: &ldquo;<bdi>{facts.note.text}</bdi>&rdquo;{facts.note.fixedIn ? <> · <b className="font-semibold text-ink">v{facts.note.fixedIn} sent since</b></> : null}</p>
+      )}
+      <div className="mt-2.5 flex items-center gap-1.5 border-t border-hairline pt-[9px]">
+        {action && <Button size="sm" variant={stage === "with_brand" ? "primary" : "secondary"} onClick={() => void run(action.row)} className="min-w-0 flex-auto !px-1 !text-[12px] !tracking-[-0.01em]">{action.label}</Button>}
+        {stage === "with_brand" ? <BrandApprovedButton deal={deal} item={item} compact /> : <Link href={link} aria-label={`Open ${name}: ${brand}`} className={buttonClasses({ variant: action ? "ghost" : "secondary", size: "sm", className: "min-w-0 flex-auto !px-1 !text-[12px]" })}>Open</Link>}
       </div>
-      <span aria-hidden className="pointer-events-none absolute right-1.5 top-1.5 hidden text-ink-3 group-hover:block"><GripVertical size={14} /></span>
+      <span className="absolute right-1 top-1"><Menu label={`Move ${name}`} align="end" items={otherStages.map((entry) => ({ label: `Move to ${entry.label}`, onSelect: () => onMove(card, entry.id) }))} /></span>
       {sheets}
     </li>
   );
@@ -135,12 +140,12 @@ function DealCardSmall({ deal, ctx, taxPercent }: { deal: DealDto; ctx: MoneyWor
   const head = moneyHeadline(fact, ctx);
   const name = deal.counterpartyName?.trim() || dealWith(deal);
   return (
-    <li className="rounded-2xl bg-surface p-3 shadow-card ring-1 ring-hairline">
+    <li className="rounded-[14px] bg-surface p-2.5 shadow-card">
       <Link href={`/deals/${encodeURIComponent(deal.id)}`} className="flex items-center gap-2.5">
         <Avatar handle={deal.counterpartyHandle} name={name} size={32} />
-        <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-ink">{name}</span><span className="block truncate text-[13px] text-ink-2">{deal.title}</span></span>
+        <span className="min-w-0 flex-1"><span className="block truncate text-[13.2px] font-[650] leading-[18px] text-ink">{name}</span><span className="block truncate text-[12px] leading-4 text-ink-3">{deal.title}</span></span>
       </Link>
-      <div className="mt-2.5 flex items-center justify-between gap-2"><DealPill pill={dealPill(deal, ctx.now)} /><span className="text-[13px] text-ink-2"><span className="font-semibold text-ink">{head.text}</span> {head.of}</span></div>
+      <div className="mt-2.5 flex items-center justify-between gap-2"><DealPill pill={dealPill(deal, ctx.now)} /><span className="text-[12px] text-ink-3"><span className="font-semibold text-ink">{head.text}</span> {head.of}</span></div>
       <MoneyBar fact={fact} className="mt-2" />
     </li>
   );
@@ -185,7 +190,7 @@ export function DealsBoard({ deals, ctx, flags, now, cards: mode, hidePaid, onSh
 
   return (
     <div>
-      <div className="grid auto-cols-[minmax(250px,1fr)] grid-flow-col gap-3 overflow-x-auto px-4 pb-4 md:px-5 lg:grid-flow-row lg:grid-cols-5 lg:overflow-visible">
+      <div className="grid auto-cols-[minmax(250px,1fr)] grid-flow-col gap-3 overflow-x-auto border-t border-hairline bg-inset/45 p-3.5 lg:grid-flow-row lg:grid-cols-5 lg:overflow-visible">
         {(mode === "pieces" ? pieces.columns : byDeal.columns).map((column) => {
           const isPieces = "cards" in column;
           const count = isPieces ? column.cards.length : column.deals.length;
@@ -197,28 +202,28 @@ export function DealsBoard({ deals, ctx, flags, now, cards: mode, hidePaid, onSh
               onDragOver={isPieces ? (event) => { event.preventDefault(); setOver(stage); } : undefined}
               onDragLeave={isPieces ? () => setOver((current) => (current === stage ? null : current)) : undefined}
               onDrop={isPieces ? (event) => drop(event, stage) : undefined}
-              className={cx("flex min-w-0 flex-col rounded-2xl bg-inset p-2.5", over === stage && "ring-2 ring-ink/30")}
+              className={cx("flex min-w-0 flex-col rounded-2xl bg-[color-mix(in_oklab,var(--dd-inset)_82%,var(--dd-fill))] p-2.5", over === stage && "ring-2 ring-ink/30")}
             >
-              <header className="px-1.5 pb-2 pt-1">
+              <header className="px-1 pb-2.5 pt-1">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-[14px] font-semibold text-ink"><span aria-hidden className={cx("h-2 w-2 rounded-full", DOT[stage])} />{column.label}<span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface px-1.5 text-label font-semibold text-ink-2">{count}</span></h3>
-                  {stage === "done" && <span className="text-label text-ink-3">this month</span>}
+                  <h3 className="flex items-center gap-[7px] text-[13px] font-[650] text-ink"><span aria-hidden className={cx("h-[9px] w-[9px] rounded-full", DOT[stage])} />{column.label}<Count tone="surface">{count}</Count></h3>
+                  {stage === "done" && <span className="text-[11.5px] font-medium text-ink-3">this month</span>}
                 </div>
-                <p className="mt-0.5 text-label text-ink-3">{column.hint}</p>
+                <p className="mt-1 text-[11.8px] leading-4 text-ink-3">{column.hint}</p>
               </header>
               {count === 0 ? (
-                <div className={cx("flex flex-1 items-center justify-center rounded-xl px-4 py-8 text-center text-[13.5px] text-ink-2", isPieces && "border border-dashed border-ink/25")}>
-                  {EMPTY[stage]}
+                <div className={cx("rounded-[14px] bg-surface/50 px-3.5 py-4 text-center text-[12.5px] leading-[19px] text-ink-3", isPieces && "border-[1.5px] border-dashed border-edge")}>
+                  {stage === "ready_to_post" && <Send aria-hidden size={20} strokeWidth={1.6} className="mx-auto mb-1.5" />}{EMPTY[stage]}
                 </div>
               ) : isPieces && stage === "done" ? (
                 <ul className="flex flex-col gap-2">
                   {doneGroups(column.cards).map((group) => {
                     const fact = dealMoneyFact(group.deal, now, taxPercent);
                     return (
-                      <li key={group.deal.id} className="overflow-hidden rounded-2xl bg-surface shadow-card ring-1 ring-hairline">
-                        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-                          <Link href={`/deals/${encodeURIComponent(group.deal.id)}`} className="flex min-w-0 items-center gap-2 text-[14px] font-semibold text-ink hover:underline"><Avatar handle={group.deal.counterpartyHandle} name={group.deal.counterpartyName ?? dealWith(group.deal)} size={24} /><span className="truncate">{group.deal.counterpartyName?.trim() || dealWith(group.deal)}</span></Link>
-                          <span className={cx("shrink-0 text-label", fact.lateMinor > 0 ? "font-semibold text-waiting" : "text-ink-3")}>{group.of > group.cards.length ? `${group.cards.length} of ${group.of} here` : fact.owedMinor > 0 ? `${new Intl.NumberFormat(ctx.locale ?? "en-IN", { style: "currency", currency: ctx.money.currency, maximumFractionDigits: 0 }).format(fact.owedMinor / 100)}${fact.lateMinor > 0 ? " · late" : " owed"}` : "paid"}</span>
+                      <li key={group.deal.id} className="overflow-hidden rounded-[14px] bg-surface shadow-card">
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-[9px]">
+                          <Link href={`/deals/${encodeURIComponent(group.deal.id)}`} className="flex min-w-0 items-center gap-2 text-[12.8px] font-[650] text-ink hover:underline"><Avatar handle={group.deal.counterpartyHandle} name={group.deal.counterpartyName ?? dealWith(group.deal)} size={20} /><span className="truncate">{group.deal.counterpartyName?.trim() || dealWith(group.deal)}</span></Link>
+                          <span className={cx("shrink-0 text-[11.5px] font-semibold", fact.lateMinor > 0 ? "text-waiting" : "text-ink-3")}>{group.of > group.cards.length ? `${group.cards.length} of ${group.of} here` : fact.owedMinor > 0 ? `${new Intl.NumberFormat(ctx.locale ?? "en-IN", { style: "currency", currency: ctx.money.currency, maximumFractionDigits: 0 }).format(fact.owedMinor / 100)}${fact.lateMinor > 0 ? " · late" : " owed"}` : "paid"}</span>
                         </div>
                         <ul className="divide-y divide-hairline border-t border-hairline">
                           {group.cards.map((card) => <PieceCard key={cardKey(card)} card={card} ctx={ctx} flags={flags} brandReview={brandReview} onMove={move} dragging={false} onDragStart={() => {}} onDragEnd={() => {}} compact />)}
@@ -239,13 +244,13 @@ export function DealsBoard({ deals, ctx, flags, now, cards: mode, hidePaid, onSh
                 <ul className="flex flex-col gap-2">{column.deals.map((deal) => <DealCardSmall key={deal.id} deal={deal} ctx={ctx} taxPercent={taxPercent} />)}</ul>
               )}
               {stage === "done" && hidden.length > 0 && (
-                <p className="px-1.5 pt-3 text-label text-ink-3">{hidden.map((deal) => deal.counterpartyName?.trim() || dealWith(deal)).join(" and ")} {hidden.length === 1 ? "is" : "are"} paid and hidden. <button type="button" onClick={onShowPaid} className="font-semibold text-docky-ink hover:underline">Show paid</button></p>
+                <p className="px-1 pt-2.5 text-[12px] leading-[17px] text-ink-3">{hidden.map((deal) => deal.counterpartyName?.trim() || dealWith(deal)).join(" and ")} {hidden.length === 1 ? "is" : "are"} paid and hidden. <button type="button" onClick={onShowPaid} className="font-semibold text-brand hover:text-brand-strong">Show paid</button></p>
               )}
             </section>
           );
         })}
       </div>
-      <p className="flex items-center gap-2 border-t border-hairline px-5 py-3 text-[13.5px] text-ink-2"><GripVertical aria-hidden size={14} className="shrink-0 text-ink-3" />Drag a card to move a piece, or use its menu. It changes your deal only; nothing is sent to the brand. The brand&apos;s approval moves a card by itself when it comes through your review link.</p>
+      <p className="flex items-center gap-2 border-t border-hairline px-[18px] py-3 text-[12.5px] leading-[18px] text-ink-3"><GripVertical aria-hidden size={14} className="shrink-0 text-ink-3" />Drag a card to move a piece, or use its menu. It changes your deal only; nothing is sent to the brand. The brand&apos;s approval moves a card by itself when it comes through your review link.</p>
       {pending?.kind === "share" && pendingItem && <ReviewSheet deal={pending.card.deal} item={pendingItem} round={1} onClose={() => setPending(null)} />}
       {pending?.kind === "approved" && pendingItem && <BrandApprovedButton deal={pending.card.deal} item={pendingItem} open onClose={() => setPending(null)} />}
       {pending?.kind === "live" && <LiveDialog card={pending.card} onClose={() => setPending(null)} />}

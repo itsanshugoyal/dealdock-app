@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Check, CircleHelp, Copy, Lock, Pencil, Plus } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Copy, MessageCircleQuestionMark, Lock, Pencil, Plus } from "lucide-react";
 import type { DealDto, DealTerms } from "@dealdock/core";
 import { agreedWords, askAboutTerms, contactNameOf, exclusivityKind, openTerms, weekdayDate, type MoneyWordsContext, type OpenTerm } from "../../lib/deal-words";
 import { dealWith } from "../../lib/deals";
@@ -12,7 +12,6 @@ import { runUndoable } from "../../lib/undo";
 import { appStore } from "../../lib/use-demo";
 import { copyText } from "../brand-review";
 import { Button, buttonClasses } from "../ui/button";
-import { cx } from "../ui/cx";
 import { MONEY_INPUT_ERROR, MoneyField, TextField, moneyFieldText } from "../ui/field";
 import { Sheet } from "../ui/sheet";
 import { toast, toastAction } from "../ui/toast";
@@ -20,10 +19,12 @@ import { parseMoneyInput } from "@dealdock/core";
 import { SectionHead } from "./section-head";
 
 const QUESTION: Record<OpenTerm, { label: string; ask: string }> = {
-  usage: { label: "Usage rights", ask: "Can they run it as an ad?" },
+  usage: { label: "Usage rights", ask: "Can they run ads?" },
   exclusivity: { label: "Exclusivity", ask: "Other race events?" },
   revisions: { label: "Revisions", ask: "How many rounds per reel?" },
 };
+
+const NUMBER = ["", "One", "Two", "Three"];
 
 const addMonths = (from: number, months: number) => { const at = new Date(from); at.setMonth(at.getMonth() + months); return at.toISOString(); };
 
@@ -83,8 +84,8 @@ function TermDialog({ deal, term, ctx, onClose }: { deal: DealDto; term: OpenTer
   };
 
   const segment = <T extends string>(value: T, options: ReadonlyArray<{ id: T; label: string }>, set: (next: T) => void, label: string) => (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl bg-inset p-1">
-      {options.map((option) => <button key={option.id} type="button" role="radio" aria-checked={value === option.id} onClick={() => set(option.id)} className={cx("dd-press rounded-lg px-3 py-1.5 text-[14px] font-semibold", value === option.id ? "bg-surface text-ink shadow-raised" : "text-ink-2 hover:text-ink")}>{option.label}</button>)}
+    <div role="radiogroup" aria-label={label} className="dd-seg self-start">
+      {options.map((option) => <button key={option.id} type="button" role="radio" aria-checked={value === option.id} onClick={() => set(option.id)}  >{option.label}</button>)}
     </div>
   );
 
@@ -152,13 +153,13 @@ function AskSheet({ deal, open, onClose }: { deal: DealDto; open: OpenTerm[]; on
           {open.map((id) => (
             <li key={id}>
               <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5 text-[14px] text-ink">
-                <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand" checked={picked.includes(id)} onChange={(event) => setPicked((list) => (event.target.checked ? [...list, id] : list.filter((entry) => entry !== id)))} />
+                <input type="checkbox" className="mt-0.5 dd-check" checked={picked.includes(id)} onChange={(event) => setPicked((list) => (event.target.checked ? [...list, id] : list.filter((entry) => entry !== id)))} />
                 <span><span className="block font-semibold">{QUESTION[id].label}</span><span className="block text-caption text-ink-3">{id === "exclusivity" ? `Other ${exclusivityKind(deal)}, and for how long` : QUESTION[id].ask}</span></span>
               </label>
             </li>
           ))}
         </ul>
-        {text && <p data-testid="ask-message" className="whitespace-pre-wrap rounded-2xl bg-inset px-4 py-3 text-[15px] text-ink">{text}</p>}
+        {text && <p data-testid="ask-message" className="whitespace-pre-wrap rounded-xl bg-inset px-3 py-2.5 text-[13.5px] leading-5 text-ink">{text}</p>}
         {deal.threadId && <Link href={`/thread/${encodeURIComponent(deal.threadId)}`} className={buttonClasses({ variant: "ghost", className: "self-start" })}>Open the conversation</Link>}
       </div>
     </Sheet>
@@ -176,9 +177,9 @@ export function TermsSection({ deal, ctx, taxPercent, onEditDeal }: { deal: Deal
   const open = openTerms(deal.terms);
   const who = contactNameOf(deal);
   const row = (label: string, value: string, change?: () => void) => (
-    <div key={label} className="min-w-0 px-5 py-3.5">
-      <p className="flex items-center gap-1.5 text-label text-ink-3"><Check aria-hidden size={13} className="text-recovered" />{label}{change && <button type="button" onClick={change} aria-label={`Change ${label.toLowerCase()}`} className="dd-press ml-auto text-ink-3 hover:text-ink"><Pencil size={12} /></button>}</p>
-      <p className="mt-0.5 break-words text-[15px] font-semibold text-ink">{value}</p>
+    <div key={label} className="min-w-0 px-4 pb-[13px] pt-3">
+      <p className="flex items-center gap-[5px] text-[11.8px] leading-4 text-ink-3"><CircleCheck aria-hidden size={12} className="text-recovered" />{label}{change && <button type="button" onClick={change} aria-label={`Change ${label.toLowerCase()}`} className="dd-press ml-auto text-ink-3 hover:text-ink"><Pencil size={12} /></button>}</p>
+      <p className="mt-[3px] break-words text-[13.3px] font-semibold leading-[18px] text-ink">{value}</p>
     </div>
   );
   return (
@@ -186,7 +187,7 @@ export function TermsSection({ deal, ctx, taxPercent, onEditDeal }: { deal: Deal
       <SectionHead
         id="terms-heading"
         title="What was agreed"
-        summary={open.length > 0 ? "Five terms every deal has, in one row. What wasn't agreed sits in the strip, each with + Add." : "Everything you settled on with this brand."}
+        summary={open.length > 0 ? <>Agreed {weekdayDate(deal.agreedAt, ctx.locale ?? "en-IN", ctx.timeZone)}. <b className="font-[650] text-ink">{NUMBER[open.length] ?? open.length} {open.length === 1 ? "thing wasn't" : "things weren't"} agreed.</b> Add {open.length === 1 ? "it" : "each one"} when you settle it, or ask {who ?? "the brand"} first.</> : `Agreed ${weekdayDate(deal.agreedAt, ctx.locale ?? "en-IN", ctx.timeZone)}. Nothing is left open.`}
         action={<Button size="sm" variant="ghost" icon={Pencil} onClick={onEditDeal}>Edit terms</Button>}
       />
       <div className="overflow-hidden rounded-card bg-surface shadow-card">
@@ -199,18 +200,18 @@ export function TermsSection({ deal, ctx, taxPercent, onEditDeal }: { deal: Deal
           </div>
         )}
         {open.length > 0 && (
-          <div data-testid="not-agreed" className="flex flex-wrap items-center gap-3 border-t border-hairline bg-waiting-tint px-5 py-3">
-            <span className="flex items-center gap-1.5 text-eyebrow uppercase tracking-[0.08em] text-waiting"><CircleHelp aria-hidden size={14} />Not agreed</span>
+          <div data-testid="not-agreed" className="flex flex-wrap items-center gap-2.5 border-t border-[color-mix(in_oklab,var(--dd-hero-waiting)_35%,var(--dd-hairline))] bg-[color-mix(in_oklab,var(--dd-waiting-tint)_42%,var(--dd-surface))] px-4 py-2.5">
+            <span className="flex items-center gap-1.5 pr-1 text-eyebrow uppercase text-waiting"><CircleAlert aria-hidden size={13} />Not agreed</span>
             {open.map((id) => (
-              <div key={id} className="flex min-w-0 flex-1 basis-52 items-center gap-2 rounded-xl bg-surface px-3 py-2 shadow-card">
+              <div key={id} className="flex min-w-0 flex-1 basis-40 items-center gap-1.5 rounded-[10px] bg-surface py-1.5 pl-2.5 pr-1.5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--dd-hero-waiting)_35%,var(--dd-hairline))]">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-semibold text-ink">{QUESTION[id].label}</p>
-                  <p className="truncate text-caption text-ink-2">{id === "revisions" ? revisionsHint(deal) : id === "exclusivity" ? `Other ${exclusivityKind(deal)}?` : QUESTION[id].ask}</p>
+                  <p className="text-[12.8px] font-[650] leading-[18px] text-ink">{QUESTION[id].label}</p>
+                  <p className="truncate text-[11.5px] leading-4 text-ink-3">{id === "revisions" ? revisionsHint(deal) : id === "exclusivity" ? `Other ${exclusivityKind(deal)}?` : QUESTION[id].ask}</p>
                 </div>
-                <Button size="sm" variant="secondary" icon={Plus} onClick={() => setAdding(id)} aria-label={`Add ${QUESTION[id].label.toLowerCase()}`}>Add</Button>
+                <Button size="sm" variant="secondary" icon={Plus} onClick={() => setAdding(id)} aria-label={`Add ${QUESTION[id].label.toLowerCase()}`} className="!h-6 !gap-1 !rounded-[7px] !px-2 !text-[11.8px]">Add</Button>
               </div>
             ))}
-            <Button variant="secondary" icon={CircleHelp} onClick={() => setAsking(true)}>Ask {who ?? "the brand"}</Button>
+            <Button size="sm" variant="secondary" icon={MessageCircleQuestionMark} onClick={() => setAsking(true)}>Ask {who ?? "the brand"}</Button>
           </div>
         )}
       </div>

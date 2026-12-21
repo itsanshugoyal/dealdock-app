@@ -11,6 +11,7 @@ import { errorMessage } from "../../lib/snapshot";
 import { appStore, useApp, useEmailAccounts, useFeature, useThread } from "../../lib/use-demo";
 import { Docky } from "../../components/docky";
 import { LargeTitle } from "../../components/kit";
+import { LeftToYouNote } from "../../components/thread/composer";
 import { Button, buttonClasses } from "../../components/ui/button";
 import { TextArea } from "../../components/ui/field";
 import { Kbd } from "../../components/ui/kbd";
@@ -47,7 +48,7 @@ export default function DraftQueuePage() {
   const finished = ids !== null && ids.length > 0 && currentId === null;
   useEffect(() => { if (finished) doneHeading.current?.focus(); }, [finished]);
 
-  if (state === "idle" || (state === "loading" && loadedAt === null)) return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-64 rounded-card" /></div>;
+  if (state === "idle" || (state === "loading" && loadedAt === null)) return <div className="mx-auto w-full max-w-[var(--dd-page-w)] px-4 pt-9 md:px-8"><Skeleton className="h-64 rounded-card" /></div>;
   if (!enabled) return <NotFound />;
 
   const total = ids?.length ?? 0;
@@ -56,7 +57,7 @@ export default function DraftQueuePage() {
   const restore = (id: string) => setDone((current) => { const next = new Set(current); next.delete(id); return next; });
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] pb-12 *:max-w-[820px]">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-12 *:max-w-[820px]">
       <div className="px-4 pt-4 md:px-8 md:pt-8">
         <Link href="/" className="dd-press inline-flex min-h-9 items-center gap-1.5 rounded-full text-label font-semibold text-ink-2 hover:text-ink"><ArrowLeft aria-hidden size={16} />Today</Link>
       </div>
@@ -100,7 +101,7 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
   onSkip: () => void;
 }) {
   const { thread, row, status } = useThread(threadId);
-  const { money, timezone } = useApp();
+  const { money, timezone, features } = useApp();
   const locale = money.locale ?? "en-IN";
   const view = thread ?? row;
   const email = view?.channel === "email";
@@ -171,6 +172,8 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
         ) : (
           <TextArea label="Docky's draft" helper="Edit it here if you like. It sends only when you approve it." value={text ?? ""} onChange={(event) => setText(event.target.value)} rows={6} />
         )}
+        {/* Leave to me: only the holding line was drafted. */}
+        {features.leaveToMe && draft?.context?.leftToYou && <LeftToYouNote topic={draft.context.leftToYou} />}
         <div className="flex flex-wrap items-center gap-2">
           {!blocker && <Button variant="primary" icon={Check} disabled={!text?.trim()} onClick={send} aria-keyshortcuts="Meta+Enter Control+Enter">Approve &amp; send<Kbd keys="mod+enter" className="ml-1 max-sm:hidden" /></Button>}
           <Link href={`/thread/${encodeURIComponent(view.id)}`} className={buttonClasses({ variant: "secondary" })}><MessageSquareText aria-hidden size={16} className="shrink-0" />Open conversation</Link>

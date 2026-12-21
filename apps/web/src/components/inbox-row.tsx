@@ -5,8 +5,9 @@ import { memo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { NextStep } from "@dealdock/core";
 import { pipelineStage } from "@dealdock/core";
-import { ArrowRight, CheckCheck, Clock, ExternalLink, Handshake, Hourglass, Mic, PenLine, ShieldAlert, Undo2 } from "lucide-react";
+import { Archive, ArrowRight, CalendarDays, Clock, Copy, ExternalLink, Handshake, Hourglass, Mic, PenLine, ShieldAlert, Undo2 } from "lucide-react";
 import { atHandle, displayName, listTime, replyWindowInfo, textLang } from "../lib/format";
+import { markMatch, viewWords } from "../lib/inbox-rules";
 import { NEXT_STEP_TEXT, nextStepIcon, nextStepTone } from "../lib/next-step";
 import { appStore, useMoneyContext, type DemoThread } from "../lib/use-demo";
 import { StageChip } from "./pipeline";
@@ -23,7 +24,7 @@ import { toast } from "./ui/toast";
  * status mark plus, with every creator in scope, whose inbox it is. The
  * selected row is a white card with an orange edge; the others have no fill.
  */
-export const InboxListRow = memo(function InboxListRow({ thread, href, now, step, selected = false, unread = false, creator = null, deal = null, dealLate = false }: {
+export const InboxListRow = memo(function InboxListRow({ thread, href, now, step, selected = false, unread = false, creator = null, deal = null, dealLate = false, query = "" }: {
   thread: DemoThread;
   href: string;
   now: number;
@@ -37,6 +38,8 @@ export const InboxListRow = memo(function InboxListRow({ thread, href, now, step
   /** Deals workspace: what's due on this conversation's deal ("Reel due Fri"). */
   deal?: string | null;
   dealLate?: boolean;
+  /** A search result: the matched words are marked, and the row names the view it's in instead of a status. */
+  query?: string;
 }) {
   const { timezone, locale } = useMoneyContext();
   const name = displayName(thread.participant, thread.handle);
@@ -46,7 +49,7 @@ export const InboxListRow = memo(function InboxListRow({ thread, href, now, step
   // A message that looks like a scam never shows money.
   const value = thread.estValueMaxMinor !== null && !review && !thread.scamReason;
   const stage = review ? null : pipelineStage(thread);
-  const status = statusMark(thread, now, deal, dealLate, step);
+  const status = query ? <span className="text-ink-3">{viewWords(thread)}</span> : statusMark(thread, now, deal, dealLate);
   // Long-press (a phone) or the context menu opens the row's menu in a bottom sheet; there are no swipe actions (design guide 11 · A5).
   const router = useRouter();
   const [menu, setMenu] = useState(false);
@@ -78,7 +81,7 @@ export const InboxListRow = memo(function InboxListRow({ thread, href, now, step
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <p className={cx("flex min-w-0 flex-1 items-center gap-1 text-[14.5px] leading-5 tracking-[-0.01em] text-ink", answered ? "font-medium" : "font-semibold")}>
-            <bdi className="truncate">{name}</bdi>
+            <bdi className="truncate"><Marked text={name} query={query} /></bdi>
             {thread.participant.verified && <VerifiedBadge size={14} title="Verified" className="shrink-0" />}
             {unread && <span className="ml-0.5 h-[7px] w-[7px] shrink-0 rounded-full bg-brand"><span className="sr-only">, new message</span></span>}
             <span className="sr-only">, {atHandle(thread.handle)}, {email ? "email" : "Instagram"}</span>
@@ -88,10 +91,10 @@ export const InboxListRow = memo(function InboxListRow({ thread, href, now, step
         <div className="mt-0.5 flex items-baseline gap-2">
           {/* An email reads like email (its subject first), a DM like chat. */}
           <p lang={textLang(thread.preview)} className={cx("min-w-0 flex-1 truncate text-[13.5px] leading-5", answered ? "text-ink-3" : "text-ink-2")}>
-            {email && thread.subject && <><bdi className={cx("text-ink", answered ? "font-medium" : "font-semibold")}>{thread.subject}</bdi><span className="text-ink-3"> · </span></>}
+            {email && thread.subject && <><bdi className={cx("text-ink", answered ? "font-medium" : "font-semibold")}><Marked text={thread.subject} query={query} /></bdi><span className="text-ink-3"> · </span></>}
             {thread.hasAudio && !thread.preview
               ? <span className="inline-flex items-center gap-1"><Mic aria-hidden size={13} />Voice note</span>
-              : <>{thread.previewOutbound && <span className="text-ink-3">You: </span>}<bdi>{thread.preview}</bdi></>}
+              : <>{thread.previewOutbound && <span className="text-ink-3">You: </span>}<bdi><Marked text={thread.preview} query={query} /></bdi></>}
           </p>
           {thread.scamReason
             ? <span className="shrink-0 text-[13px] font-semibold leading-5 text-danger">Possible scam</span>
@@ -116,10 +119,10 @@ export const InboxListRow = memo(function InboxListRow({ thread, href, now, step
     </Link>
     <Sheet open={menu} onClose={() => setMenu(false)} title={name} placement="center" initialFocus="title">
       <ul className="flex flex-col pb-2 pt-1">
-        <li><button type="button" className="dd-press flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-[15px] font-medium text-ink hover:bg-inset" onClick={() => { setMenu(false); router.push(href); }}><ArrowRight aria-hidden size={18} className="text-ink-3" />Open</button></li>
+        <li><button type="button" className={MENU_ROW} onClick={() => { setMenu(false); router.push(href); }}><ArrowRight aria-hidden size={18} className="text-ink-3" />Open</button></li>
         {thread.state !== "closed" && (
           <li>
-            <button type="button" className="dd-press flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-[15px] font-medium text-ink hover:bg-inset" onClick={() => {
+            <button type="button" className={MENU_ROW} onClick={() => {
               setMenu(false);
               const next = thread.state === "waiting" ? "open" : "waiting";
               void appStore.setState(thread.id, next).then(
@@ -131,12 +134,35 @@ export const InboxListRow = memo(function InboxListRow({ thread, href, now, step
             </button>
           </li>
         )}
-        {!email && <li><a href={`https://ig.me/m/${encodeURIComponent(thread.handle)}`} target="_blank" rel="noopener noreferrer" className="dd-press flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-[15px] font-medium text-ink hover:bg-inset" onClick={() => setMenu(false)}><ExternalLink aria-hidden size={18} className="text-ink-3" />Open in Instagram</a></li>}
+        {!email && <li><a href={`https://ig.me/m/${encodeURIComponent(thread.handle)}`} target="_blank" rel="noopener noreferrer" className={MENU_ROW} onClick={() => setMenu(false)}><ExternalLink aria-hidden size={18} className="text-ink-3" />Open in Instagram</a></li>}
+        <li><button type="button" className={MENU_ROW} onClick={() => { setMenu(false); void navigator.clipboard?.writeText(email ? thread.handle : atHandle(thread.handle)).then(() => toast("Copied.", { tone: "success" }), () => toast("Couldn't copy it.", { tone: "error" })); }}><Copy aria-hidden size={18} className="text-ink-3" />{email ? "Copy their address" : "Copy their handle"}</button></li>
+        {thread.state !== "closed" && !review && (
+          <li>
+            <button type="button" className={MENU_ROW} onClick={() => {
+              setMenu(false);
+              const before = thread.state;
+              void appStore.setState(thread.id, "closed").then(
+                () => toast("Conversation closed.", { action: { label: "Undo", onClick: () => void appStore.setState(thread.id, before) } }),
+                () => toast("That didn't save. Try again.", { tone: "error" }),
+              );
+            }}><Archive aria-hidden size={18} className="text-ink-3" />Close conversation</button>
+          </li>
+        )}
       </ul>
     </Sheet>
     </>
   );
 });
+
+/** One line of the row's long-press menu. */
+const MENU_ROW = "dd-press flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-[15px] font-medium text-ink hover:bg-inset";
+
+/** The words a search matched, marked in place. */
+export function Marked({ text, query }: { text: string; query: string }) {
+  const hit = query ? markMatch(text, query) : null;
+  if (!hit) return <>{text}</>;
+  return <>{hit.before}<mark className="rounded-[3px] bg-docky-tint text-inherit shadow-[0_0_0_1px_var(--dd-docky-tint)]">{hit.match}</mark>{hit.after}</>;
+}
 
 /**
  * Docky's next step: grey, brand-tinted on the selected row, red for a likely scam, emerald for a deal to record and violet for
@@ -162,13 +188,13 @@ export function StepChip({ step, selected = false, draft = false }: { step: Next
 }
 
 /**
- * One status mark at most, the most pressing first: a reply window closing
- * within six hours (red only in its last hour), what's due on an agreed deal,
- * a draft ready to review, a reply window that closed, or the stage a deal
- * looks closed at. A mark that would repeat Docky's next step beside it
- * ("Draft" by "Review draft", "Looks closed" by "Record the deal") is left out.
+ * One status mark at most, the most pressing first (Inbox guide 03 · D): a
+ * reply window closing within six hours (red only in its last hour), what's
+ * due on an agreed deal (amber when late), or how long it has been quiet.
+ * Nothing Docky's chip already says: the pencil is the draft, "Record the
+ * deal" is the yes.
  */
-export function statusMark(thread: DemoThread, now: number, deal: string | null = null, dealLate = false, step: NextStep | null = null): ReactNode {
+export function statusMark(thread: DemoThread, now: number, deal: string | null = null, dealLate = false): ReactNode {
   const window = replyWindowInfo(thread.replyWindow, now, "row");
   // Check rows say it once, in the violet chip; a scam row says it in red where the worth would be.
   if (thread.routedTo === "review_queue") return null;
@@ -180,9 +206,13 @@ export function statusMark(thread: DemoThread, now: number, deal: string | null 
       </span>
     );
   }
-  if (deal) return <span className={cx("inline-flex min-w-0 items-center gap-1", dealLate ? "font-semibold text-waiting" : "text-ink-2")}><Handshake aria-hidden size={12} className="shrink-0" /><span className="max-w-[9rem] truncate">{deal}</span></span>;
-  // A mark that would repeat Docky's next step beside it ("Record the deal") is left out.
-  if (thread.hasDealSignal && step !== "record_deal") return <span className="inline-flex items-center gap-1 font-medium text-recovered"><CheckCheck aria-hidden size={12} />Looks closed</span>;
+  if (deal) return <span className={cx("inline-flex min-w-0 items-center gap-1", dealLate ? "font-semibold text-waiting" : "text-ink-2")}>{dealLate ? <Clock aria-hidden size={12} className="shrink-0" /> : <CalendarDays aria-hidden size={12} className="shrink-0" />}<span className="max-w-[9rem] truncate">{deal}</span></span>;
+  // Your message was last: how long it has been quiet, or how long you've waited (03 · D).
+  if (thread.previewOutbound && (thread.nudgeDue || thread.state === "waiting")) {
+    const days = Math.floor((now - thread.lastMessageAt) / 86_400_000);
+    const word = thread.nudgeDue ? "Quiet" : "Waiting";
+    return <span className="text-ink-3">{days >= 1 ? `${word} ${days} ${days === 1 ? "day" : "days"}` : word}</span>;
+  }
   if (thread.state === "waiting" && !thread.nudgeDue) return <span className="text-ink-3">Waiting</span>;
   return null;
 }

@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ListFilter, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow, ListFilter, Search, X } from "lucide-react";
 import { DEAL_TYPES, type DealType } from "@dealdock/core";
 import { dealTypeText } from "../../lib/format";
 import { cx } from "../ui/cx";
+import { DEAL_TYPE_FILL } from "../ui/label-chip";
 import { Menu } from "../ui/menu";
 import { MoneyCounter } from "../ui/money-value";
 import { Segmented } from "../ui/selection";
@@ -16,10 +17,12 @@ export type RevenueTab = "owed" | "sales" | "brands";
  * clients with their counts; on the right the type filter and search, which
  * act on the open tab. Phones get a segmented control (11).
  */
-export function RevenueTabs({ tab, onTab, owedMinor, owedToday, salesCount, brandsCount, scope, type, onType, typeCounts, query, onQuery, children }: {
+export function RevenueTabs({ tab, onTab, owedMinor, owedShort, owedToday, salesCount, brandsCount, scope, type, onType, typeCounts, query, onQuery, children }: {
   tab: RevenueTab;
   onTab: (tab: RevenueTab) => void;
   owedMinor: number | null;
+  /** "\u20b91.4L": the phone's tab has room for this. */
+  owedShort: string;
   /** On a past month the tab reads "Owed to you today". */
   owedToday: boolean;
   salesCount: number | null;
@@ -46,7 +49,6 @@ export function RevenueTabs({ tab, onTab, owedMinor, owedToday, salesCount, bran
     onTab(tabs[target]!.id);
     refs.current[target]?.focus();
   };
-  const [searching, setSearching] = useState(query.length > 0);
   const total = Object.values(typeCounts).reduce((sum, count) => sum + (count ?? 0), 0);
   return (
     <section aria-label="Owed, sales, brands and clients" className="min-w-0 rounded-card bg-surface shadow-card">
@@ -73,8 +75,8 @@ export function RevenueTabs({ tab, onTab, owedMinor, owedToday, salesCount, bran
             );
           })}
         </div>
-        <Segmented label="Revenue lists" className="my-2 md:hidden" value={tab} onChange={onTab} options={[{ value: "owed", label: "Owed" }, { value: "sales", label: "Sales" }, { value: "brands", label: "Brands" }]} />
-        <div className="ml-auto flex items-center gap-2 py-2">
+        <Segmented label="Revenue lists" stretch className="mt-2.5 md:hidden" value={tab} onChange={onTab} options={[{ value: "owed", label: <>Owed{owedMinor !== null && <> <span className="font-medium text-ink-3">{owedShort}</span></>}</> }, { value: "sales", label: <>Sales <span className="font-medium text-ink-3">{salesCount}</span></> }, { value: "brands", label: <>Brands <span className="font-medium text-ink-3">{brandsCount}</span></> }]} />
+        <div className="ml-auto flex items-center gap-2 py-2 max-md:ml-0 max-md:w-full max-md:pb-2.5 max-md:pt-0">
           <Menu
             label="Filter by type"
             items={[
@@ -82,31 +84,13 @@ export function RevenueTabs({ tab, onTab, owedMinor, owedToday, salesCount, bran
               ...DEAL_TYPES.map((item) => ({ label: `${dealTypeText(item)} · ${typeCounts[item] ?? 0}`, checked: type === item, disabled: !typeCounts[item], onSelect: () => onType(item) })),
             ]}
             trigger={(props) => (
-              <button {...props} type="button" className={cx("dd-press inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13.5px] font-semibold shadow-[inset_0_0_0_1px_var(--dd-border)]", type ? "bg-primary text-on-primary" : "bg-surface text-ink hover:bg-inset")}>
-                <ListFilter aria-hidden size={15} />{type ? dealTypeText(type) : "All types"}
+              <button {...props} type="button" hidden={type !== null} className="dd-press inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-surface px-3 text-[13.5px] font-semibold text-ink shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset [&[hidden]]:hidden">
+                <ListFilter aria-hidden size={15} />All types
               </button>
             )}
           />
-          {searching ? (
-            <span className="relative inline-flex">
-              <Search aria-hidden size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
-              <input
-                type="search"
-                autoFocus
-                aria-label="Search names, handles, invoice numbers and deal titles"
-                value={query}
-                onChange={(event) => onQuery(event.target.value)}
-                onKeyDown={(event) => { if (event.key === "Escape") { onQuery(""); setSearching(false); } }}
-                placeholder="Search"
-                className="h-9 w-44 rounded-lg bg-surface pl-8 pr-8 text-[13.5px] text-ink shadow-[inset_0_0_0_1px_var(--dd-border)] outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--dd-ink)] md:w-56"
-              />
-              {query && <button type="button" aria-label="Clear search" onClick={() => onQuery("")} className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-ink-3 hover:bg-inset"><X aria-hidden size={14} /></button>}
-            </span>
-          ) : (
-            <button type="button" onClick={() => setSearching(true)} className="dd-press inline-flex h-9 items-center gap-1.5 rounded-lg bg-surface px-3 text-[13.5px] font-semibold text-ink shadow-[inset_0_0_0_1px_var(--dd-border)] hover:bg-inset">
-              <Search aria-hidden size={15} />Search
-            </button>
-          )}
+          {type && <TypeFilterChip type={type} onClear={() => onType(null)} />}
+          <RevenueSearch query={query} onQuery={onQuery} label="Search names, handles, invoice numbers and deal titles" />
         </div>
       </div>
       <div id="rev-tab-panel" role="tabpanel" aria-labelledby={`rev-tab-${tab}`} key={`${tab}-${scope}`} className="dd-xfade min-w-0">
@@ -116,10 +100,55 @@ export function RevenueTabs({ tab, onTab, owedMinor, owedToday, salesCount, bran
   );
 }
 
+/** A type that's on is a dark chip, and pressing it takes it off (03 · F3). */
+export function TypeFilterChip({ type, onClear }: { type: DealType; onClear: () => void }) {
+  return (
+    <button type="button" onClick={onClear} aria-label={`Only ${dealTypeText(type)}. Show all types`} className="dd-press inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-primary px-3 text-[13.5px] font-semibold text-on-primary">
+      <span aria-hidden className={cx("h-2 w-2 rounded-full", DEAL_TYPE_FILL[type])} />{dealTypeText(type)}<X aria-hidden size={14} className="opacity-70" />
+    </button>
+  );
+}
+
+const TOOL = "dd-press inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-surface px-3 text-[13.5px] font-semibold text-ink shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset";
+
+/** The table's order, in words ("Earned, biggest first"). */
+export function SortMenu<T extends string>({ value, options, onPick }: { value: T; options: ReadonlyArray<{ id: T; label: string }>; onPick: (id: T) => void }) {
+  return (
+    <Menu
+      label="Sort the table"
+      items={options.map((item) => ({ label: item.label, checked: item.id === value, onSelect: () => onPick(item.id) }))}
+      trigger={(props) => <button {...props} type="button" aria-label={`Sort: ${options.find((item) => item.id === value)?.label ?? ""}`} className={TOOL}><ArrowDownWideNarrow aria-hidden size={15} />{options.find((item) => item.id === value)?.label}</button>}
+    />
+  );
+}
+
+/** Search opens into its field in place; Esc clears and closes it. */
+export function RevenueSearch({ query, onQuery, label }: { query: string; onQuery: (query: string) => void; label: string }) {
+  const [searching, setSearching] = useState(query.length > 0);
+  if (!searching) return <button type="button" onClick={() => setSearching(true)} className={TOOL}><Search aria-hidden size={15} />Search</button>;
+  return (
+    <span className="relative inline-flex max-md:flex-1">
+      <Search aria-hidden size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
+      <input
+        type="search"
+        autoFocus
+        aria-label={label}
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+        onBlur={() => { if (!query) setSearching(false); }}
+        onKeyDown={(event) => { if (event.key === "Escape") { onQuery(""); setSearching(false); } }}
+        placeholder="Search"
+        className="h-9 w-full rounded-[10px] bg-surface pl-8 pr-8 text-[13.5px] text-ink shadow-[inset_0_0_0_1px_var(--dd-border)] outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--dd-ink)] md:w-56"
+      />
+      {query && <button type="button" aria-label="Clear search" onMouseDown={(event) => event.preventDefault()} onClick={() => onQuery("")} className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-ink-3 hover:bg-inset"><X aria-hidden size={14} /></button>}
+    </span>
+  );
+}
+
 /** A tab's foot: what's in it on the left, the order or a note on the right (04 · E). */
 export function TabFoot({ left, right }: { left: ReactNode; right?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t border-hairline px-4 py-3 text-[13px] text-ink-2">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-b-card border-t border-hairline bg-inset/45 px-4 py-3 text-[13px] text-ink-2">
       <span className="flex flex-wrap items-center gap-x-5 gap-y-1">{left}</span>
       {right && <span className="text-ink-3">{right}</span>}
     </div>

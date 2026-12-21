@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { DEAL_PILL_TEXT, DEAL_PILL_TONE, type DealPill as Pill } from "@dealdock/core";
 import { cx } from "../ui/cx";
 
@@ -14,8 +15,8 @@ const TONE = {
 export function DealPill({ pill, className }: { pill: Pill; className?: string }) {
   const tone = TONE[DEAL_PILL_TONE[pill]];
   return (
-    <span data-testid="deal-pill" className={cx("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-caption font-semibold", tone.box, className)}>
-      <span aria-hidden className={cx("h-1.5 w-1.5 rounded-full", tone.dot)} />
+    <span data-testid="deal-pill" className={cx("inline-flex h-[22px] shrink-0 items-center gap-[5px] rounded-full px-[9px] text-[12px] font-semibold leading-none", tone.box, className)}>
+      {pill === "paid" ? <Check aria-hidden size={11} strokeWidth={2.5} /> : <span aria-hidden className={cx("h-1.5 w-1.5 rounded-full", tone.dot)} />}
       {DEAL_PILL_TEXT[pill]}
     </span>
   );

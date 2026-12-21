@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckCheck, FileText, Handshake, Hourglass, ShieldAlert, X } from "lucide-react";
+import { Archive, CheckCheck, CircleX, FileText, Handshake, Hourglass, Mail, ShieldAlert } from "lucide-react";
 import { formatMoneyExact, type DealDto, type ExclusivityNote } from "@dealdock/core";
 import { dealTypeText } from "../../lib/format";
 import { systemLines } from "../../lib/inbox-rules";
@@ -16,19 +16,30 @@ import { toastAction } from "../ui/toast";
 export function ExclusivityWarning({ notes, locale, timezone }: { notes: ExclusivityNote[]; locale: string; timezone: string }) {
   const terms = notes.map((note) => `${note.threadId ? atHandle(note.counterpartyHandle) : note.counterpartyName?.trim() || note.counterpartyHandle} until ${formatDate(note.endsAt, locale, timezone, { day: "numeric", month: "short" })}: ‘${note.exclusivity}’`);
   return (
-    <p role="note" className="mx-auto mt-4 flex w-full max-w-[560px] items-start gap-2.5 rounded-2xl bg-inset px-4 py-3 text-[14px] leading-5 text-ink">
-      <ShieldAlert aria-hidden size={18} className="mt-0.5 shrink-0 text-waiting" />
-      <span>You agreed to exclusivity with {terms.join(", and with ")}. Check this brand doesn't compete.</span>
+    // The same shape as "Watch out" in Docky's read, and as wide: one thing to check before replying.
+    <p role="note" className="mt-2 flex w-full max-w-[820px] items-start gap-2 rounded-xl bg-waiting-tint px-3.5 py-2.5 text-[13.5px] leading-5 text-ink">
+      <ShieldAlert aria-hidden size={16} className="mt-0.5 shrink-0 text-waiting" />
+      <span><b className="font-semibold">Check this brand doesn&apos;t compete.</b> You agreed to exclusivity with {terms.join(", and with ")}.</span>
     </p>
   );
 }
 
-export function MessageBubble({ message, locale, timezone }: { message: DemoMessage; locale: string; timezone: string }) {
+/** The subject, who wrote and to which inbox, at the top of an email conversation's first message (08 · B4). */
+export interface EmailLead { subject: string; from: string; to: string | null }
+
+export function MessageBubble({ message, locale, timezone, lead = null }: { message: DemoMessage; locale: string; timezone: string; lead?: EmailLead | null }) {
   const inbound = message.direction === "inbound";
   const audio = message.contentType === "audio" || message.audio;
   return (
     <li data-message-id={message.id} className={cx("flex scroll-mt-[132px] flex-col", inbound ? "items-start" : "items-end")}>
       <div className={cx("max-w-[86%] px-4 py-2.5 md:max-w-[72%]", inbound ? "dd-bubble-in text-ink" : "dd-bubble-out")}>
+        {lead && (
+          <div className="mb-2.5 grid grid-cols-[18px_minmax(0,1fr)] gap-x-2">
+            <Mail aria-hidden size={16} className="mt-0.5" />
+            <p className="text-[14.5px] font-semibold leading-5"><span className="sr-only">Subject: </span><bdi>{lead.subject}</bdi></p>
+            <p className={cx("col-start-2 text-caption", inbound ? "text-ink-3" : "text-on-primary/70")}><bdi>{lead.from}</bdi>{lead.to && <> to <bdi>{lead.to}</bdi></>}</p>
+          </div>
+        )}
         {audio ? (
           <div className="flex min-w-[220px] flex-col gap-2">
             <VoiceNote id={message.id} url={message.audio?.url ?? null} durationMs={message.audio?.durationMs ?? null} tone={inbound ? "in" : "out"} />
@@ -74,26 +85,17 @@ export function MessageBubble({ message, locale, timezone }: { message: DemoMess
   );
 }
 
-/** Messages by calendar day in the org's zone, headed "Today", "Yesterday" or "Mon 12 Oct". */
-export function groupByDay(messages: DemoMessage[], now: number, locale: string, timezone: string) {
-  const days: Array<{ key: string; label: string; messages: DemoMessage[] }> = [];
-  for (const message of [...messages].sort((a, b) => a.sentAt - b.sentAt)) {
-    const key = dayKey(message.sentAt, timezone);
-    const last = days[days.length - 1];
-    if (last && last.key === key) last.messages.push(message);
-    else days.push({ key, label: dayLabel(message.sentAt, now, locale, timezone, "short"), messages: [message] });
-  }
-  return days;
-}
-
 type Entry = { at: number; node: ReactNode };
 
 /** A quiet line for something that happened: grey, centred, with the time. Green only where money arrived. */
-function SystemLine({ icon: Icon, text, tone, at, locale, timezone }: { icon: typeof Handshake; text: string; tone: "neutral" | "money"; at: number; locale: string; timezone: string }) {
+function SystemLine({ icon: Icon, text, tone, at, locale, timezone }: { icon: typeof Handshake; text: string; tone: "neutral" | "money"; /** Null when DealDock doesn't know when it happened. */ at: number | null; locale: string; timezone: string }) {
+  const [what, ...rest] = text.split(" · ");
   return (
     <li className="my-1.5 flex justify-center">
-      <span className={cx("inline-flex max-w-full items-center gap-1.5 text-caption", tone === "money" ? "font-semibold text-recovered" : "text-ink-3")}>
-        <Icon aria-hidden size={13} className="shrink-0" /><span className="truncate">{text}</span><span className="shrink-0 font-normal text-ink-3">· {formatTime(at, locale, timezone)}</span>
+      <span className={cx("inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] leading-5", tone === "money" ? "bg-money-tint text-recovered shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--dd-money)_22%,transparent)]" : "bg-surface text-ink-2 shadow-card")}>
+        <Icon aria-hidden size={13} className="shrink-0" />
+        <span className="truncate"><b className={cx("font-semibold", tone !== "money" && "text-ink")}>{what}</b>{rest.length > 0 && ` · ${rest.join(" · ")}`}</span>
+        {at !== null && <span className="shrink-0">· {formatTime(at, locale, timezone)}</span>}
       </span>
     </li>
   );
@@ -103,7 +105,7 @@ function SystemLine({ icon: Icon, text, tone, at, locale, timezone }: { icon: ty
  * Messages, day lines and system lines, oldest first, with Docky's read in place right under the message it reads
  * (design guide 08 · B, 06). The read scrolls with the conversation; it is never pinned.
  */
-export function Timeline({ view, thread, deals, now, locale, timezone, read, readMessageId }: {
+export function Timeline({ view, thread, deals, now, locale, timezone, read, readMessageId, inboxAddress = null }: {
   view: DemoThread;
   thread: DemoThread | null;
   deals: DealDto[];
@@ -112,17 +114,23 @@ export function Timeline({ view, thread, deals, now, locale, timezone, read, rea
   timezone: string;
   read: ReactNode;
   readMessageId: string | null;
+  /** The Gmail inbox an email conversation came to. */
+  inboxAddress?: string | null;
 }) {
   const { money } = useMoneyContext();
   const entries: Entry[] = [];
   const ordered = [...view.messages].sort((a, b) => a.sentAt - b.sentAt);
-  for (const message of ordered) {
-    entries.push({ at: message.sentAt, node: <MessageBubble key={message.id} message={message} locale={locale} timezone={timezone} /> });
+  const name = view.participant.name?.trim();
+  for (const [index, message] of ordered.entries()) {
+    const lead: EmailLead | null = index === 0 && view.channel === "email" && view.subject
+      ? { subject: view.subject, from: message.direction === "inbound" ? (name ? `${name} <${view.handle}>` : view.handle) : inboxAddress ?? "You", to: message.direction === "inbound" ? inboxAddress : view.handle }
+      : null;
+    entries.push({ at: message.sentAt, node: <MessageBubble key={message.id} message={message} locale={locale} timezone={timezone} lead={lead} /> });
     if (read && message.id === readMessageId) entries.push({ at: message.sentAt + 0.5, node: <li key={`read-${message.id}`} className="list-none">{read}</li> });
   }
   for (const line of systemLines(view, deals)) {
-    const Icon = line.tone === "money" ? CheckCheck : line.text.startsWith("Deal recorded") ? Handshake : line.text.startsWith("Conversation closed") ? X : Hourglass;
-    entries.push({ at: line.at, node: <SystemLine key={`sys-${line.at}-${line.text}`} icon={Icon} text={line.text} tone={line.tone} at={line.at} locale={locale} timezone={timezone} /> });
+    const Icon = line.tone === "money" ? CheckCheck : line.text.startsWith("Deal recorded") ? Handshake : line.text.startsWith("Conversation closed") ? Archive : line.text.startsWith("Deal cancelled") ? CircleX : Hourglass;
+    entries.push({ at: line.at, node: <SystemLine key={`sys-${line.at}-${line.text}`} icon={Icon} text={line.text} tone={line.tone} at={line.undated ? null : line.at} locale={locale} timezone={timezone} /> });
   }
   for (const deal of view.closedDeals) {
     const at = Date.parse(deal.closedAt ?? "") || view.lastMessageAt;

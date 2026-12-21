@@ -37,14 +37,14 @@ export function MonthChart({ bars, selected, goal, onSelect, money, short, title
   const [hover, setHover] = useState<string | null>(null);
   const [grow] = useState(() => !grown);
   useEffect(() => { if (bars) grown = true; }, [bars]);
-  const H = 140;
+  const H = 156;
   const max = Math.max(1, goal?.minor ?? 0, ...(bars ?? []).map((bar) => bar.minor)) * 1.14;
   const shown = bars?.find((bar) => bar.key === hover);
   return (
-    <section aria-labelledby="rev-chart-title" className="flex min-w-0 flex-col rounded-card bg-surface p-5 shadow-card md:px-6 md:py-5">
+    <section aria-labelledby="rev-chart-title" className="flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-card md:px-6 md:py-5">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="rev-chart-title" className="text-[16px] font-semibold text-ink">{title}</h2>
-        <p className="text-[13px] text-ink-3 max-sm:hidden">{hint}</p>
+        <h2 id="rev-chart-title" className="text-[15px] font-[650] leading-5 tracking-[-0.015em] text-ink">{title}</h2>
+        <p className="text-[13px] text-ink-3 max-md:hidden">{hint}</p><p className="text-[12.5px] text-ink-3 md:hidden">Tap a month</p>
       </div>
       {!bars ? <Skeleton className="mt-5 h-[200px] w-full" /> : (
         <div className="relative mt-5" onMouseLeave={() => setHover(null)}>
@@ -81,7 +81,7 @@ export function MonthChart({ bars, selected, goal, onSelect, money, short, title
             {bars.map((bar) => <span key={bar.key} className={cx("w-full max-w-[54px] text-center text-[12px]", bar.key === selected ? "font-bold text-ink" : "font-medium text-ink-3")}>{bar.short}</span>)}
           </div>
           {shown && (
-            <div role="tooltip" className="pointer-events-none absolute left-1/2 top-0 z-10 -translate-x-1/2 rounded-lg bg-primary px-3 py-2 text-[12.5px] text-on-primary shadow-lg dd-xfade">
+            <div role="tooltip" style={{ left: `clamp(92px, ${((bars.indexOf(shown) + 0.5) / bars.length) * 100}%, calc(100% - 92px))`, bottom: Math.min(H - 8, (shown.minor / max) * H + 34) + 26 }} className="pointer-events-none absolute z-10 w-max -translate-x-1/2 rounded-lg bg-primary px-3 py-2 text-[12.5px] text-on-primary shadow-lg dd-xfade">
               <b className="font-semibold">{shown.long} · {money(shown.minor)}</b>
               <span className="block text-on-primary/70">{shown.count} {shown.count === 1 ? "sale" : "sales"} · Click to open {shown.long.split(" ")[0]}</span>
             </div>
@@ -97,25 +97,27 @@ export function MonthChart({ bars, selected, goal, onSelect, money, short, title
  * biggest, its amount and its share (largest remainder, adding up to 100).
  * Clicking a type opens Sales filtered to it.
  */
-export function TypesCard({ monthName, byType, onType, money }: {
+export function TypesCard({ monthName, byType, onType, money, active = null }: {
   monthName: string;
   byType: Partial<Record<DealType, number>> | null;
   onType: (type: DealType) => void;
   money: (minor: number) => string;
+  /** The type Sales is filtered to: marked here until it's cleared. */
+  active?: DealType | null;
 }) {
   const rows = (Object.entries(byType ?? {}) as Array<[DealType, number]>).filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]);
   const pcts = sharePcts(rows.map(([, value]) => value));
   const top = rows[0]?.[1] ?? 1;
   return (
-    <section aria-labelledby="rev-types-title" className="flex min-w-0 flex-col rounded-card bg-surface p-5 shadow-card md:px-6 md:py-5">
-      <h2 id="rev-types-title" className="text-[16px] font-semibold text-ink">Where {monthName} came from</h2>
+    <section aria-labelledby="rev-types-title" className="flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-card max-md:order-last md:px-6 md:py-5">
+      <h2 id="rev-types-title" className="text-[15px] font-[650] leading-5 tracking-[-0.015em] text-ink">Where {monthName} came from</h2>
       {!byType ? <Skeleton className="mt-5 h-32 w-full" /> : rows.length === 0 ? (
         <p className="mt-5 text-[14px] text-ink-3">No sales in {monthName} yet.</p>
       ) : (
-        <ul className="mt-4 space-y-1">
+        <ul className="-mx-1.5 mt-4 space-y-1">
           {rows.map(([type, value], index) => (
             <li key={type}>
-              <button type="button" onClick={() => onType(type)} aria-label={`${dealTypeText(type)}: ${money(value)}, ${pcts[index]}%. Show these sales`} className="dd-press grid w-full grid-cols-[110px_minmax(0,1fr)_92px_36px] items-center gap-3 rounded-lg px-1.5 py-1.5 text-left hover:bg-inset">
+              <button type="button" aria-pressed={active === type} onClick={() => onType(type)} aria-label={`${dealTypeText(type)}: ${money(value)}, ${pcts[index]}%. Show these sales`} className={cx(active === type && "bg-inset", "dd-press grid w-full grid-cols-[92px_minmax(0,1fr)_80px_32px] items-center gap-2.5 md:grid-cols-[110px_minmax(0,1fr)_92px_36px] md:gap-3 rounded-lg px-1.5 py-1.5 text-left hover:bg-inset")}>
                 <span className="inline-flex items-center gap-2 text-[14px] text-ink"><span aria-hidden className={cx("h-2 w-2 shrink-0 rounded-full", DEAL_TYPE_FILL[type])} />{dealTypeText(type)}</span>
                 <span aria-hidden className="h-2 overflow-hidden rounded-full bg-inset"><span className={cx("dd-grow-x block h-full rounded-full", DEAL_TYPE_FILL[type])} style={{ width: `${Math.max(2, (value / top) * 100)}%` }} /></span>
                 <span className="text-right text-[14px] font-semibold tabular-nums text-ink">{money(value)}</span>

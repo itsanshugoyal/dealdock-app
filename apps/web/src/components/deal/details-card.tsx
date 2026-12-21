@@ -34,15 +34,15 @@ export function DetailsCard({ deal, ctx, creator }: { deal: DealDto; ctx: MoneyW
     if (done) setEditing(false);
   };
   const row = (label: string, value: React.ReactNode, sub?: React.ReactNode) => (
-    <div key={label} className="flex items-start gap-4 border-t border-hairline py-3 first:border-t-0">
-      <dt className="w-28 shrink-0 text-[14px] text-ink-3">{label}</dt>
-      <dd className="min-w-0 text-[15px] font-semibold text-ink">{value}{sub && <span className="block text-[13px] font-normal text-ink-3">{sub}</span>}</dd>
+    <div key={label} className="flex items-start gap-3 border-t border-hairline py-2.5 first:border-t-0">
+      <dt className="w-[92px] shrink-0 text-[13px] leading-5 text-ink-3">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words text-[13.5px] font-semibold leading-5 text-ink">{value}{sub && <span className="block text-[12.5px] font-normal leading-[18px] text-ink-3">{sub}</span>}</dd>
     </div>
   );
   return (
-    <section aria-labelledby="details-heading" data-testid="details-card" className="rounded-card bg-surface px-5 py-4 shadow-card">
+    <section aria-labelledby="details-heading" data-testid="details-card" className="rounded-card bg-surface px-[18px] pb-2 pt-3.5 shadow-card">
       <div className="mb-1 flex items-center justify-between gap-3">
-        <h2 id="details-heading" className="text-[17px] font-semibold text-ink">Details</h2>
+        <h2 id="details-heading" className="text-[15px] font-[650] tracking-[-0.01em] text-ink">Details</h2>
         {editing ? (
           <div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</Button><Button size="sm" variant="primary" loading={busy} onClick={() => void save()}>Save</Button></div>
         ) : <Button size="sm" variant="ghost" icon={Pencil} onClick={start}>Edit</Button>}
@@ -57,7 +57,7 @@ export function DetailsCard({ deal, ctx, creator }: { deal: DealDto; ctx: MoneyW
         <dl>
           {creator && row("Creator", <span className="inline-flex items-center gap-1.5"><Avatar handle={creator} size={18} />@{creator}</span>)}
           {row("Type", dealTypeText(deal.dealType))}
-          {row("Agreed", weekdayDate(deal.agreedAt, ctx.locale ?? "en-IN", ctx.timeZone), deal.threadId ? <Link href={`/thread/${encodeURIComponent(deal.threadId)}`} className="underline underline-offset-2">Open the conversation</Link> : "No conversation in DealDock")}
+          {row("Agreed", weekdayDate(deal.agreedAt, ctx.locale ?? "en-IN", ctx.timeZone), deal.threadId ? <Link href={`/thread/${encodeURIComponent(deal.threadId)}`} className="font-medium text-brand hover:text-brand-strong">Open the conversation</Link> : "No conversation in DealDock")}
           {row("Reviews reels", contact ?? "Not set", typedContact ? null : contact ? "The name on the review link" : "Add a name with Edit")}
           {billTo && row("Bill to", billTo.name, [billTo.city, billTo.taxNumber ? `GSTIN ${billTo.taxNumber}` : null].filter(Boolean).join(" · ") || undefined)}
           {row("Note", deal.terms.notes ?? "None")}

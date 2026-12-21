@@ -12,19 +12,19 @@ import { cx } from "./ui/cx";
 import { Skeleton } from "./ui/feedback";
 import { MoneyCounter, MoneyValue } from "./ui/money-value";
 
-/** The element's width, once it has one; follows resizes. */
-function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
+/** The element's size, once it has one; follows resizes. */
+function useSize<T extends HTMLElement>(): [RefObject<T | null>, number, number] {
   const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setWidth(el.clientWidth);
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry!.contentRect.width)));
+    setSize({ width: el.clientWidth, height: el.clientHeight });
+    const observer = new ResizeObserver(([entry]) => setSize({ width: Math.round(entry!.contentRect.width), height: Math.round(entry!.contentRect.height) }));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  return [ref, width];
+  return [ref, size.width, size.height];
 }
 
 /**
@@ -70,9 +70,12 @@ export function MoneyCard({ month, monthShort, lastMonthShort, earnedMinor, sale
         {delta?.kind === "up" && <span className="inline-flex h-6 items-center gap-1 rounded-full bg-hero-money/15 px-2 text-caption font-semibold text-hero-money"><TrendingUp aria-hidden size={12} />{delta.pct}% vs {lastMonthShort}</span>}
         {delta?.kind === "behind" && <span className="inline-flex h-6 items-center rounded-full bg-on-hero/10 px-2 text-caption font-semibold text-on-hero/75">{lastMonthShort}: {compact(delta.lastMinor)}</span>}
       </div>
-      <p className="mt-0.5 text-caption text-on-hero/60">{sales} {pluralize(sales, "sale")} {team ? "your team" : "you"} confirmed</p>
-      <div className="mb-3 mt-4">
-        {stale ? <p className="flex h-[172px] items-center justify-center text-center text-label text-on-hero/65">I couldn&apos;t refresh this chart just now. The total is from your last look.</p> : loading || !series ? <Skeleton className="h-[172px] w-full opacity-10" /> : (
+      <p className="mt-0.5 text-caption text-on-hero/60">{earnedMinor === 0 && sales === 0 ? "No payments yet this month" : <>{sales} {pluralize(sales, "sale")} {team ? "your team" : "you"} confirmed</>}</p>
+      <div className="mb-3 mt-4 flex min-h-[172px] flex-1 flex-col">
+        {stale ? <p className="flex flex-1 items-center justify-center text-center text-label text-on-hero/65">I couldn&apos;t refresh this chart just now. The total is from your last look.</p> : loading || !series ? <Skeleton className="h-[172px] w-full opacity-10" /> : series.earnedMinor === 0 && foundMinor === 0 ? (
+          // Sheet 05 · A5: no chart until there's a point to draw.
+          <p className="flex flex-1 items-center justify-center rounded-xl bg-on-hero/[0.04] px-4 text-center text-label text-on-hero/60">Your first payment starts the line</p>
+        ) : (
           <MonthChart series={series} monthShort={monthShort} goalMinor={goalMinor} projectedMinor={goal?.projectedMinor ?? null} foundMinor={foundMinor} format={compact} locale={locale} />
         )}
       </div>
@@ -92,7 +95,7 @@ export function MoneyCard({ month, monthShort, lastMonthShort, earnedMinor, sale
           </>
         ) : earnedMinor !== null ? (
           <p className="min-w-0">
-            {earnedMinor === 0 ? <>Your first payment starts the line</> : <>No monthly goal yet</>}
+            No monthly goal yet
             <br />
             <Link href="/settings#goal" className="dd-press font-semibold text-on-hero hover:text-hero-money">Set a monthly goal<ChevronRight aria-hidden size={15} className="ml-0.5 inline align-[-3px]" /></Link>
           </p>
@@ -122,7 +125,8 @@ function GoalRing({ pct }: { pct: number }) {
   );
 }
 
-const CHART_H = 150;
+/** The chart fills what the card gives it, between these heights, so no gap opens under it beside a tall Tonight. */
+const CHART_MIN = 150, CHART_MAX = 210;
 
 /** Cumulative earnings this month as a step line, with the goal, the pace to month end, today and what Docky found. */
 function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor, format, locale }: {
@@ -134,11 +138,11 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
   format: (minor: number) => string;
   locale: string;
 }) {
-  const [ref, w] = useWidth<HTMLDivElement>();
+  const [ref, w, box] = useSize<HTMLDivElement>();
   const { days, today, cumulative, earnedMinor } = series;
   const projection = projectedMinor !== null && projectedMinor > earnedMinor && today < days ? projectedMinor : null;
   const max = chartMax([earnedMinor, goalMinor, projection, earnedMinor + foundMinor]);
-  const h = CHART_H;
+  const h = Math.min(CHART_MAX, Math.max(CHART_MIN, box - 22));
   const x = (day: number) => (days > 1 ? ((day - 1) / (days - 1)) * w : 0);
   const y = (minor: number) => h - (minor / max) * h;
   let path = `M0 ${y(0)}`;
@@ -157,10 +161,18 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
   const found = foundMinor > 0 ? y(earnedMinor + foundMinor) : null;
   const todayW = pill(todayText);
   const foundW = pill(foundText);
-  // The Today label sits left of the point when the found marker rises from it, else above it.
+  // The Today label sits left of the point when the found marker rises from it, else above it; never on the dates below.
   const todayX = Math.max(0, Math.min(w - todayW, found !== null ? tx - todayW - 10 : tx - todayW / 2));
-  const todayY = found !== null ? ty - 13 : Math.max(0, ty - 40);
-  const foundX = found !== null ? (tx + 10 + foundW <= w ? tx + 10 : Math.max(0, tx - foundW - 10)) : 0;
+  const todayY = found !== null ? Math.min(ty - 13, h - 30) : Math.max(0, ty - 40);
+  // The found chip sits right of its bar; left of it when that would cover "On pace for" or leave the chart.
+  const paceText = projection ? `On pace for ${format(projection)}` : "";
+  const paceY = projection ? y(projection) - 12 : 0;
+  const paceLeft = projection ? x(days) - paceText.length * 6.2 : w;
+  const foundTop = found !== null ? Math.max(0, found - 12) : 0;
+  const hitsPace = projection !== null && tx + 10 + foundW > paceLeft - 6 && Math.abs(paceY - 5 - (foundTop + 11)) < 24;
+  const foundLeft = found !== null && (tx + 10 + foundW > w || hitsPace);
+  const foundX = found === null ? 0 : foundLeft ? Math.max(0, tx - foundW - 10) : tx + 10;
+  const foundY = foundLeft && foundTop + 22 > todayY - 4 ? Math.max(0, todayY - 26) : foundTop;
   const summary = [
     `${format(earnedMinor)} earned by ${today} ${monthShort}`,
     goalMinor ? `goal ${format(goalMinor)}` : null,
@@ -168,9 +180,9 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
     foundMinor > 0 ? `${format(foundMinor)} found today, waiting for you to confirm` : null,
   ].filter(Boolean).join(", ");
   return (
-    <div ref={ref} className="w-full">
+    <div ref={ref} className="relative min-h-[172px] w-full flex-1">
       {w > 0 && (
-        <svg role="img" aria-label={`${summary}.`} width={w} height={h + 22} className="block overflow-visible">
+        <svg role="img" aria-label={`${summary}.`} width={w} height={h + 22} className="absolute inset-x-0 bottom-0 block overflow-visible">
           <defs>
             <linearGradient id="today-earned" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="var(--dd-hero-money)" stopOpacity="0.3" />
@@ -190,7 +202,7 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
             <>
               <path d={`M${tx} ${ty} L${x(days)} ${y(projection)}`} fill="none" className="stroke-hero-money" strokeWidth={2} strokeLinecap="round" opacity={0.7} />
               <circle cx={x(days)} cy={y(projection)} r={3.5} className="fill-hero stroke-hero-money" strokeWidth={2} />
-              <text x={x(days)} y={y(projection) - 12} textAnchor="end" fontSize={11} fontWeight={600} className="fill-on-hero/60">On pace for {format(projection)}</text>
+              <text x={x(days)} y={y(projection) - 12} textAnchor="end" fontSize={11} fontWeight={600} className="fill-on-hero/70">{paceText}</text>
             </>
           )}
           <line x1={tx} x2={tx} y1={ty} y2={h} className="stroke-hero-money" opacity={0.35} />
@@ -199,7 +211,7 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
             <>
               <line x1={tx} x2={tx} y1={ty - 6} y2={found} className="dd-found-bar stroke-docky" strokeWidth={6} strokeLinecap="round" opacity={0.9} />
               <circle cx={tx} cy={found} r={4} fill="none" className="stroke-docky" strokeWidth={2} />
-              <g transform={`translate(${foundX},${Math.max(0, found - 34)})`}>
+              <g transform={`translate(${foundX},${foundY})`}>
                 <rect width={foundW} height={22} rx={6} className="fill-hero stroke-docky/60" />
                 <text x={foundW / 2} y={15} textAnchor="middle" fontSize={11.5} fontWeight={600} className="fill-docky">{foundText}</text>
               </g>
@@ -222,11 +234,10 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
  * "Where the money is" (Today guide 03, decision 1): three cells in the Deals words, each opening where
  * that money is handled: In talks, Agreed in progress, Owed to you. Late is amber, never red.
  */
-export function MoneyStrip({ figures, dealsHref, owedHref, team, loading, locale, timeZone }: {
+export function MoneyStrip({ figures, dealsHref, owedHref, loading, locale, timeZone }: {
   figures: StripFigures;
   dealsHref: string;
   owedHref: string;
-  team: boolean;
   loading: boolean;
   locale: string;
   timeZone: string;
@@ -235,7 +246,7 @@ export function MoneyStrip({ figures, dealsHref, owedHref, team, loading, locale
   const nextDue = owed.nextDue ? `${formatDate(owed.nextDue.at, locale, timeZone, { weekday: "short", day: "numeric" }).replace(",", "")} · ${owed.nextDue.brand}` : null;
   return (
     <section aria-label="Where the money is" className="grid grid-cols-1 overflow-hidden rounded-card bg-surface shadow-card sm:grid-cols-3">
-      <StripCell href="/inbox" tile="bg-info-tint text-info" icon={<MessagesSquare size={17} />} label={team ? "In talks, your creators' DMs" : "In talks"} arrow
+      <StripCell href="/inbox" tile="bg-info-tint text-info" icon={<MessagesSquare size={17} />} label="In talks" arrow
         value={loading ? <Skeleton className="h-6 w-20" /> : <><MoneyValue minor={inTalks.minor} mode="compact" kind="neutral" /><span className="text-ink-3" title="At least this much">+</span></>}
         sub={inTalks.count === 0 ? "Every one has your reply" : `${inTalks.count} ${pluralize(inTalks.count, "conversation")}`} />
       <StripCell href={dealsHref} tile="bg-review-tint text-review" icon={<Handshake size={17} />} label="Agreed, in progress" arrow

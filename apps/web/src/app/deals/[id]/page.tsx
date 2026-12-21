@@ -32,7 +32,7 @@ import NotFound from "../../not-found";
 /** The page's loading state: the real layout in skeletons, so nothing jumps when the deal arrives. */
 function DealSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading the deal" className="mx-auto w-full max-w-[1200px] px-4 pt-6 md:px-8">
+    <div aria-busy="true" aria-label="Loading the deal" className="mx-auto w-full max-w-[var(--dd-page-w)] px-4 pt-6 md:px-8">
       <Skeleton className="h-6 w-40 rounded-lg" />
       <Skeleton className="mt-4 h-[260px] rounded-card" />
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -83,7 +83,7 @@ function DealView({ dealId }: { dealId: string }) {
   const [reminding, setReminding] = useState<string | null>(null);
   const [marking, setMarking] = useState<MarkPaid | null>(null);
 
-  const flags = { invoices: invoicesOn, brandReview };
+  const flags = { invoices: invoicesOn, brandReview, timeZone: timezone };
   const open = deal ? pieceAndTabFromSearch(search, deal, now, flags) : { pieceId: null, tab: "post" as PieceTab };
   const select = useCallback((pieceId: string, tab?: PieceTab) => {
     if (!deal) return;
@@ -130,7 +130,7 @@ function DealView({ dealId }: { dealId: string }) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] pb-32 md:pb-16">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-32 md:pb-16">
       <FoldedBar deal={deal} pill={pill} fact={fact} ctx={ctx} visible={folded} onJump={jump} />
       <div className="mt-5 flex flex-col gap-8 px-4 md:px-8">
         <DealCard

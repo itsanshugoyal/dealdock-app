@@ -1,4 +1,4 @@
-import { formatMoneyExact, isDealOpen, nextUp, pieceStage, type DealDto, type MoneyContext } from "@dealdock/core";
+import { formatMoneyExact, isDealOpen, isMoneyOpen, nextUp, pieceStage, type DealDto, type MoneyContext } from "@dealdock/core";
 import { dateChipWords, pieceStateWords, weekdayDay } from "./deal-words";
 import { comingUp, dealEvents, type DealEvent } from "./deals-home";
 import { dayKey, formatDate } from "./format";
@@ -45,6 +45,8 @@ export interface WeekRow {
   title: string;
   detail: string;
   chip: { words: string; tone: "neutral" | "waiting" | "review" | "info" | "money" | "docky" } | null;
+  /** Who a follow-up row is about, for their faces (two at most). */
+  people?: string[];
 }
 
 const ORDER: Record<WeekRow["kind"], number> = { late_todo: 0, followup: 1, results: 2, live: 2, deadline: 2, review_closes: 2, money_due: 2, rights_end: 2, session: 2 };
@@ -67,7 +69,8 @@ export function weekRows(input: {
   looksPaid?: ReadonlySet<string>;
 }): WeekRow[] {
   const { now, timeZone, locale } = input;
-  const live = input.deals.filter((deal) => deal.stage !== "cancelled");
+  // A cancelled deal keeps only the day its kept-open invoice falls due (dealEvents).
+  const live = input.deals.filter((deal) => deal.stage !== "cancelled" || isMoneyOpen(deal));
   const byId = new Map(live.map((deal) => [deal.id, deal]));
   const today = dayKey(now, timeZone);
   const time = (at: string) => formatDate(at, locale, timeZone, { hour: "numeric", minute: "2-digit" }).replace(":00", "").toLowerCase().replace(/\u202f/g, " ");
@@ -123,7 +126,7 @@ export function weekRows(input: {
   // To-dos that were due before today (any open deal with a fee), on today in amber.
   for (const deal of live) {
     if (!isDealOpen(deal) || deal.amountMinor === 0) continue;
-    for (const item of nextUp(deal, now, input.flags)) {
+    for (const item of nextUp(deal, now, { ...input.flags, timeZone })) {
       if (item.kind !== "piece_due" || !item.at || dayKey(item.at, timeZone) >= today) continue;
       const piece = deal.terms.deliverables.find((entry) => entry.id === item.pieceId);
       if (!piece || pieceStage(deal, piece) === "live") continue;
@@ -139,7 +142,7 @@ export function weekRows(input: {
     const more = input.followUps.length - names.length;
     rows.push({
       day: today, kind: "followup", dealId: null, pieceId: null, at: new Date(now).toISOString(), title: `Follow up: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}`,
-      detail: input.followUps.every((item) => item.drafted) ? "A nudge is drafted for each" : "Gone quiet for a few days", chip: null,
+      detail: input.followUps.every((item) => item.drafted) ? (input.followUps.length === 1 ? "A nudge is drafted" : "A nudge is drafted for each") : "Gone quiet for a few days", chip: null, people: names,
     });
   }
   return rows.sort((a, b) => a.day.localeCompare(b.day) || ORDER[a.kind] - ORDER[b.kind] || Date.parse(a.at) - Date.parse(b.at));

@@ -1,4 +1,4 @@
-import { dueWithin, isDealOpen, owedTotals, type DealDto } from "@dealdock/core";
+import { dueWithin, owedTotals, type DealDto } from "@dealdock/core";
 import { needsYou, waitingLowMinor } from "./format";
 import type { DemoThread, RosterRow } from "./types";
 
@@ -25,7 +25,7 @@ export function rosterLines(rows: readonly RosterRow[], threads: readonly DemoTh
   return rows.map((row) => {
     const mine = threads.filter((thread) => thread.igAccountId === row.igAccountId && needsYou(thread));
     const theirDeals = deals.filter((deal) => deal.igAccountId === row.igAccountId);
-    const owed = owedTotals(theirDeals.filter(isDealOpen), now);
+    const owed = owedTotals(theirDeals, now);
     return {
       igAccountId: row.igAccountId,
       handle: row.handle,

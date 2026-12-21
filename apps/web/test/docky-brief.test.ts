@@ -143,6 +143,7 @@ describe("Docky's sentence on Today", () => {
     expect(text(todayLine({ ...base, finds: 1, away: false }))).toBe("Nothing needs you tonight, and I found **1 thing** for you.");
     expect(text(todayLine({ ...base, goal: { pct: 104, month: "May", daysLeft: 0 } }))).toBe("You've passed **May's goal**. Nothing needs you right now.");
     expect(todayLine({ ...base, loading: true })).toEqual(["Reading your conversations…"]);
+    expect(text(todayLine({ ...base, firstRun: true }))).toMatch(/^Welcome to DealDock\. Connect Instagram/);
   });
 });
 

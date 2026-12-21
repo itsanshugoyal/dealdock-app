@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   amountInWords, computeInvoice, formatMoneyFixed, INDIAN_STATES, invoiceLineDescription, InvoicePartySchema, invoiceShareMinor, invoiceTitle, isValidGstin, metricsLine,
-  type CurrencyCode, type DealDto, type InvoiceDto, type InvoiceKind, type InvoiceParty, type InvoiceProof,
+  type CurrencyCode, type DealDto, type InvoiceDto, type InvoiceKind, type InvoiceParty, type InvoiceProof, type PublicInvoiceDto,
 } from "@dealdock/core";
 import { Ban, Download, FilePlus2 } from "lucide-react";
 import { countryName, countryOptions, issueErrors, partyForm, partyInput, type PartyForm } from "../lib/billing";
@@ -18,8 +18,9 @@ import { Button, buttonClasses } from "./ui/button";
 import { Select, TextArea, TextField } from "./ui/field";
 import { MoneyValue } from "./ui/money-value";
 import { Segmented } from "./ui/selection";
-import { ConfirmDialog, Sheet } from "./ui/sheet";
+import { Sheet } from "./ui/sheet";
 import { toast, toastAction } from "./ui/toast";
+import { VoidDialog } from "./deal/void-dialog";
 
 /** GST state codes by name, for every place a state is picked. */
 export const STATE_OPTIONS = Object.entries(INDIAN_STATES).sort((a, b) => a[1].localeCompare(b[1]));
@@ -127,13 +128,13 @@ export function InvoiceSheet({ deal, kind: preset, onClose }: { deal: DealDto | 
       open={deal !== null}
       onClose={onClose}
       title={kinds.length === 1 && kinds[0] === "balance" ? "Invoice the balance" : "Create invoice"}
-      description={shown ? <><bdi>{shown.title}</bdi> · <bdi>{dealWith(shown)}</bdi></> : undefined}
-      placement="center"
+      description={shown ? <><bdi>{dealWith(shown)}</bdi> · <bdi>{shown.title}</bdi></> : undefined}
+      placement="side"
       dirty={!busy && !missing && (JSON.stringify(party) !== start.current || Boolean(notes))}
       footer={missing ? undefined : (
         <>
-          <Button variant="secondary" size="lg" disabled={busy || !kinds.length} onClick={() => void submit(true)}>Save as draft</Button>
-          <Button variant="primary" size="lg" icon={FilePlus2} loading={busy} loadingLabel="Creating…" disabled={!kinds.length} onClick={() => void submit()}>Create invoice</Button>
+          <Button variant="secondary" disabled={busy || !kinds.length} onClick={() => void submit(true)}>Save as draft</Button>
+          <Button variant="primary" icon={FilePlus2} loading={busy} loadingLabel="Creating…" disabled={!kinds.length} onClick={() => void submit()}>Create invoice</Button>
         </>
       )}
     >
@@ -155,6 +156,9 @@ export function InvoiceSheet({ deal, kind: preset, onClose }: { deal: DealDto | 
             </p>
           ) : <p role="alert" className="rounded-2xl bg-inset px-4 py-3 text-[14px] text-ink-2">Everything on this deal is already invoiced.</p>}
 
+          {preview ? <TotalPreview computed={preview} currency={money.currency} title={invoiceTitle(preview.supplyType, profile!.tax.kind)} /> : profile === null && canReadBilling === false ? (
+            <p className="rounded-2xl bg-inset px-4 py-3 text-[14px] text-ink-2">DealDock works out the tax from the creator&apos;s billing details when the invoice is created.</p>
+          ) : null}
           <fieldset className="flex min-w-0 flex-col gap-4">
             <legend className="mb-1 text-heading text-ink">Bill to</legend>
             <TextField label="Brand's legal name" value={party.name} maxLength={120} autoComplete="organization" error={errors.name} onChange={(event) => setField("name", event.target.value)} />
@@ -194,9 +198,6 @@ export function InvoiceSheet({ deal, kind: preset, onClose }: { deal: DealDto | 
             <TextArea label="Note on the invoice, optional" rows={2} maxLength={500} value={notes} placeholder="PO number, campaign name" onChange={(event) => setNotes(event.target.value)} />
           </Disclosure>
 
-          {preview ? <TotalPreview computed={preview} currency={money.currency} title={invoiceTitle(preview.supplyType, profile!.tax.kind)} /> : profile === null && canReadBilling === false ? (
-            <p className="rounded-2xl bg-inset px-4 py-3 text-[14px] text-ink-2">DealDock works out the tax from the creator&apos;s billing details when the invoice is created.</p>
-          ) : null}
           <SaveError message={saveError?.message ?? null}>
             {saveError?.billing && <Link href="/settings#billing" onClick={onClose} className="mt-1 inline-block font-semibold underline underline-offset-4">Add billing details</Link>}
           </SaveError>
@@ -234,16 +235,6 @@ function TotalPreview({ computed, currency, title }: { computed: ReturnType<type
 export function InvoicePreviewSheet({ invoice, proof = null, onClose }: { invoice: InvoiceDto | null; proof?: InvoiceProof | null; onClose: () => void }) {
   const shown = useLast(invoice);
   const [voiding, setVoiding] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const voidIt = async () => {
-    if (!shown) return;
-    setBusy(true);
-    if (await toastAction(() => appStore.voidInvoice(shown.id), { success: `Invoice ${shown.number} voided. Its number stays used.`, fallback: "The invoice wasn't voided. Try again." })) {
-      setVoiding(false);
-      onClose();
-    }
-    setBusy(false);
-  };
   return (
     <>
       <Sheet
@@ -261,17 +252,8 @@ export function InvoicePreviewSheet({ invoice, proof = null, onClose }: { invoic
       >
         {shown && <InvoiceDocument invoice={shown} proof={proof} />}
       </Sheet>
-      <VoidInvoiceDialog invoice={voiding ? shown : null} busy={busy} onClose={() => setVoiding(false)} onConfirm={() => void voidIt()} />
+      <VoidDialog invoice={voiding ? shown : null} brand={shown?.billTo.name ?? ""} onClose={() => setVoiding(false)} onVoided={onClose} />
     </>
-  );
-}
-
-export function VoidInvoiceDialog({ invoice, busy, onClose, onConfirm }: { invoice: InvoiceDto | null; busy: boolean; onClose: () => void; onConfirm: () => void }) {
-  const shown = useLast(invoice);
-  return (
-    <ConfirmDialog open={invoice !== null} onClose={onClose} title="Void this invoice?" confirmLabel="Void invoice" cancelLabel="Keep it" destructive busy={busy} busyLabel="Voiding…" onConfirm={onConfirm}>
-      {shown && <>{shown.number} stops being owed and its number is never reused. Nothing is sent to <bdi>{shown.billTo.name}</bdi>; tell them yourself if they already have it.</>}
-    </ConfirmDialog>
   );
 }
 
@@ -279,8 +261,9 @@ export function VoidInvoiceDialog({ invoice, busy, onClose, onConfirm }: { invoi
  * An HTML rendering of the invoice that mirrors its PDF (apps/api
  * invoice-pdf.ts): the issuer, the invoice's number and dates, who it's to,
  * its line, tax and total in words, how to pay, any declaration and notes.
+ * `shared`: on its private page, which already says what's owed and how to pay above it.
  */
-export function InvoiceDocument({ invoice, proof = null }: { invoice: InvoiceDto; proof?: InvoiceProof | null }) {
+export function InvoiceDocument({ invoice, proof = null, shared = false }: { invoice: Omit<PublicInvoiceDto, "dueMinor" | "proof"> & Partial<Pick<InvoiceDto, "receivedMinor" | "tdsMinor">>; proof?: InvoiceProof | null; shared?: boolean }) {
   const { locale: appLocale } = useMoneyContext();
   const s = invoice.supplier;
   const ctx = { currency: invoice.currencyCode as CurrencyCode, locale: s.locale };
@@ -304,11 +287,13 @@ export function InvoiceDocument({ invoice, proof = null }: { invoice: InvoiceDto
   const bank = ([["Account name", p.accountName], ["Account number", p.accountNumber], ["Bank", p.bankName], ["IFSC", p.ifsc], ["SWIFT", p.swift], ["IBAN", p.iban]] as const).filter(([, value]) => value);
   // UPI pays rupees within India; a foreign payer uses the bank details.
   const upi = invoice.currencyCode === "INR" && invoice.billTo.country === "IN" ? p.upiId : null;
+  // What the PDF's QR asks for: the rest, once part of it is paid.
+  const left = invoice.status === "issued" ? Math.max(0, invoice.totalMinor - invoice.paidGrossMinor) : 0;
   const withSac = invoice.lines.some((line) => line.sacCode);
   const label = "mb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3";
   return (
     <div className="flex flex-col gap-3">
-      {invoice.status === "paid" && invoice.paidAt ? (
+      {shared ? null : invoice.status === "paid" && invoice.paidAt ? (
         <p className="rounded-2xl bg-money-tint px-4 py-3 text-[14px] text-ink">
           <b className="font-semibold text-recovered">Paid {date(invoice.paidAt)}.</b> <MoneyValue minor={invoice.receivedMinor ?? 0} mode="exact" /> received{invoice.tdsMinor ? <>, <MoneyValue minor={invoice.tdsMinor} mode="exact" /> TDS withheld</> : null}.
         </p>
@@ -329,7 +314,7 @@ export function InvoiceDocument({ invoice, proof = null }: { invoice: InvoiceDto
           </div>
           <div className="flex items-center gap-2">
             <h3 className="text-[20px] font-bold leading-6 tracking-[-0.01em]">{invoice.title}</h3>
-            <Tag tone={status.tone}>{status.text}</Tag>
+            {!shared && <Tag tone={status.tone}>{status.text}</Tag>}
           </div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
             {meta.map(([name, value]) => <div key={name} className="contents"><dt className="text-ink-3">{name}</dt><dd className="break-words text-right font-semibold">{value}</dd></div>)}
@@ -367,10 +352,10 @@ export function InvoiceDocument({ invoice, proof = null }: { invoice: InvoiceDto
           <p className="mt-1 text-ink-3">Amount in words: {amountInWords(invoice.totalMinor, invoice.currencyCode as CurrencyCode)}</p>
         </section>
 
-        {(upi || p.paymentLink || bank.length > 0) && (
+        {!shared && (upi || p.paymentLink || bank.length > 0) && (
           <section className="border-t border-hairline pt-3">
             <h4 className={label}>Payment</h4>
-            {upi && <p><b className="font-semibold">UPI: {upi}</b>{invoice.totalMinor <= 1_00_000_00 && <span className="block text-ink-3">The PDF has a QR code to scan and pay {fixed(invoice.totalMinor)}.</span>}</p>}
+            {upi && <p><b className="font-semibold">UPI: {upi}</b>{left > 0 && left <= 1_00_000_00 && <span className="block text-ink-3">The PDF has a QR code to scan and pay {fixed(left)}.</span>}</p>}
             {bank.map(([name, value]) => <p key={name} className="break-words">{name}: {value}</p>)}
             {p.paymentLink && <p className="break-words">Pay online: {p.paymentLink}</p>}
           </section>

@@ -1,16 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import type { Channel, MessageSource, ParticipantProfile } from "@dealdock/core";
-import { UserCheck } from "lucide-react";
+import type { Channel, MessageSource } from "@dealdock/core";
 import { ChannelMark } from "./channel-mark";
-import { agoText, atHandle, compactCount, displayName, formatDate, pluralize } from "../../lib/format";
-import { useMinuteClock } from "../../lib/keyboard";
-import { useMoneyContext } from "../../lib/use-demo";
 import { cx } from "./cx";
-import { MoneyValue } from "./money-value";
 
-export type AvatarSize = 18 | 20 | 22 | 24 | 28 | 32 | 36 | 40 | 44 | 48 | 52 | 56 | 64 | 72 | 88;
+export type AvatarSize = 18 | 20 | 22 | 24 | 26 | 28 | 32 | 36 | 40 | 44 | 48 | 52 | 56 | 64 | 72 | 84 | 88 | 104;
 export type AvatarRing = "urgent" | "soon" | "money" | "none";
 
 /** Hue pairs keyed to a handle; v4 draws monograms as a soft tint of the second with its ink, not a saturated gradient. */
@@ -33,9 +28,13 @@ function hash(value: string): number {
   return Math.abs(h);
 }
 
+/** The hue a handle's monogram is tinted with, for a surface that should match it (a creator's plain cover). */
+export const avatarHue = (handle: string): string => GRADIENTS[hash(handle.toLowerCase()) % GRADIENTS.length]![1];
+
 function initials(handle: string, name?: string | null): string {
   const source = (name?.trim() || handle.replace(/^@/, "")).replace(/[._-]+/g, " ").trim();
-  const words = source.split(/\s+/).filter(Boolean);
+  // "Kesar & Clay" is KC: a lone symbol isn't a word.
+  const words = source.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
   const first = words[0]?.charAt(0) ?? "?";
   const second = words.length > 1 ? words[1]!.charAt(0) : "";
   return (first + second).toUpperCase();
@@ -66,7 +65,7 @@ export function Avatar({ handle, name, src, size = 40, ring = "none", verified =
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const [, hue] = GRADIENTS[hash(handle.toLowerCase()) % GRADIENTS.length]!;
+  const hue = avatarHue(handle);
   const text = initials(handle, name);
   const ringColor = ring === "none" ? null : RING[ring];
   const badge = Math.max(14, Math.round(size * 0.34));
@@ -90,7 +89,7 @@ export function Avatar({ handle, name, src, size = 40, ring = "none", verified =
           : text}
       </span>
       {channel
-        ? <ChannelMark channel={channel} size={Math.max(16, Math.round(size * 0.4))} className="absolute -bottom-1 -right-1 rounded-[30%] shadow-[0_0_0_2px_var(--dd-surface)]" />
+        ? <ChannelMark channel={channel} size={size >= 84 ? 26 : Math.max(16, Math.round(size * 0.4))} className={cx("absolute rounded-[30%] shadow-[0_0_0_2px_var(--dd-surface)]", size >= 84 ? "bottom-0.5 right-0.5" : "-bottom-1 -right-1")} />
         : verified && <VerifiedBadge size={badge} className="absolute -bottom-0.5 -right-0.5" />}
     </span>
   );
@@ -109,59 +108,4 @@ export function VerifiedBadge({ size = 14, className, title }: { size?: number; 
 const SOURCE_TEXT: Record<MessageSource, string> = { dm: "Direct message", story: "Story reply", reel: "Reel share", ad: "Ad reply", link: "Link in bio" };
 export function sourceText(source: MessageSource | null | undefined): string | null {
   return source ? SOURCE_TEXT[source] ?? null : null;
-}
-
-/**
- * Read-only sender context — never a contact record. `compact` for headers
- * (pass `titleAs="h1"` on the thread screen: the handle is the page's only
- * h1); `full` for the deal-facts panel or a sheet; `panel` for the card the
- * conversation header opens under the sender's name (a row, then the facts).
- */
-export function SenderCard({ participant, variant = "compact", source, firstMessageAt, titleAs: Title = "p", className }: {
-  participant: ParticipantProfile;
-  variant?: "compact" | "full" | "panel";
-  source?: MessageSource | null;
-  firstMessageAt?: number | null;
-  titleAs?: "h1" | "h2" | "h3" | "p";
-  className?: string;
-}) {
-  const { timezone, locale } = useMoneyContext();
-  const now = useMinuteClock();
-  const display = displayName(participant, participant.handle);
-  const facts = variant !== "compact";
-  return (
-    <div className={cx("flex min-w-0 gap-3", variant === "full" ? "flex-col items-center text-center" : variant === "panel" ? "flex-wrap items-center" : "items-center", className)}>
-      <Avatar handle={participant.handle} name={participant.name} src={participant.avatarUrl} size={variant === "full" ? 72 : variant === "panel" ? 44 : 40} verified={Boolean(participant.verified)} />
-      <div className={cx("min-w-0", variant === "full" && "flex flex-col items-center", variant === "panel" && "flex-1")}>
-        <Title className={cx("truncate text-ink", variant === "full" ? "text-title" : "text-heading")}><bdi>{display}</bdi></Title>
-        <p className="flex flex-wrap items-center gap-x-1.5 truncate text-caption text-ink-3">
-          {participant.name?.trim() && <bdi>{atHandle(participant.handle)}</bdi>}
-          {participant.followerCount !== null && <span>{participant.name?.trim() ? "· " : ""}{compactCount(participant.followerCount, locale)} followers</span>}
-        </p>
-      </div>
-      {facts && (
-        <dl className={cx("grid w-full gap-px overflow-hidden bg-hairline text-left", variant === "panel" ? "rounded-xl text-[14px] [&>div]:py-2.5" : "rounded-2xl text-body")}>
-          {participant.followsYou !== null && <Fact term="Follows you" value={participant.followsYou ? <span className="inline-flex items-center gap-1 text-ink"><UserCheck aria-hidden size={16} className="text-brand" />Yes</span> : "No"} />}
-          {sourceText(source) && <Fact term="Came from" value={sourceText(source)} />}
-          {firstMessageAt ? <Fact term="First message" value={formatDate(firstMessageAt, locale, timezone)} /> : null}
-          <Fact
-            term="Sales with you"
-            value={participant.closedDeals > 0
-              ? <span><MoneyValue minor={participant.closedTotalMinor} mode="exact" kind="confirmed" className="font-semibold" /> · {participant.closedDeals} {pluralize(participant.closedDeals, "sale")}</span>
-              : "None yet"}
-          />
-          {participant.fetchedAt && now > 0 && <Fact term="Profile" value={`Updated ${agoText(Date.parse(participant.fetchedAt), now, locale, timezone)}`} />}
-        </dl>
-      )}
-    </div>
-  );
-}
-
-function Fact({ term, value }: { term: string; value: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4 bg-surface px-4 py-3">
-      <dt className="text-ink-2">{term}</dt>
-      <dd className="text-right text-ink">{value}</dd>
-    </div>
-  );
 }

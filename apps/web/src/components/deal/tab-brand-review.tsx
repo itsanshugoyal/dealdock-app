@@ -1,16 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Eye, Link2, MessageSquareText, Share2 } from "lucide-react";
+import { Check, CircleCheck, Copy, Eye, Link2, Share2 } from "lucide-react";
 import { extraRevisionNote, reviewMessage, reviewState, type DealDeliverable, type DealDto, type PieceTab, type ReviewLinkDto } from "@dealdock/core";
-import { askAboutTerms, contactNameOf, reviewRound, weekdayDate, weekdayDay, type MoneyWordsContext } from "../../lib/deal-words";
+import { askAboutTerms, contactNameOf, daysFrom, reviewRound, weekdayDate, weekdayDay, type MoneyWordsContext } from "../../lib/deal-words";
 import { deliverableName } from "../../lib/deals";
 import { pluralize } from "../../lib/format";
 import { appStore, useFeature } from "../../lib/use-demo";
 import { copyText, reviewUrl, ReviewSheet } from "../brand-review";
 import { Button } from "../ui/button";
+import { cx } from "../ui/cx";
 import { toastAction } from "../ui/toast";
+import { Avatar } from "../ui/sender";
 import { BrandApprovedButton } from "./brand-approved";
+import { CoverTile } from "./cover-tile";
 
 const ordinal = (n: number) => (n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`);
 
@@ -51,13 +54,13 @@ export function TabBrandReview({ deal, item, now, ctx, onTab }: { deal: DealDto;
       const when = item.approvedAt ?? link?.decidedAt ?? null;
       const round = state === "approved" && link ? link.round : null;
       return (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-review-tint px-4 py-3">
-          <Check aria-hidden size={20} className="shrink-0 text-review" />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-review-tint px-4 py-3">
+          <CircleCheck aria-hidden size={18} className="shrink-0 text-review" />
           <div className="min-w-0 flex-1 basis-56">
-            <p className="text-[16px] font-semibold text-review">Approved by {by}{round ? ` · round ${round}` : ""}</p>
-            <p className="text-[14px] text-ink-2">{when ? `${weekdayDate(when, locale, ctx.timeZone)} · ` : ""}{via}{state === "approved" && link?.decisionNote ? <> · “{link.decisionNote}”</> : null}</p>
+            <p className="text-[14.5px] font-[650] leading-5 text-review">Approved by {by}{round ? ` · round ${round}` : ""}</p>
+            <p className="text-[12.5px] leading-[18px] text-ink-2">{when ? `${weekdayDate(when, locale, ctx.timeZone)} · ` : ""}{via}{state === "approved" && link?.decisionNote ? <> · “{link.decisionNote}”</> : null}</p>
           </div>
-          {item.status === "approved" && <button type="button" onClick={() => onTab("post")} className="dd-press text-[14px] font-semibold text-review hover:underline">Before you post →</button>}
+          {item.status === "approved" && <button type="button" onClick={() => onTab("post")} className="dd-press dd-hit text-[13px] font-semibold text-brand hover:text-brand-strong">Before you post →</button>}
         </div>
       );
     }
@@ -72,10 +75,10 @@ export function TabBrandReview({ deal, item, now, ctx, onTab }: { deal: DealDto;
     }
     if (!link || state === "expired") {
       return (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-edge px-4 py-6 text-center">
+        <div className="flex flex-col items-center gap-2 rounded-xl bg-inset/45 px-4 py-6 text-center shadow-[inset_0_0_0_1px_var(--dd-border)]">
           <Share2 aria-hidden size={20} className="text-ink-2" />
-          <p className="text-[16px] font-semibold text-ink">{state === "expired" ? `The link to ${who} expired without an answer` : `Share ${name}'s draft with ${who}`}</p>
-          <p className="max-w-[46ch] text-[14px] text-ink-2">Paste a link to the draft (Drive, Dropbox, Frame.io). DealDock makes a private review link for you to copy.</p>
+          <p className="text-[14.5px] font-[650] text-ink">{state === "expired" ? `The link to ${who} expired without an answer` : `Share ${name}'s draft with ${who}`}</p>
+          <p className="max-w-[52ch] text-[13px] leading-5 text-ink-2">Paste a link to the draft (Drive, Dropbox, Frame.io). DealDock makes a private review link for you to copy.</p>
           <div className="mt-1 flex flex-wrap justify-center gap-2">
             <Button variant="primary" icon={Link2} onClick={() => setSharing(state === "expired" ? link!.round + 1 : 1)}>{state === "expired" ? "Make a new link" : "Paste a link"}</Button>
             <BrandApprovedButton deal={deal} item={item} />
@@ -84,46 +87,68 @@ export function TabBrandReview({ deal, item, now, ctx, onTab }: { deal: DealDto;
         </div>
       );
     }
-    if (state === "changes") {
-      return (
-        <div className="rounded-2xl bg-inset px-4 py-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p className="min-w-0 flex-1 basis-56 text-[15px] font-semibold text-ink">Round {link.round} · {link.decidedBy ?? who} asked for changes{link.decidedAt && <span className="font-normal text-ink-3"> · {day(link.decidedAt)}</span>}</p>
-            <BrandApprovedButton deal={deal} item={item} />
-            <Button variant="primary" icon={Share2} onClick={() => setSharing(link.round + 1)}>Share v{link.round + 1}</Button>
-          </div>
-          {link.decisionNote && <p className="mt-2 rounded-xl bg-surface px-3 py-2 text-[14px] text-ink">“{link.decisionNote}”</p>}
-          <p className="mt-2 text-caption text-ink-3">Fix them in your editor, then share v{link.round + 1}. Nothing is sent from here.</p>
-        </div>
-      );
-    }
+    // Out with the brand, or back with changes: the draft beside every round, newest first (06, 08 · C2, C3).
+    const heading = state === "changes"
+      ? <>Round {link.round} · {link.decidedBy?.split(/\s+/)[0] ?? who} asked for changes{link.decidedAt && <span className="font-normal text-ink-3"> · {day(link.decidedAt)}</span>}</>
+      : <>Round {link.round}<span className="font-normal text-ink-3"> · shared {day(link.createdAt)} on a private link</span></>;
+    const waited = Math.max(0, daysFrom(ctx.now, Date.parse(link.createdAt), ctx.timeZone));
     return (
-      <div className="rounded-2xl bg-review-tint px-4 py-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Link2 aria-hidden size={20} className="shrink-0 text-review" />
-          <div className="min-w-0 flex-1 basis-56">
-            <p className="text-[16px] font-semibold text-ink">Review link ready · v{link.round}</p>
-            <p data-testid="review-url" data-url={reviewUrl(link.token)} className="truncate text-[14px] text-ink-2">{reviewUrl(link.token).replace(/^https?:\/\//, "")} · open until {weekdayDay(link.expiresAt, locale, ctx.timeZone)}</p>
+      <div className="grid gap-4 sm:grid-cols-[112px_minmax(0,1fr)]">
+        <a href={link.draftUrl} target="_blank" rel="noreferrer" aria-label={`Open the draft of ${name}, v${link.round}`} className="dd-press max-sm:hidden"><CoverTile item={item} index={Math.max(0, deal.terms.deliverables.indexOf(item))} seed={deal.id} size={112} title={name} corner={`v${link.round}`} /></a>
+        <div className="min-w-0 self-start rounded-xl shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+            <p className="min-w-0 flex-1 basis-52 text-[13.5px] font-[650] leading-5 text-ink">{heading}</p>
+            {state !== "changes" && <Button size="sm" variant="secondary" icon={Copy} onClick={() => void copyText(reviewMessage(name, reviewUrl(link.token), link.round), "Link copied. Paste it to " + who + "; DealDock doesn't send it.")}>Copy link</Button>}
+            <BrandApprovedButton deal={deal} item={item} small />
+            {state === "changes" && <Button size="sm" variant="primary" icon={Share2} onClick={() => setSharing(link.round + 1)}>Share v{link.round + 1}</Button>}
           </div>
-          <BrandApprovedButton deal={deal} item={item} />
-          <Button variant="primary" icon={Copy} onClick={() => void copyText(reviewMessage(name, reviewUrl(link.token), link.round), "Link copied. Paste it to " + who + "; DealDock doesn't send it.")}>Copy link</Button>
+          <ul aria-label="Every round, newest first">
+            {links.map((entry, place) => {
+              const open = place === 0 && state !== "changes";
+              const by = entry.decidedBy?.trim().split(/\s+/)[0] ?? who;
+              return (
+                <li key={entry.id} className="grid grid-cols-[30px_minmax(0,1fr)] gap-2.5 border-t border-hairline px-3 py-2.5">
+                  <span className={cx("flex h-[22px] items-center justify-center rounded-md text-[11.5px] font-bold", open ? "bg-review text-white" : "bg-inset text-ink-2")}>v{entry.round}</span>
+                  <div className="min-w-0 text-[13px] leading-5">
+                    {open ? (
+                      <>
+                        <p className="text-ink-3"><b className="font-[650] text-ink">Waiting for {who}</b> · {waited === 0 ? "since today" : `${waited} ${pluralize(waited, "day")} so far`} · link open until {weekdayDay(entry.expiresAt, locale, ctx.timeZone)}</p>
+                        {entry.note && <p className="text-[12.5px] text-ink-3">Your note: &ldquo;<bdi>{entry.note}</bdi>&rdquo;</p>}
+                        <p data-testid="review-url" data-url={reviewUrl(entry.token)} className="truncate text-[12.5px] text-ink-3">{reviewUrl(entry.token).replace(/^https?:\/\//, "")}</p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-ink-3"><b className="font-[650] text-ink">{entry.status === "changes" ? `${by} asked for changes` : entry.status === "approved" ? `${by} approved it` : "Replaced by a newer draft"}</b>{entry.decidedAt ? ` · ${day(entry.decidedAt)}` : ""}, on the draft shared {weekdayDay(entry.createdAt, locale, ctx.timeZone)}</p>
+                        {entry.decisionNote && (
+                          <p className="mt-1.5 flex items-start gap-2">
+                            <Avatar handle={deal.counterpartyHandle} name={by} size={22} />
+                            <span className="min-w-0 rounded-[10px] bg-inset px-2.5 py-1.5 text-[12.8px] text-ink"><bdi>{entry.decisionNote}</bdi>{place > 0 && <span className="ml-2 inline-flex items-center gap-1 whitespace-nowrap text-[11.8px] font-semibold text-ink-3"><Check aria-hidden size={11} />v{links[0]!.round} sent since</span>}</span>
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="flex flex-wrap items-center gap-x-3 border-t border-hairline px-3 py-2.5 text-[12.5px] leading-[18px] text-ink-3">
+            {state === "changes" ? <>Fix them in your editor, then share v{link.round + 1}. Nothing is sent from here.</> : <>Paste the link to {who} in your chat or email. Their answer shows here and in History.<button type="button" disabled={busy} onClick={() => void turnOff()} className="dd-press dd-hit font-semibold text-ink-2 hover:text-danger">Turn off link</button></>}
+          </p>
         </div>
-        <p className="mt-2 flex flex-wrap items-center gap-x-3 text-[14px] text-ink-2">
-          Paste it to {who} in your chat or email. When they open it, approve or leave notes, it shows here and in History.
-          <button type="button" disabled={busy} onClick={() => void turnOff()} className="dd-press text-label font-semibold text-ink-3 hover:text-danger">Turn off link</button>
-        </p>
       </div>
     );
   })();
+
 
   return (
     <div className="flex flex-col gap-3" data-testid="tab-review">
       {body}
       {on && over && state === "changes" && !anyway && (
-        <div className="rounded-2xl bg-waiting-tint px-4 py-3" data-testid="rounds-over">
-          <p className="text-eyebrow uppercase tracking-[0.08em] text-waiting">When rounds run over</p>
-          <p className="mt-1 text-[16px] font-semibold text-ink">{who} asked for a {ordinal(used)} round on {name}</p>
-          <p className="mt-1 text-[14px] text-ink-2">You agreed {included} {pluralize(included!, "round")}. Extra rounds are usually paid.</p>
+        <div className="rounded-xl bg-[color-mix(in_oklab,var(--dd-waiting-tint)_45%,var(--dd-surface))] px-4 py-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--dd-hero-waiting)_45%,transparent)]" data-testid="rounds-over">
+          <p className="text-eyebrow uppercase text-waiting">When rounds run over</p>
+          <p className="mt-1 text-[14.5px] font-[650] text-ink">{who} asked for a {ordinal(used)} round on {name}</p>
+          <p className="mt-1 text-[13px] leading-5 text-ink-2">You agreed {included} {pluralize(included!, "round")}. Extra rounds are usually paid.</p>
           <p className="mt-2 rounded-xl bg-surface px-3 py-2 text-[14px] text-ink">“{extraRevisionNote(name, used, included!)}”</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Button variant="primary" icon={Copy} onClick={() => void copyText(extraRevisionNote(name, used, included!), "Note copied. Paste it in your reply.")}>Copy note</Button>
@@ -133,12 +158,12 @@ export function TabBrandReview({ deal, item, now, ctx, onTab }: { deal: DealDto;
         </div>
       )}
       {notAgreed && (used > 0 || reviewRound(deal, item.id) > 0) && (
-        <p className="rounded-2xl border border-hairline px-4 py-3 text-[14px] text-ink-2">
+        <p className="rounded-xl px-3 py-2.5 text-[13px] leading-5 text-ink-2 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
           Revisions: <b className="font-semibold text-waiting">not agreed</b> · {used} used
-          <button type="button" onClick={() => void copyText(askAboutTerms(["revisions"], deal, contactNameOf(deal)), "Question copied. Paste it in your reply.")} className="dd-press mt-1 flex items-center gap-1.5 font-semibold text-waiting hover:underline"><MessageSquareText aria-hidden size={14} />Copy a question to agree a number</button>
+          <button type="button" onClick={() => void copyText(askAboutTerms(["revisions"], deal, contactNameOf(deal)), "Question copied. Paste it in your reply.")} className="dd-press dd-hit ml-3 inline-flex items-center gap-1.5 font-semibold text-brand hover:text-brand-strong"><Copy aria-hidden size={13} />Copy a question to agree a number</button>
         </p>
       )}
-      {links.length > 1 && (
+      {approved && links.length > 1 && (
         <ul aria-label="Earlier rounds" className="flex flex-col gap-1.5">
           {links.slice(1).map((entry) => (
             <li key={entry.id} className="flex flex-wrap items-baseline gap-x-2 text-[14px] text-ink-2">

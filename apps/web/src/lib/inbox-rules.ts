@@ -1,5 +1,5 @@
 import { formatMoneyCompact, formatMoneyExact, type ApprovalSignal, type CurrencyCode, type DealDto, type PaymentHintDto } from "@dealdock/core";
-import { byValueDesc, needsYou } from "./format";
+import { atHandle, byValueDesc, followUpDue, isWaiting, labelText, needsYou } from "./format";
 import type { DemoThread } from "./types";
 
 /**
@@ -109,6 +109,8 @@ export interface SystemLine {
   at: number;
   text: string;
   tone: "neutral" | "money";
+  /** When it happened isn't recorded: shown last, with no time. */
+  undated?: boolean;
 }
 
 /**
@@ -127,8 +129,72 @@ export function systemLines(thread: Pick<DemoThread, "state" | "waitingSince" | 
       const tds = deal.tdsMinor ? ` · ${formatMoneyExact(deal.tdsMinor, ctx)} TDS held` : "";
       lines.push({ at: paidAt, text: `Marked paid · ${formatMoneyExact(gross, ctx)}${tds}`, tone: "money" });
     }
+    const cancelledAt = deal.stage === "cancelled" && deal.cancelledAt ? Date.parse(deal.cancelledAt) : NaN;
+    if (Number.isFinite(cancelledAt)) lines.push({ at: cancelledAt, text: "Deal cancelled · nothing owed", tone: "neutral" });
   }
   if (thread.state === "waiting" && thread.waitingSince) lines.push({ at: thread.waitingSince, text: "You moved this to Waiting", tone: "neutral" });
-  if (thread.state === "closed") lines.push({ at: thread.lastMessageAt + 1, text: "Conversation closed", tone: "neutral" });
+  // The app doesn't keep when a conversation was closed, so it comes after everything else and says no time.
+  if (thread.state === "closed") lines.push({ at: Math.max(thread.lastMessageAt, ...lines.map((line) => line.at)) + 1, text: "Conversation closed", tone: "neutral", undated: true });
   return lines.sort((a, b) => a.at - b.at);
+}
+
+/** "45m", "2h", "2h 10m". */
+function replyTime(minutes: number): string {
+  const value = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(value / 60);
+  const rest = value % 60;
+  return hours === 0 ? `${value}m` : rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
+}
+
+/**
+ * Reply speed, said once when the Inbox is caught up (it was Revenue's This week card): this week's median first
+ * reply and how it moved since last week. Null without a reply this week; no comparison without one last week.
+ */
+export function replySpeedWords(speed: { medianFirstReplyMinutes: number | null; prevMedianFirstReplyMinutes: number | null } | null | undefined): string | null {
+  const now = speed?.medianFirstReplyMinutes;
+  if (now == null) return null;
+  const start = `This week you usually reply in ${replyTime(now)}`;
+  const before = speed?.prevMedianFirstReplyMinutes;
+  if (before == null) return `${start}.`;
+  const moved = Math.round(before) - Math.round(now);
+  return moved === 0 ? `${start}, the same as last week.` : `${start}, ${replyTime(Math.abs(moved))} ${moved > 0 ? "faster" : "slower"} than last week.`;
+}
+
+/** Where a search result is listed, said on its row: a search covers every view, so the row says which one it came from. */
+export function viewWords(thread: DemoThread): string {
+  if (thread.routedTo === "review_queue") return "Check";
+  if (thread.state === "closed") return "Closed";
+  if (followUpDue(thread)) return "Follow-up";
+  if (isWaiting(thread)) return "Waiting";
+  if (needsYou(thread)) return "Needs you";
+  // In no tab: answered and still open, or not about money (a fan, a friend).
+  return thread.unreplied && thread.topLabel ? labelText(thread.topLabel) : "Replied";
+}
+
+/**
+ * The Inbox's search (design guide 02 · C): names, handles, subjects and the latest message, in every view. Conversations
+ * whose name or handle matches come first; then the newest.
+ */
+export function searchThreads(threads: readonly DemoThread[], query: string): DemoThread[] {
+  const needle = query.trim().replace(/^@/, "").toLowerCase();
+  if (!needle) return [];
+  const has = (value: string | null | undefined) => Boolean(value?.toLowerCase().includes(needle));
+  const named = (thread: DemoThread) => has(thread.participant.name) || has(atHandle(thread.handle));
+  const seen = new Set<string>();
+  return threads
+    .filter((thread) => { if (seen.has(thread.id)) return false; seen.add(thread.id); return named(thread) || has(thread.subject) || has(thread.preview); })
+    .sort((a, b) => Number(named(b)) - Number(named(a)) || b.lastMessageAt - a.lastMessageAt);
+}
+
+/** The matched words in a line, to be marked; a match far along a message starts the line just before it. Null when there is none. */
+export function markMatch(text: string, query: string, lead = 24): { before: string; match: string; after: string } | null {
+  const needle = query.trim().replace(/^@/, "").toLowerCase();
+  const at = needle ? text.toLowerCase().indexOf(needle) : -1;
+  if (at < 0) return null;
+  let from = 0;
+  if (at > lead) {
+    const space = text.indexOf(" ", at - lead);
+    from = space >= 0 && space < at ? space + 1 : at;
+  }
+  return { before: `${from > 0 ? "\u2026" : ""}${text.slice(from, at)}`, match: text.slice(at, at + needle.length), after: text.slice(at + needle.length) };
 }

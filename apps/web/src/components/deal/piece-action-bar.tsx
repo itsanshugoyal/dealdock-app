@@ -39,7 +39,7 @@ export function PieceActionBar({ deal, item, ctx, taxPercent, visible, onOpenPie
   const invoices = useFeature("invoices");
   const brandReview = useFeature("brandReview");
   const { run, sheets } = useNextUpActions(deal, ctx, { onOpenPiece });
-  const row = nextUpRows(deal, nextUp(deal, ctx.now, { invoices, brandReview }), { now: ctx.now, timeZone: ctx.timeZone, locale: ctx.locale, money: ctx.money, taxPercent, brandReview })
+  const row = nextUpRows(deal, nextUp(deal, ctx.now, { invoices, brandReview, timeZone: ctx.timeZone }), { now: ctx.now, timeZone: ctx.timeZone, locale: ctx.locale, money: ctx.money, taxPercent, brandReview })
     .find((entry) => entry.pieceId === item.id && entry.kind !== "nothing" && entry.action);
   const withBrand = pieceStage(deal, item) === "with_brand";
   if (!row?.action && !withBrand) return null;

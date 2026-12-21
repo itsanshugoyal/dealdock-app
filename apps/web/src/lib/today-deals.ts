@@ -1,4 +1,4 @@
-import { dealOwedMinor, isDealOpen, isDealOverdue, isMoneyLate, lateInvoices, nextUp, type DealDto, type InvoiceDto, type NextUpItem } from "@dealdock/core";
+import { dealOwedMinor, isDealOpen, isDealOverdue, isMoneyLate, isMoneyOpen, lateInvoices, nextUp, type DealDto, type InvoiceDto, type NextUpItem } from "@dealdock/core";
 import { contactNameOf, daysFrom, shortPieceName } from "./deal-words";
 import { dealWith } from "./deals";
 import { REMINDED_DAYS, remindedRecently } from "./docky-brief";
@@ -17,8 +17,8 @@ const DAY = 86_400_000;
 /** The brand as the Deals home names it: the name on the deal, else who it is with. */
 export const brandOf = (deal: DealDto): string => deal.counterpartyName?.trim() || dealWith(deal);
 
-/** A fee-less (gifted) deal with nothing invoiced owes nothing and never shows as money. */
-const owesMoney = (deal: DealDto) => deal.stage !== "cancelled" && (deal.amountMinor > 0 || (deal.invoices ?? []).some((invoice) => invoice.status !== "void"));
+/** A fee-less (gifted) deal with nothing invoiced owes nothing and never shows as money. A cancelled deal owes only an invoice kept open. */
+const owesMoney = (deal: DealDto) => isMoneyOpen(deal) && (deal.amountMinor > 0 || (deal.invoices ?? []).some((invoice) => invoice.status !== "void"));
 
 /**
  * Late payments, oldest due first. With invoices on, each late invoice is one payment (an invoice part
@@ -29,7 +29,7 @@ export function latePayments(deals: readonly DealDto[], now: number, opts: { inv
   const out: LatePayment[] = [];
   const days = (dueAt: string) => Math.max(1, -daysFrom(dueAt, now, opts.timeZone));
   for (const deal of deals) {
-    if (!owesMoney(deal) || !isDealOpen(deal)) continue;
+    if (!owesMoney(deal)) continue;
     if (opts.invoices) {
       for (const invoice of lateInvoices(deal, now)) {
         out.push({ deal, invoice, owedMinor: Math.max(0, invoice.totalMinor - (invoice.paidGrossMinor ?? 0)), dueAt: invoice.dueAt, daysLate: days(invoice.dueAt) });
@@ -74,7 +74,7 @@ export interface DealTodo { deal: DealDto; item: NextUpItem }
  * post): the one with the earliest date, then the lowest rank. Null when none. The caller passes no deals
  * when dealsWorkspace is off. Gifted and cancelled deals never count.
  */
-export function dealTodoForTonight(deals: readonly DealDto[], now: number, flags: { invoices: boolean; brandReview: boolean }): DealTodo | null {
+export function dealTodoForTonight(deals: readonly DealDto[], now: number, flags: { invoices: boolean; brandReview: boolean; timeZone?: string }): DealTodo | null {
   let best: DealTodo | null = null;
   const at = (todo: DealTodo) => (todo.item.at ? Date.parse(todo.item.at) : Infinity);
   for (const deal of deals) {

@@ -21,8 +21,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
   "on-hero": "bg-on-hero/10 text-on-hero hover:bg-on-hero/15",
 };
 const SIZES: Record<ButtonSize, string> = {
-  sm: "h-8 gap-1.5 rounded-md px-3 text-label font-semibold dd-hit",
-  md: "h-10 gap-2 rounded-lg px-4 text-button max-md:h-11",
+  sm: "h-8 gap-1.5 rounded-[9px] px-[11px] text-label font-semibold dd-hit",
+  md: "h-9 gap-1.5 rounded-lg px-3.5 text-button max-md:h-11 max-md:px-4",
   lg: "h-12 gap-2 rounded-xl px-5 text-button",
 };
 

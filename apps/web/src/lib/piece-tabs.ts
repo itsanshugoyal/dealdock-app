@@ -6,7 +6,7 @@ export interface PieceTabLabel {
   id: PieceTab;
   label: string;
   /** The small pill beside the label: state in words; amber when something inside needs you. */
-  pill: { text: string; tone: "neutral" | "waiting" | "money" } | null;
+  pill: { text: string; tone: "neutral" | "waiting" | "money" | "review" } | null;
 }
 
 /**
@@ -23,11 +23,11 @@ export function pieceTabLabels(deal: DealDto, item: DealDeliverable, ctx: { now:
   // With brandReview off there are no review links and no Brand review tab; a piece the creator has marked as with the
   // brand keeps a plain "Approval" tab, where "Brand approved" is marked by hand.
   if (isContentDeliverable(item) && !brandReview) {
-    if (stage === "with_brand" || approved) tabs.push({ id: "review", label: "Approval", pill: approved ? { text: "approved", tone: "neutral" } : { text: "waiting", tone: "waiting" } });
+    if (stage === "with_brand" || approved) tabs.push({ id: "review", label: "Approval", pill: approved ? { text: "approved", tone: "neutral" } : { text: "waiting", tone: "review" } });
   } else if (isContentDeliverable(item)) {
     const pill = approved ? { text: "approved", tone: "neutral" as const }
       : link?.status === "changes" ? { text: "changes asked", tone: "waiting" as const }
-      : link?.status === "open" || stage === "with_brand" ? { text: "waiting", tone: "waiting" as const }
+      : link?.status === "open" || stage === "with_brand" ? { text: "waiting", tone: "review" as const }
       : { text: "not shared", tone: "neutral" as const };
     tabs.push({ id: "review", label: "Brand review", pill });
   }
@@ -51,6 +51,8 @@ export function pieceTabLabels(deal: DealDto, item: DealDeliverable, ctx: { now:
       label: "Results",
       pill: item.status === "results" ? { text: "sent", tone: "neutral" }
         : live && due ? { text: `due ${weekdayDay(due, locale, ctx.timeZone).split(" ")[0]}`, tone: Date.parse(due) < ctx.now ? "waiting" : "neutral" }
+        // Live with no post date known (marked live by hand): the numbers can be added now.
+        : live ? { text: "to add", tone: "neutral" }
         : item.goLiveAt ? { text: `after ${weekdayDay(item.goLiveAt, locale, ctx.timeZone)}`, tone: "neutral" }
         : { text: "after it's live", tone: "neutral" },
     });

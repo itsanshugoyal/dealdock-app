@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nextUp } from "@dealdock/core";
 import { NOW, TZ, expo, invoice, ist, piece, review } from "./expo-fixture";
-import { nextUpRows } from "../src/lib/next-up-rows";
+import { cancelledRows, nextUpRows } from "../src/lib/next-up-rows";
 
 const ON = { invoices: true, brandReview: true };
 const ctx = { now: NOW, timeZone: TZ, money: { currency: "INR" as const, locale: "en-IN" }, taxPercent: 18 };
@@ -37,15 +37,35 @@ describe("Next up in words", () => {
     expect(found).toMatchObject({ title: "Invoice the 30% advance", detail: "₹28,320 with GST · terms say before work starts", action: { id: "create_invoice", label: "Create invoice" } });
   });
 
-  it("with nothing to do it says what happens next, and offers a pitch once paid", () => {
-    const quiet = expo({ reviews: [], terms: { ...expo().terms, deliverables: [piece({ id: "s", label: "Stage session", status: "posted", done: true })] } });
-    expect(rows(quiet)[0]).toMatchObject({ kind: "nothing", detail: "Next: Waiting for the money to arrive".replace("Next: ", ""), action: null });
-    const paid = expo({ stage: "paid", invoices: [invoice({ id: "a", status: "paid", subtotalMinor: 8_000_000, totalMinor: 9_440_000 })], terms: { ...expo().terms, deliverables: [piece({ id: "s", label: "Stage session", status: "posted", done: true })] } });
-    expect(rows(paid)[0]).toMatchObject({ kind: "nothing", title: "Nothing to do right now", action: { id: "pitch", label: "Pitch again" } });
+  it("a cancelled deal with its invoice kept open says what's still due, then asks for a reminder once it's late", () => {
+    const kept = expo({ stage: "cancelled" });
+    expect(cancelledRows(kept, nextUp(kept, NOW, ON), ctx)).toMatchObject([{ kind: "nothing", eyebrow: "CANCELLED", title: "₹66,080 is still due Tue 29 Dec", detail: "You kept DM-2026-27-003 open. Today reminds you if it's late.", action: null }]);
+    const later = Date.parse("2026-12-31T04:30:00Z");
+    expect(cancelledRows(kept, nextUp(kept, later, ON), { ...ctx, now: later })).toMatchObject([{ kind: "payment_late", title: "Payment is 2 days late", action: { id: "reminder" } }]);
   });
 
-  it("a cancelled deal has no rows", () => {
+  it("offers the invoice's link while money is due and nothing else is asked, only with invoiceLinks on", () => {
+    const quiet = expo({ reviews: [], terms: { ...expo().terms, deliverables: [piece({ id: "s", label: "Stage session", status: "posted", done: true })] } });
+    const [row] = nextUpRows(quiet, nextUp(quiet, NOW, ON), { ...ctx, invoiceLinks: true });
+    expect(row).toMatchObject({ kind: "nothing", invoiceId: quiet.invoices![1]!.id, action: { id: "copy_invoice_link", label: "Copy invoice link" } });
+    expect(rows(quiet)[0]!.action).toBeNull();
+  });
+
+  it("with nothing to do it says what happens next (07 · B8), and what the deal came to once paid (07 · B11)", () => {
+    const done = { ...expo().terms, deliverables: [piece({ id: "s", label: "Stage session", status: "posted", done: true })] };
+    const quiet = expo({ reviews: [], terms: done });
+    expect(rows(quiet)[0]).toMatchObject({ kind: "nothing", eyebrow: "NOTHING TO DO", title: "₹66,080 is due Tue 29 Dec", detail: "Today reminds you if it's late.", action: null });
+    const uninvoiced = expo({ reviews: [], invoices: [], terms: done });
+    // With invoices off nothing asks for one, so the row only says what's next.
+    expect(nextUpRows(uninvoiced, nextUp(uninvoiced, NOW, { invoices: false, brandReview: true }), ctx)[0]).toMatchObject({ kind: "nothing", eyebrow: "NOTHING TO DO", title: "Nothing to do right now", action: null });
+    const paid = expo({ stage: "paid", paidAt: ist("2027-01-04"), invoices: [invoice({ id: "a", status: "paid", subtotalMinor: 8_000_000, totalMinor: 9_440_000 })], terms: done });
+    expect(rows(paid)[0]).toMatchObject({ kind: "nothing", eyebrow: "ALL DONE", title: "Nothing left on this deal", detail: "Earned ₹80,000 · 1 piece · 39 days from yes to paid", action: { id: "pitch", label: "Pitch again" } });
+  });
+
+  it("a cancelled deal has no to-dos; the deal page shows one quiet row with a pitch (07 · B12)", () => {
     expect(rows(expo({ stage: "cancelled" }))).toEqual([]);
+    const voided = expo({ stage: "cancelled", invoices: [expo().invoices![0]!, { ...expo().invoices![1]!, status: "void" }] });
+    expect(cancelledRows(voided, nextUp(voided, NOW, ON), ctx)).toMatchObject([{ kind: "nothing", eyebrow: "CANCELLED", title: "Nothing to do on this deal", action: { id: "pitch", label: "Pitch again" } }]);
   });
 });
 

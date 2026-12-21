@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dealMoneyFact, type DealDto } from "@dealdock/core";
 import { NOW, TZ, ctx, expo, invoice, ist, piece } from "./expo-fixture";
-import { agreedWords, askAboutTerms, contactNameOf, dateChipWords, inDaysWords, moneyHeadline, moneyLineWords, openTerms, partArrivedWords, pieceFacts, pieceFactsWords, weekdayDateTime } from "../src/lib/deal-words";
+import { agreedWords, askAboutTerms, contactNameOf, dateChipWords, inDaysWords, moneyHeadline, moneyLineWords, nextPostWords, openTerms, partArrivedWords, pieceFacts, pieceFactsWords, weekdayDateTime } from "../src/lib/deal-words";
 
 describe("date chips", () => {
   it("say before, by, on and how late", () => {
@@ -77,6 +77,11 @@ describe("the money line", () => {
     const cancelled = expo({ stage: "cancelled", invoices: [expo().invoices![0]!, invoice({ ...expo().invoices![1]!, status: "void", voidedAt: ist("2026-12-15") })] });
     expect(head(cancelled)).toEqual({ amountMinor: 2_832_000, text: "₹28,320", of: "paid · kept" });
     expect(line(cancelled)).toBe("₹66,080 voided · DM-2026-27-003");
+    // Its invoice kept open: still owed, and late once its day passes.
+    const kept = expo({ stage: "cancelled" });
+    expect(head(kept)).toEqual({ amountMinor: 2_832_000, text: "₹28,320", of: "paid of ₹94,400" });
+    expect(line(kept)).toBe("₹66,080 still owed on DM-2026-27-003 · due Tue 29 Dec");
+    expect(line(kept, Date.parse("2026-12-31T04:30:00Z"))).toBe("₹66,080 still owed on DM-2026-27-003 · 2 days late");
   });
 });
 
@@ -115,7 +120,7 @@ describe("what was agreed", () => {
 
 import { nextUp } from "@dealdock/core";
 import { nextUpRows, nextUpSummary } from "../src/lib/next-up-rows";
-import { pieceResultsText, piecesSummary } from "../src/lib/deal-words";
+import { labelKind, pieceResultsText, pieceStateWords, piecesSummary } from "../src/lib/deal-words";
 
 describe("pieces in a sentence", () => {
   it("says each piece's stage in the guide's words, the ones that need you first", () => {
@@ -125,6 +130,30 @@ describe("pieces in a sentence", () => {
       "Reel 1 is live, with results due Friday.",
       "The stage session is done.",
     ]);
+  });
+
+  it("agrees with a plural piece: “The 2 stories are live”", () => {
+    const deal = expo({ reviews: [], terms: { ...expo().terms, deliverables: [piece({ id: "st", label: "2 stories", format: "story", status: "posted", postedAt: ist("2026-12-15") })] } });
+    expect(piecesSummary(deal, NOW, { timeZone: TZ }).map((sentence) => `${sentence.name} ${sentence.rest}`)).toEqual(["The 2 stories are live, with results due Tuesday."]);
+  });
+
+  it("on a cancelled deal, a piece that hadn't gone live was dropped and asks nothing (08 · A8)", () => {
+    const deal = expo({ stage: "cancelled" });
+    expect(nextPostWords(expo(), NOW, { timeZone: TZ })?.pieceId).toBe("reel2");
+    expect(nextPostWords(deal, NOW, { timeZone: TZ })).toBeNull();
+    const words = Object.fromEntries(deal.terms.deliverables.map((item) => [item.label, pieceStateWords(deal, item, NOW, { timeZone: TZ }).text]));
+    expect(words["Reel 2"]).toBe("Dropped · deal cancelled");
+    expect(words["Reel 1"]).toMatch(/^Live/);
+    expect(piecesSummary(deal, NOW, { timeZone: TZ }).map((sentence) => `${sentence.name} ${sentence.rest}`)).toContain("Reel 2 was dropped when the deal was cancelled.");
+  });
+});
+
+describe("a piece's kind from its label", () => {
+  it("reads stories as stories, not as a session", () => {
+    expect(labelKind("2 stories")).toBe("story");
+    expect(labelKind("Story")).toBe("story");
+    expect(labelKind("Reel 1 · Stage highlights")).toBe("reel");
+    expect(labelKind("Stage session")).toBe("");
   });
 });
 
@@ -214,10 +243,10 @@ describe("Mark paid maths", () => {
     expect(markPaidCheck(open, 6_048_000, 560_000, ctx)).toEqual({ kind: "match", text: "₹60,480 + ₹5,600 TDS = ₹66,080, the whole invoice", remainingMinor: 6_608_000 });
   });
   it("is short when less arrived, and says by how much", () => {
-    expect(markPaidCheck(open, 3_000_000, 0, ctx)).toEqual({ kind: "short", text: "₹36,080 short of the invoice", shortMinor: 3_608_000, remainingMinor: 6_608_000 });
+    expect(markPaidCheck(open, 3_000_000, 0, ctx)).toEqual({ kind: "short", text: "₹30,000 arrived. ₹36,080 is still owed", shortMinor: 3_608_000, remainingMinor: 6_608_000 });
   });
   it("measures against what is still owed after a part payment", () => {
-    expect(markPaidCheck({ totalMinor: 6_608_000, paidGrossMinor: 3_000_000 }, 3_608_000, null, ctx).kind).toBe("match");
+    expect(markPaidCheck({ totalMinor: 6_608_000, paidGrossMinor: 3_000_000 }, 3_608_000, null, ctx)).toMatchObject({ kind: "match", text: "₹36,080, the rest of the invoice" });
   });
   it("warns when more than the invoice asks, and stays quiet with nothing typed", () => {
     expect(markPaidCheck(open, 7_000_000, null, ctx)).toMatchObject({ kind: "over", overMinor: 392_000 });

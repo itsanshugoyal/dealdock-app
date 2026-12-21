@@ -6,7 +6,7 @@ import type { DemoThread, RosterRow } from "../src/lib/types";
 const NOW = Date.parse("2026-12-14T09:00:00.000Z");
 const row = (igAccountId: string, handle: string, patch: Partial<RosterRow> = {}): RosterRow => ({ igAccountId, handle, status: "active", mtdRecoveredMinor: 0, unreadHighPriority: 0, reviewQueueSize: 0, ...patch });
 const thread = (igAccountId: string, low: number) => ({ id: `t-${igAccountId}-${low}`, igAccountId, routedTo: "inbox", state: "open", unreplied: true, topLabel: "brand_deal", estValueMinMinor: low, estValueMaxMinor: low * 2 }) as unknown as DemoThread;
-const deal = (igAccountId: string, amountMinor: number) => ({ id: `d-${igAccountId}`, igAccountId, stage: "agreed", amountMinor, receivedMinor: null, tdsMinor: null, dueAt: null, invoices: [], terms: { deliverables: [{ id: "a", label: "1 reel", done: false, dueAt: "2026-12-16T00:00:00.000Z" }] } }) as unknown as DealDto;
+const deal = (igAccountId: string, amountMinor: number) => ({ id: `d-${igAccountId}`, igAccountId, stage: "invoiced", amountMinor, receivedMinor: null, tdsMinor: null, dueAt: null, invoices: [], terms: { deliverables: [{ id: "a", label: "1 reel", done: false, dueAt: "2026-12-16T00:00:00.000Z" }] } }) as unknown as DealDto;
 
 describe("All creators' table", () => {
   const rows = [row("a", "diya.moves", { mtdRecoveredMinor: 300 }), row("b", "rohan.cooks", { status: "token_expired", mtdRecoveredMinor: 900 }), row("c", "ira.wanders")];

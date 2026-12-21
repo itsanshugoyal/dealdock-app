@@ -16,6 +16,10 @@ export interface MenuItem {
   disabled?: boolean;
   /** Radio-style items (e.g. theme) show a check and expose aria-checked. */
   checked?: boolean;
+  /** Before the words, in place of an icon (a creator's face). */
+  leading?: ReactNode;
+  /** After the words, to the right and quiet (a count, an amount). */
+  note?: ReactNode;
 }
 
 /**
@@ -74,8 +78,10 @@ export function Menu({ label, items, icon: Icon = Ellipsis, align = "end", side 
       )}
       onClick={() => { popover.close(); item.onSelect(); }}
     >
+      {item.leading}
       {item.icon && <item.icon size={16} className="shrink-0" />}
-      <span className="flex-1">{item.label}</span>
+      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {item.note && <>{" "}<span className="shrink-0 text-caption tabular-nums text-ink-3">{item.note}</span></>}
       {item.checked && <Check size={16} className="shrink-0 text-ink-2" />}
       {item.kbd && <Kbd keys={item.kbd} />}
     </button>

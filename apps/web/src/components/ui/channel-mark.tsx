@@ -12,8 +12,6 @@ import { cx } from "./cx";
 const IG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><radialGradient id="g" cx="30%" cy="107%" r="150%"><stop offset="0" stop-color="#FD5"/><stop offset=".5" stop-color="#FF543E"/><stop offset="1" stop-color="#C837AB"/></radialGradient></defs><rect width="24" height="24" rx="6.5" fill="url(#g)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.3" cy="7.7" r="1" fill="#fff"/></svg>`;
 const IG_SRC = `data:image/svg+xml,${encodeURIComponent(IG_SVG)}`;
 
-export const CHANNEL_TEXT: Record<Channel, string> = { instagram: "Instagram", email: "Email" };
-
 /** The channel's mark at `size` px. Decorative unless `label` is set (then it is an image with that name). */
 export function ChannelMark({ channel, size = 16, label, className }: { channel: Channel; size?: number; label?: string; className?: string }) {
   const a11y = label ? { role: "img" as const, "aria-label": label } : { "aria-hidden": true as const };

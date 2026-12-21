@@ -8,6 +8,7 @@ import { dealPill, formatMoneyExact, isDealOpen, taxPercentOf, type DealDto } fr
 import { comingUp, dealEvents, homeFigures, needsYou, type DealEvent } from "../../lib/deals-home";
 import { talkingThreads } from "../../lib/deals-list";
 import { hintInvoice } from "../../lib/today-finds";
+import { displayName } from "../../lib/format";
 import { weekdayDate, type MoneyWordsContext } from "../../lib/deal-words";
 import { useMinuteClock } from "../../lib/keyboard";
 import { appStore, useApp, useBillingProfile, useCan, useDeals, useFeature, useLedger, useMoneyContext, usePaymentHints, usePostSuggestions } from "../../lib/use-demo";
@@ -21,14 +22,15 @@ import { LargeTitle } from "../../components/kit";
 import { Docky } from "../../components/docky";
 import { Button } from "../../components/ui/button";
 import { buttonClasses } from "../../components/ui/button-classes";
+import { ConnectInstagramButton } from "../../components/needs-instagram";
 import { ErrorState, Skeleton } from "../../components/ui/feedback";
-import { Select } from "../../components/ui/field";
+import { CreatorPicker } from "../../components/ui/creator-picker";
 import NotFound from "../not-found";
 
 const VIEW_IDS = DEALS_VIEWS.map((view) => view.id);
 
 /** The first run (04 · A): nothing recorded yet, so the figures give way to what a deal here holds. */
-function FirstRun({ onRecord }: { onRecord: () => void }) {
+function FirstRun({ onRecord, connect }: { onRecord: () => void; /** No creator to record it for yet: connecting Instagram comes first. */ connect: boolean }) {
   const cards = [
     { icon: Link2, title: "Brand reviews", text: "Send a draft on a private link. They approve it or ask for a change; no account needed." },
     { icon: ShieldCheck, title: "Before you post", text: "A checklist from their brief and the ad-disclosure rules, ticked off piece by piece." },
@@ -37,11 +39,15 @@ function FirstRun({ onRecord }: { onRecord: () => void }) {
   return (
     <section aria-labelledby="first-run-heading" className="rounded-card bg-surface px-5 py-10 text-center shadow-card md:py-14">
       <Docky mood="happy" size={104} className="mx-auto" />
-      <h2 id="first-run-heading" className="mt-4 text-[24px] font-bold tracking-[-0.02em] text-ink">Record your first deal</h2>
+      <h2 id="first-run-heading" className="mt-4 text-[24px] font-bold tracking-[-0.02em] text-ink">{connect ? "Your deals will live here" : "Record your first deal"}</h2>
       <p className="mx-auto mt-2 max-w-[52ch] text-body text-ink-2">When a brand agrees, record it here. Its pieces, dates, invoices and what was agreed live on one page. Nothing goes to a brand until you send it.</p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
-        <Button variant="primary" icon={Plus} onClick={onRecord}>Record a deal</Button>
-        <Link href="/inbox" className={buttonClasses({ variant: "secondary" })}>Start from a conversation</Link>
+        {connect ? <ConnectInstagramButton /> : (
+          <>
+            <Button variant="primary" icon={Plus} onClick={onRecord}>Record a deal</Button>
+            <Link href="/inbox" className={buttonClasses({ variant: "secondary" })}>Start from a conversation</Link>
+          </>
+        )}
       </div>
       <ul className="mx-auto mt-8 grid max-w-[860px] gap-3 text-left sm:grid-cols-3">
         {cards.map(({ icon: Icon, title, text }) => (
@@ -79,6 +85,7 @@ function DealsHome() {
   const [recording, setRecording] = useState(false);
   const accounts = settings.data?.accounts ?? [];
   const roster = accounts.length > 1;
+  const noCreator = Boolean(settings.data) && accounts.length === 0;
   const view: DealsView = (VIEW_IDS as string[]).includes(search.get("view") ?? "") ? (search.get("view") as DealsView) : "list";
   const setView = useCallback((next: DealsView) => {
     const params = new URLSearchParams(search.toString());
@@ -88,7 +95,7 @@ function DealsHome() {
   }, [pathname, router, search]);
 
   const ctx: MoneyWordsContext = useMemo(() => ({ now, timeZone: timezone, money, locale }), [now, timezone, money, locale]);
-  const flags = useMemo(() => ({ invoices: invoicesOn, brandReview }), [invoicesOn, brandReview]);
+  const flags = useMemo(() => ({ invoices: invoicesOn, brandReview, timeZone: timezone }), [invoicesOn, brandReview, timezone]);
   const every = useMemo(() => deals.data ?? [], [deals.data]);
   const mine = useMemo(() => every.filter((deal) => !account || deal.igAccountId === account), [every, account]);
   const talking = useMemo(() => talkingThreads(threads.filter((thread) => !account || thread.igAccountId === account), every), [threads, account, every]);
@@ -117,7 +124,7 @@ function DealsHome() {
     return best;
   }, [events]);
 
-  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
+  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[var(--dd-page-w)] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
   if (!enabled) return <NotFound />;
   if (deals.status === "error" && !deals.data) {
     return <ErrorState as="h1" thing="your deals" reason={deals.error} onRetry={() => void appStore.loadDeals({ status: "all" })} className="min-h-[60dvh] justify-center" />;
@@ -144,38 +151,31 @@ function DealsHome() {
   const quietLine = nextDated ? `Next: ${nextDated.label} · ${nextDated.brand}, ${weekdayDate(nextDated.at, locale, timezone)}.` : null;
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] pb-12">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-12">
       <LargeTitle
         title="Deals"
         subtitle={deals.data ? (firstRun ? "Nothing goes to a brand until you send it." : `${active} active · ${paid} paid · nothing goes to a brand until you send it`) : undefined}
         accessory={(
           <>
-            {roster && (
-              <div className="hidden w-52 sm:block">
-                <Select label="Deals for" hideLabel value={account} onChange={(event) => setAccount(event.target.value)}>
-                  <option value="">All creators</option>
-                  {accounts.map((item) => <option key={item.id} value={item.id}>@{item.handle}</option>)}
-                </Select>
-              </div>
-            )}
-            <Button variant="primary" icon={Plus} onClick={() => setRecording(true)}>Record a deal</Button>
+            {roster && <CreatorPicker label="Deals for" creators={accounts} value={account} onPick={(id) => setAccount(id ?? "")} className="max-sm:hidden" />}
+            {!noCreator && <Button variant="primary" icon={Plus} onClick={() => setRecording(true)}>Record a deal</Button>}
           </>
         )}
       />
-      <div className="flex flex-col gap-5 px-4 md:gap-6 md:px-8">
+      <div className="flex flex-col gap-4 px-4 md:px-8">
         {!deals.data ? (
           <Skeleton className="h-48 rounded-card" />
         ) : firstRun ? (
-          <FirstRun onRecord={() => setRecording(true)} />
+          <FirstRun connect={noCreator} onRecord={() => setRecording(true)} />
         ) : (
           <>
             <FiguresCard figures={figures} deals={mine} ctx={ctx} couldBe={couldBe} />
-            <div className="grid gap-5 md:gap-6 lg:grid-cols-3 [&>[data-testid=docky-home]]:order-first lg:[&>[data-testid=docky-home]]:order-none">
+            <div className="grid gap-4 lg:grid-cols-3 [&>[data-testid=docky-home]]:order-first lg:[&>[data-testid=docky-home]]:order-none">
               <NeedsYou rows={needs} ctx={ctx} taxPercent={taxPercent} nextLine={quietLine} />
               <DockyHome deals={mine} now={now} ctx={ctx} />
-              <ComingUp days={days} label={dayLabel} calendarHref="?view=calendar" nextLine={quietLine} />
+              <ComingUp days={days} deals={mine} label={dayLabel} calendarHref="?view=calendar" nextLine={quietLine} />
             </div>
-            <AllDeals deals={mine} view={view} onView={setView} ctx={ctx} taxPercent={taxPercent} flags={flags} events={events} nextEventOf={nextEventOf} creatorOf={creatorOf} dockyDeals={dockyDeals} earnedThisYearMinor={earnedThisYear} talkingCount={talking.length} now={now} />
+            <AllDeals deals={mine} view={view} onView={setView} ctx={ctx} taxPercent={taxPercent} flags={flags} events={events} nextEventOf={nextEventOf} creatorOf={creatorOf} dockyDeals={dockyDeals} earnedThisYearMinor={earnedThisYear} talkingCount={talking.length} talking={talking.map((thread) => ({ id: thread.id, handle: thread.handle, name: displayName(thread.participant, thread.handle) }))} couldBe={couldBe} now={now} />
           </>
         )}
       </div>
@@ -190,7 +190,7 @@ function DealsHome() {
  */
 export default function DealsPage() {
   return (
-    <Suspense fallback={<div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>}>
+    <Suspense fallback={<div className="mx-auto w-full max-w-[var(--dd-page-w)] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>}>
       <DealsHome />
     </Suspense>
   );

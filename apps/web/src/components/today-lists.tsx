@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { type DealDto, type NextStep } from "@dealdock/core";
-import { ChevronRight, Clock, MessageCircle, Mic, ShieldAlert } from "lucide-react";
+import { ChevronRight, Clock, IndianRupee, Inbox, Link2, MessageCircle, Mic, ShieldAlert, ShieldCheck, Sparkles, type LucideIcon } from "lucide-react";
 import { atHandle, displayName, pluralize, textLang } from "../lib/format";
 import { isUnread, useInboxSeen } from "../lib/inbox-seen";
 import { replyNextRows, type ReplyFilter } from "../lib/today-reply";
@@ -28,7 +28,7 @@ import { Avatar, VerifiedBadge } from "./ui/sender";
  * windows closing or follow-ups. Each row opens its conversation, where every
  * reply is approved by a person.
  */
-export function ReplyNext({ waiting, followUps, now, creatorOf, stepOf, action, loading }: {
+export function ReplyNext({ waiting, followUps, now, creatorOf, stepOf, action, loading, none = false }: {
   /** Waiting on a reply, biggest first. */
   waiting: readonly DemoThread[];
   /** Quiet long enough for a nudge, biggest first. */
@@ -39,6 +39,8 @@ export function ReplyNext({ waiting, followUps, now, creatorOf, stepOf, action, 
   stepOf: (thread: DemoThread) => NextStep | null;
   action: ReactNode;
   loading: boolean;
+  /** No conversation has ever arrived (sheet 02 · A1): "all caught up" would read as if there had been some. */
+  none?: boolean;
 }) {
   const [filter, setFilter] = useState<ReplyFilter>("biggest");
   const seen = useInboxSeen();
@@ -64,7 +66,13 @@ export function ReplyNext({ waiting, followUps, now, creatorOf, stepOf, action, 
           ))}
         </div>
       )}
-      {loading ? <RowsSkeleton /> : rows.length === 0 ? (
+      {loading ? <RowsSkeleton /> : none ? (
+        <div className="flex flex-col items-center gap-1 border-t border-hairline px-5 py-9 text-center">
+          <Inbox aria-hidden size={20} className="mb-1 text-ink-3" />
+          <p className="text-body font-semibold text-ink">No money DMs yet.</p>
+          <p className="text-label text-ink-2">When a brand writes, it lands here first, biggest first.</p>
+        </div>
+      ) : rows.length === 0 ? (
         <p className="border-t border-hairline px-5 py-8 text-center text-body text-ink-2">
           {view.empty}
           {filter !== "biggest" && <> <button type="button" onClick={() => setFilter("biggest")} className="font-semibold text-brand underline underline-offset-2 hover:text-brand-strong">Show biggest first</button></>}
@@ -96,7 +104,7 @@ function ReplyRow({ thread, now, step, unread, creator }: { thread: DemoThread; 
   const hasValue = thread.estValueMaxMinor !== null && !thread.scamReason && thread.routedTo !== "review_queue";
   const email = thread.channel === "email";
   const answered = !thread.unreplied || thread.state !== "open";
-  const status = statusMark(thread, now, null, false, step);
+  const status = statusMark(thread, now);
   return (
     <Link
       href={`/thread/${encodeURIComponent(thread.id)}`}
@@ -115,7 +123,7 @@ function ReplyRow({ thread, now, step, unread, creator }: { thread: DemoThread; 
         {email && thread.subject ? <bdi className="font-medium text-ink-2">{thread.subject}</bdi> : thread.hasAudio && !thread.preview ? <span className="inline-flex items-center gap-1"><Mic aria-hidden size={13} />Voice note</span> : <>{thread.previewOutbound && "You: "}<bdi>{thread.preview}</bdi></>}
       </p>
       {/* Docky's step: its own column on desks, left-aligned, so every chip starts at the same place. */}
-      <span className="col-[2] row-[3] flex min-w-0 sm:col-[3] sm:row-[1/span_2]">{step && <StepChip step={step} />}</span>
+      <span className="col-[2] row-[3] flex min-w-0 sm:col-[3] sm:row-[1/span_2]">{step && <StepChip step={step} draft={thread.draftReady} />}</span>
       <span className="col-[3] row-[1] justify-self-end text-right sm:col-[4]">
         {thread.scamReason
           ? <span className="inline-flex items-center gap-1 rounded-full bg-danger-tint px-2 text-[12px] font-semibold leading-5 text-danger"><ShieldAlert aria-hidden size={12} />Possible scam</span>
@@ -152,6 +160,12 @@ const KIND_DOT: Record<WeekRow["kind"], string> = {
 const CHIP: Record<NonNullable<WeekRow["chip"]>["tone"], string> = {
   neutral: "bg-inset text-ink-2", waiting: "bg-waiting-tint text-waiting", review: "bg-review-tint text-review", info: "bg-info-tint text-info", money: "bg-money-tint text-recovered", docky: "bg-docky-tint text-docky-ink",
 };
+const WEEK_ICON: Partial<Record<WeekRow["kind"], { icon: LucideIcon; tone: string }>> = {
+  followup: { icon: MessageCircle, tone: "bg-inset text-ink-2" },
+  review_closes: { icon: Link2, tone: "bg-review-tint text-review" },
+  money_due: { icon: IndianRupee, tone: "bg-money-tint text-recovered" },
+  rights_end: { icon: ShieldCheck, tone: "bg-waiting-tint text-waiting" },
+};
 const ROWS_SHOWN = 4;
 
 /**
@@ -166,13 +180,15 @@ export function WeekCard({ days, rows, locale, deals }: { days: readonly WeekDay
   for (const row of rows) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row.kind]);
   const dayOf = new Map(days.map((day) => [day.key, day]));
   const shown = picked ? rows.filter((row) => row.day === picked) : rows;
+  // Each row shows what it's about: a follow-up its people, a dated piece its cover, money and links their icon.
   const cover = (row: WeekRow) => {
+    if (row.people?.length) return <span aria-hidden className="flex w-[30px] shrink-0 -space-x-2.5">{row.people.map((name) => <Avatar key={name} handle={name} name={name} size={22} className="rounded-full ring-2 ring-surface" />)}</span>;
     const deal = deals.find((entry) => entry.id === row.dealId);
     const index = deal ? deal.terms.deliverables.findIndex((item) => item.id === row.pieceId) : -1;
     const item = index >= 0 ? deal!.terms.deliverables[index]! : null;
-    return item ? <CoverTile item={item} index={index} size={36} badge={row.kind === "live" ? (row.chip?.tone === "info" ? "ready" : "brand") : row.kind === "results" ? "live" : null} /> : (
-      <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[28%] bg-inset text-ink-2"><MessageCircle size={16} /></span>
-    );
+    if (item && row.kind !== "review_closes") return <span className="flex w-[30px] shrink-0"><CoverTile item={item} index={index} seed={deal!.id} size={23} badge={row.kind === "live" ? (row.chip?.tone === "info" ? "ready" : "brand") : row.kind === "results" ? "live" : "make"} /></span>;
+    const { icon: Icon, tone } = WEEK_ICON[row.kind] ?? WEEK_ICON.followup!;
+    return <span aria-hidden className="flex w-[30px] shrink-0"><span className={cx("flex h-6 w-6 items-center justify-center rounded-full", tone)}><Icon size={13} /></span></span>;
   };
   return (
     <section aria-labelledby="week-title" className="min-w-0 overflow-hidden rounded-card bg-surface pb-1.5 shadow-card">
@@ -212,13 +228,13 @@ export function WeekCard({ days, rows, locale, deals }: { days: readonly WeekDay
               return (
                 <li key={`${row.kind}:${row.dealId ?? "f"}:${row.pieceId ?? index}:${row.at}`} className="border-t border-hairline first:border-t-0">
                   <Link href={href} className="dd-row-press flex items-center gap-3 px-4 py-2.5 outline-none hover:bg-[color-mix(in_oklab,var(--dd-inset)_60%,transparent)] focus-visible:bg-inset focus-visible:ring-2 focus-visible:ring-brand md:px-[18px]">
-                    <span className="w-9 shrink-0 text-caption font-semibold text-ink-2">{day?.today ? "Today" : day?.weekday ?? ""}</span>
+                    <span className="w-[38px] shrink-0 text-[13px] text-ink-2">{day?.today ? "Today" : day?.weekday ?? ""}</span>
                     {cover(row)}
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-semibold leading-[18px] text-ink"><bdi>{row.title}</bdi></span>
-                      <span className="block truncate text-[12.5px] leading-[18px] text-ink-3"><bdi>{row.detail}</bdi></span>
+                      <span className="line-clamp-2 text-[13.5px] font-semibold leading-[18px] text-ink"><bdi>{row.title}</bdi></span>
+                      <span className="line-clamp-2 text-[12.5px] leading-[17px] text-ink-3"><bdi>{row.detail}</bdi></span>
                     </span>
-                    {row.chip && <span className={cx("inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full px-2 text-caption font-semibold", CHIP[row.chip.tone])}>{row.kind === "late_todo" ? <Clock aria-hidden size={12} /> : <i aria-hidden className="block h-1.5 w-1.5 rounded-full bg-current" />}{row.chip.words}</span>}
+                    {row.chip && <span className={cx("inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full px-2 text-caption font-semibold", CHIP[row.chip.tone])}>{row.kind === "late_todo" ? <Clock aria-hidden size={12} /> : row.chip.tone === "docky" ? <Sparkles aria-hidden size={12} /> : <i aria-hidden className="block h-1.5 w-1.5 rounded-full bg-current" />}{row.chip.words}</span>}
                   </Link>
                 </li>
               );

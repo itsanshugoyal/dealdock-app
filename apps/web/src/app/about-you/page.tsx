@@ -14,6 +14,7 @@ import { DealSuggestions, FromInstagram, InstagramProfileCard } from "../../comp
 import { useMinuteClock } from "../../lib/keyboard";
 import { DockyMark } from "../../components/docky";
 import { Button } from "../../components/ui/button";
+import { NeedsInstagram } from "../../components/needs-instagram";
 import { ErrorState, Skeleton } from "../../components/ui/feedback";
 import { MoneyField, Select, TextArea, TextField, moneyFieldText } from "../../components/ui/field";
 import { Menu } from "../../components/ui/menu";
@@ -51,8 +52,11 @@ function AboutYou() {
     if (ready && id) document.getElementById(id)?.scrollIntoView({ block: "start" });
   }, [ready]);
 
-  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[1200px] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
+  if (state === "idle" || state === "loading") return <div className="mx-auto w-full max-w-[var(--dd-page-w)] px-4 pt-9 md:px-8"><Skeleton className="h-40 rounded-card" /></div>;
   if (!enabled) return <NotFound />;
+  if (settings.data && settings.data.accounts.length === 0) {
+    return <NeedsInstagram title="About you starts with your Instagram">Connect it first. Then tell Docky your niche, your audience and your usual terms, and his drafts will know them.</NeedsInstagram>;
+  }
   if (knowledge.status === "error" && !data) {
     return <ErrorState as="h1" thing="About you" reason={knowledge.error} onRetry={() => void appStore.loadKnowledge(account)} className="min-h-[60dvh] justify-center" />;
   }
@@ -78,10 +82,11 @@ function AboutYou() {
   const shown = data ? withInstagramProfile(data.knowledge, data.instagram ?? null) : null;
   const progress = shown ? knowledgeSections(shown) : null;
   return (
-    <div className="mx-auto w-full max-w-[1200px] pb-12 *:max-w-[920px]">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-12 *:max-w-[920px]">
       <LargeTitle
         nav={<StudioTabs />}
-        eyebrow={handle ? `@${handle}` : " "}
+        // Like Your voice: the picker names the creator on a Roster, so the eyebrow names the page.
+        eyebrow={accounts.length > 1 ? "What drafts can say" : handle ? `@${handle}` : " "}
         title="About you"
         subtitle="What drafts can say about you. Every answer is optional, and Docky only uses what's here."
         accessory={switcher}

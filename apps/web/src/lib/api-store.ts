@@ -9,10 +9,21 @@ import {
   type AudioPreviewResponse,
   type CreatorKnowledge,
   type KnowledgeResponse,
+  type LeaveToMe,
+  type LeaveToMeResponse,
+  type BrandPage,
+  type BrandPageResponse,
+  type CreatorNoteDto,
+  type CreatorNotesResponse,
+  type CreatorPatch,
+  type CreatorsResponse,
+  type PublicInvoiceDto,
+  type PublicShortlist,
+  type ShortlistDto,
+  type ShortlistRequest,
   type AuditRow,
   type BillingProfileDto,
   type BillingProfileInput,
-  type BillingProfileResponse,
   type ChooseAlternativeRequest,
   type ClassificationLabel,
   type CommentLeadDto,
@@ -126,9 +137,9 @@ const CORE_PARTS = Object.keys(CORE) as CorePart[];
 type ListPart = "inbox" | "waiting" | "review";
 
 /** Slices derived from threads and the ledger: a full refresh after the first marks them stale. */
-const CORE_DERIVED: SliceKey[] = ["insights", "ledgerView", "closed", "audit", "roster"];
-/** Every write adds an audit row or moves the stored-data counts. */
-const WRITE_TOUCHED: SliceKey[] = ["audit", "dataSummary"];
+const CORE_DERIVED: SliceKey[] = ["insights", "ledgerView", "closed", "audit", "roster", "creators"];
+/** Every write adds an audit row or moves the stored-data counts, and nearly every one changes a creator's row. */
+const WRITE_TOUCHED: SliceKey[] = ["audit", "dataSummary", "creators", "creatorActivity"];
 
 const REQUEST_FAILURES = {
   offline: "You are offline. DealDock does not queue sends or edits; reconnect and try again.",
@@ -812,15 +823,7 @@ export class ApiStore implements AppStoreApi {
       if (!response.ok) throw new Error(attachment ? "This file couldn't be downloaded. Try again." : "DealDock could not prepare that export.");
       return response.blob();
     }, attachment ? ATTACHMENT_FAILURES : EXPORT_FAILURES);
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = fallbackName;
-      link.click();
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
+    saveBlob(blob, fallbackName);
   }
   loadInsights(months = 6) {
     return this.loadSlice("insights", `/insights?months=${months}`, toInsights);
@@ -1008,6 +1011,23 @@ export class ApiStore implements AppStoreApi {
     this.refreshHistory(invoice.dealId);
     return invoice;
   }
+  async setInvoiceLink(invoiceId: string, on: boolean) {
+    const invoice = await this.write<InvoiceDto>(`/invoices/${enc(invoiceId)}/link`, on ? jsonInit("POST", {}) : { method: "DELETE" });
+    const deal = this.applyInvoice(invoice);
+    await this.settle({ thread: deal?.threadId ?? undefined, stale: ["deals"] });
+    return invoice;
+  }
+  async loadPublicInvoice(token: string): Promise<PublicInvoiceDto | null> {
+    const response = await fetch(this.publicUrl(`/public/invoices/${enc(token)}`), { cache: "no-store", credentials: "omit" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("This invoice didn't load. Try again in a moment.");
+    return (await response.json()) as PublicInvoiceDto;
+  }
+  async downloadPublicInvoice(token: string, fileName: string) {
+    const response = await fetch(this.publicUrl(`/public/invoices/${enc(token)}/pdf`), { cache: "no-store", credentials: "omit" });
+    if (!response.ok) throw new Error("The PDF couldn't be downloaded. Try again.");
+    saveBlob(await response.blob(), fileName);
+  }
   async markInvoicePaid(invoiceId: string, request: InvoicePaidRequest) {
     const result = await this.write<InvoicePaidResponse>(`/invoices/${enc(invoiceId)}/paid`, jsonInit("POST", request));
     this.applyDeal(result.deal);
@@ -1076,9 +1096,7 @@ export class ApiStore implements AppStoreApi {
   }
   /** The public rate card: no session and no account, so it never goes through authorizedFetch. */
   async loadPublicRateCard(token: string): Promise<PublicRateCard | null> {
-    const base = this.localDevelopment ? "/api/dev" : process.env.NEXT_PUBLIC_API_URL;
-    if (!base) throw new Error("DealDock is not configured for this environment.");
-    const response = await fetch(`${base.replace(/\/$/, "")}/public/rate-cards/${enc(token)}`, { cache: "no-store", credentials: "omit" });
+    const response = await fetch(this.publicUrl(`/public/rate-cards/${enc(token)}`), { cache: "no-store", credentials: "omit" });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error("This rate card didn't load. Try again in a moment.");
     return (await response.json()) as PublicRateCard;
@@ -1127,9 +1145,12 @@ export class ApiStore implements AppStoreApi {
   }
   /** The brand's page: no session and no account, so it never goes through authorizedFetch. */
   private publicReviewUrl(token: string, path = "") {
+    return this.publicUrl(`/public/reviews/${enc(token)}${path}`);
+  }
+  private publicUrl(path: string) {
     const base = this.localDevelopment ? "/api/dev" : process.env.NEXT_PUBLIC_API_URL;
     if (!base) throw new Error("DealDock is not configured for this environment.");
-    return `${base.replace(/\/$/, "")}/public/reviews/${enc(token)}${path}`;
+    return `${base.replace(/\/$/, "")}${path}`;
   }
   async loadPublicReview(token: string): Promise<PublicReviewDto | null> {
     const response = await fetch(this.publicReviewUrl(token), { cache: "no-store", credentials: "omit" });
@@ -1198,6 +1219,51 @@ export class ApiStore implements AppStoreApi {
   }
   saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge) {
     return this.write<KnowledgeResponse>("/knowledge", jsonInit("PUT", { igAccountId, knowledge }), (saved) => this.replaceSlice("knowledge", saved));
+  }
+  // ── Leave to me ────────────────────────────────────────────────────────
+
+  loadLeaveToMe(igAccountId?: string) {
+    return this.loadSlice("leaveToMe", `/leave-to-me${igAccountId ? `?igAccountId=${enc(igAccountId)}` : ""}`, (raw) => raw as LeaveToMeResponse);
+  }
+  saveLeaveToMe(igAccountId: string, settings: LeaveToMe) {
+    return this.write<LeaveToMeResponse>("/leave-to-me", jsonInit("PUT", { igAccountId, settings }), (saved) => this.replaceSlice("leaveToMe", saved));
+  }
+
+  // ── Creators, what brands see and shortlists (flags creatorPages, brandPage, brandShortlist) ──
+
+  loadCreators() { return this.loadSlice("creators", "/creators", (raw) => raw as CreatorsResponse); }
+  async updateCreator(igAccountId: string, patch: CreatorPatch) {
+    const everyone = await this.write<CreatorsResponse>(`/creators/${enc(igAccountId)}`, jsonInit("PUT", patch));
+    this.replaceSlice("creators", everyone);
+    return everyone;
+  }
+  loadCreatorNotes(igAccountId: string) { return this.loadSlice("creatorNotes", `/creators/${enc(igAccountId)}/notes`, (raw) => raw as CreatorNotesResponse); }
+  addCreatorNote(igAccountId: string, body: string, idempotencyKey: string) {
+    return this.write<CreatorNoteDto>(`/creators/${enc(igAccountId)}/notes`, jsonInit("POST", { body, idempotencyKey }), (note) =>
+      this.patchSlice("creatorNotes", (view) => (view.igAccountId === igAccountId ? { ...view, notes: [note, ...view.notes.filter((item) => item.id !== note.id)] } : view)));
+  }
+  async deleteCreatorNote(igAccountId: string, noteId: string) {
+    await this.write(`/creators/${enc(igAccountId)}/notes/${enc(noteId)}`, { method: "DELETE" }, () =>
+      this.patchSlice("creatorNotes", (view) => ({ ...view, notes: view.notes.filter((item) => item.id !== noteId) })));
+  }
+  loadCreatorActivity(igAccountId: string) { return this.loadSlice("creatorActivity", `/creators/${enc(igAccountId)}/activity`, (raw) => rows(raw) as AuditRow[]); }
+  loadBrandPage(igAccountId: string) { return this.loadSlice("brandPage", `/creators/${enc(igAccountId)}/brand-page`, (raw) => raw as BrandPageResponse); }
+  saveBrandPage(igAccountId: string, page: BrandPage) {
+    return this.write<BrandPageResponse>(`/creators/${enc(igAccountId)}/brand-page`, jsonInit("PUT", page), (saved) => this.replaceSlice("brandPage", saved));
+  }
+  loadShortlists() { return this.loadSlice("shortlists", "/shortlists", (raw) => (raw as { shortlists: ShortlistDto[] }).shortlists); }
+  createShortlist(request: ShortlistRequest) {
+    return this.write<ShortlistDto>("/shortlists", jsonInit("POST", request), (made) => this.patchSlice("shortlists", (list) => [made, ...list]));
+  }
+  revokeShortlist(id: string) {
+    return this.write<ShortlistDto>(`/shortlists/${enc(id)}`, { method: "DELETE" }, (off) => this.patchSlice("shortlists", (list) => list.map((item) => (item.id === off.id ? off : item))));
+  }
+  /** The brand's page: no session and no account, so it never goes through authorizedFetch. */
+  async loadPublicShortlist(token: string): Promise<PublicShortlist | null> {
+    const response = await fetch(this.publicUrl(`/public/shortlists/${enc(token)}`), { cache: "no-store", credentials: "omit" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("This page didn't load. Try again in a moment.");
+    return (await response.json()) as PublicShortlist;
   }
   refreshInstagramProfile(igAccountId?: string) {
     return this.write<KnowledgeResponse>("/knowledge/instagram/refresh", jsonInit("POST", igAccountId ? { igAccountId } : {}), (saved) => this.replaceSlice("knowledge", saved));
@@ -1449,7 +1515,7 @@ const FRIENDLY_CODES: Record<string, string> = {
   invoice_prefix_in_use: "Another billing profile uses this prefix. Pick a different one.",
   deal_has_open_invoices: "This deal has an unpaid invoice. Mark that invoice paid instead.",
   deal_has_invoices: "This deal has invoices. Void them before changing the amount.",
-  void_invoices_first: "This deal has an unpaid invoice. Void it before cancelling the deal.",
+  void_invoices_first: "This deal has an unpaid invoice. Void it, or keep it open, when you cancel the deal.",
   deal_has_no_conversation: "This deal wasn't agreed in DealDock, so there's no conversation to send it from.",
   voice_not_supported: "An invoice goes as text with its PDF, not as a voice note.",
   public_media_url_unconfigured: "Nothing was sent: Instagram can't fetch the PDF from this server. Download it and share it in the chat yourself.",
@@ -1487,6 +1553,18 @@ function httpError(status: number, code: string, detail: string, fields?: unknow
 }
 function jsonInit(method: string, body: unknown): RequestInit {
   return { method, body: JSON.stringify(body) };
+}
+/** Saves a file the browser already has. */
+function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 function enc(value: string) { return encodeURIComponent(value); }
 
@@ -1655,6 +1733,7 @@ export function inboxRowFromDetail(detail: ThreadDetail): InboxRow {
       nudgeDue: detail.nudgeDue,
       read: detail.scamReason ? null : detail.dealRead ?? null,
       missingFacts: detail.currentDraft?.context?.missingFacts ?? [],
+      leftToYou: Boolean(detail.currentDraft?.context?.leftToYou),
     }),
   };
 }

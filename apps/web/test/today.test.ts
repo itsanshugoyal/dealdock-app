@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DealDto, InvoiceDto, PaymentHintDto, PostSuggestionDto } from "@dealdock/core";
 import {
-  changeBox, confidence, deltaChip, digestCounts, digestSummary, digestView, findsTotal, findTitle, foundMinor, readyFinds, revenueDelta, type FindText, type ReadyFind,
+  changeTiles, confidence, deltaChip, digestCounts, findAsk, findsTotal, findTitle, foundMinor, readyFinds, revenueDelta, type FindText,
 } from "../src/lib/today-finds";
 import { chartMax, daysLeft, goalOutlook, monthDelta, monthSeries, moneyPipeline, previousMonthKey } from "../src/lib/today-money";
 import { weekDays } from "../src/lib/today-week";
@@ -39,7 +39,7 @@ const text: FindText = {
   money: (minor) => `₹${(minor / 10_000_000).toFixed(2)}L`,
   exact: (minor) => `₹${(minor / 100).toLocaleString("en-IN")}`,
   date: (at) => new Date(at).toISOString().slice(0, 10),
-  month: "December",
+  month: "December", monthShort: "Dec",
   earnedMinor: 30_200_000,
   owedMinor: 19_000_000,
   agreedMinor: 5_000_000,
@@ -90,27 +90,22 @@ describe("Docky's finds", () => {
   it("says what applying changes, before and after", () => {
     const payment = all().find((find) => find.kind === "payment")!;
     expect(findTitle(payment, text)).toBe("₹66,080 from Pune Run Expo looks paid");
-    // Owed drops by the invoice's total (tax included); revenue grows by its fee before tax.
-    expect(changeBox(payment, text, now)).toEqual({
-      title: "Will update",
-      money: true,
-      rows: [
-        { label: "INV-0011", before: "Sent", after: "Paid" },
-        { label: "Owed to you", before: text.money(19_000_000), after: text.money(19_000_000 - 6_608_000) },
-        { label: "December", before: text.money(30_200_000), after: text.money(30_200_000 + 5_600_000), money: true },
-      ],
-    });
-    expect(deltaChip(payment, text)).toEqual({ text: `+${text.money(5_600_000)} December`, money: true });
+    expect(changeTiles(payment, text, now)).toEqual([
+      { label: "Marks paid", after: "Invoice INV-0011", sub: `due ${text.date(now + 5 * DAY)}` },
+      { label: "December revenue", before: text.exact(text.earnedMinor), after: text.exact(text.earnedMinor + 5_600_000), money: true, sub: `the ${text.exact(5_600_000)} fee` },
+    ]);
+    expect(findAsk(payment)).toBe("mark it paid");
+    expect(deltaChip(payment, text)).toEqual({ text: `+${text.money(5_600_000)} Dec`, money: true });
     expect(confidence(payment)).toEqual({ bars: 3, label: "Sure" });
   });
 
   it("keeps a post's change neutral: no money moves", () => {
     const post = all().find((find) => find.kind === "post")!;
     expect(findTitle(post, text)).toBe("Is this Reel 2 for Pune Run Expo?");
-    const box = changeBox(post, text, now);
-    expect(box.money).toBe(false);
-    expect(box.rows[0]).toEqual({ label: "Reel 2", before: "With the brand", after: "Live" });
-    expect(box.rows[1]!.after).toBe(`Asked for on ${text.date(now - 2 * 3_600_000 + 7 * DAY)}`);
+    const [piece, results] = changeTiles(post, text, now);
+    expect(piece).toEqual({ label: "Reel 2", before: "With the brand", after: "Live", sub: "link saved for the invoice" });
+    expect(results).toEqual({ label: "Results", after: `Due ${text.date(now - 2 * 3_600_000 + 7 * DAY)}`, sub: "7 days after it went live" });
+    expect(piece.money ?? results.money).toBeUndefined();
     expect(deltaChip(post, text)).toEqual({ text: "2 of 2 delivered", money: false });
     expect(confidence(post)).toEqual({ bars: 2, label: "Likely" });
   });
@@ -120,31 +115,16 @@ describe("Docky's finds", () => {
     const yes = all().find((find) => find.key === "agreed-tiffin")!;
     expect(findTitle(paid, text)).toBe("@brightleaf paid you ₹75,000");
     expect(findTitle(yes, text)).toBe("@tiffin said yes");
-    expect(changeBox(yes, text, now).rows).toEqual([{ label: "New deal", after: "@tiffin" }, { label: "Amount", after: "From the conversation" }]);
+    expect(changeTiles(yes, text, now).map((tile) => [tile.label, tile.after])).toEqual([["Records", "A deal · @tiffin"], ["Amount", "You type it"]]);
+    expect(changeTiles(paid, text, now)[1]).toMatchObject({ label: "December revenue", after: text.exact(text.earnedMinor + 7_500_000), money: true });
     expect(confidence(yes)).toEqual({ bars: 2, label: "Likely" });
   });
 });
 
 describe("the finds digest", () => {
-  it("shows three ready rows, then the rest, the drafts and the teach-me rows behind See all", () => {
-    expect(digestView({ ready: 5, drafted: 2, teach: 1, expanded: false })).toEqual({ shownReady: 3, extraReady: 2, showGroups: false, showSummary: true });
-    expect(digestView({ ready: 5, drafted: 2, teach: 1, expanded: true })).toEqual({ shownReady: 5, extraReady: 2, showGroups: true, showSummary: true });
-  });
-
-  it("drops the summary when there is nothing more, and opens the groups when nothing is ready", () => {
-    expect(digestView({ ready: 2, drafted: 0, teach: 0, expanded: false })).toEqual({ shownReady: 2, extraReady: 0, showGroups: false, showSummary: false });
-    expect(digestView({ ready: 0, drafted: 3, teach: 4, expanded: false })).toEqual({ shownReady: 0, extraReady: 0, showGroups: true, showSummary: false });
-  });
-
   it("counts only the groups that exist", () => {
     expect(digestCounts({ ready: 3, drafted: 5, teach: 5 })).toBe("3 ready · 5 drafted · 5 to teach me");
     expect(digestCounts({ ready: 0, drafted: 1, teach: 0 })).toBe("1 drafted");
-    expect(digestSummary({ extraReady: 0, drafted: 2, teach: 5 })).toBe("2 drafts waiting for your send and 5 messages to teach me");
-    expect(digestSummary({ extraReady: 2, drafted: 1, teach: 1 })).toBe("2 more ready, 1 draft waiting for your send and 1 message to teach me");
-    // Named for what they are, so they don't read as the conversation drafts Reply next counts.
-    expect(digestSummary({ extraReady: 0, drafted: 5, comments: 4, teach: 5 })).toBe("4 comment replies and 1 pitch waiting for your send and 5 messages to teach me");
-    expect(digestSummary({ extraReady: 0, drafted: 2, comments: 0, teach: 0 })).toBe("2 pitches waiting for your send");
-    expect(digestSummary({ extraReady: 1, drafted: 1, comments: 1, teach: 0 })).toBe("1 more ready and 1 comment reply waiting for your send");
   });
 });
 

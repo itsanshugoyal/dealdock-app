@@ -104,12 +104,41 @@ export function moneyHeadline(fact: DealMoneyFact, ctx: MoneyWordsContext): { am
   switch (fact.state) {
     case "no_fee": return { amountMinor: null, text: "No fee", of: "" };
     case "paid": return { amountMinor: fact.paidMinor, text: rupees(fact.paidMinor, ctx), of: "paid in full" };
-    case "cancelled": return { amountMinor: fact.paidMinor, text: rupees(fact.paidMinor, ctx), of: "paid · kept" };
+    case "cancelled": return { amountMinor: fact.paidMinor, text: rupees(fact.paidMinor, ctx), of: fact.owedMinor > 0 ? `paid of ${rupees(fact.paidMinor + fact.owedMinor, ctx)}` : "paid · kept" };
     default: return { amountMinor: fact.paidMinor, text: rupees(fact.paidMinor, ctx), of: `paid of ${rupees(fact.totalMinor, ctx)}` };
   }
 }
 
 /** The line under the money bar (09 · A1 to A10). `dockyLooksPaid` only changes the chip, never the figures. */
+export interface MoneySentencePart {
+  text: string;
+  tone: "plain" | "strong" | "money" | "waiting";
+}
+
+/**
+ * The money section in one sentence (06 · 5): what's paid of the whole, then what the rest is waiting for. Emerald only
+ * on money that arrived; amber only on what's late. `looksPaid` adds Docky's guess, which stays a guess.
+ */
+export function moneySentence(fact: DealMoneyFact, deal: DealDto, ctx: MoneyWordsContext, looksPaid = false): MoneySentencePart[] {
+  const locale = ctx.locale ?? "en-IN";
+  const plain = (text: string): MoneySentencePart => ({ text, tone: "plain" });
+  const strong = (minor: number): MoneySentencePart => ({ text: rupees(minor, ctx), tone: "strong" });
+  if (fact.state === "cancelled" && fact.lateMinor > 0) return [{ text: moneyLineWords(fact, deal, ctx), tone: "waiting" }, plain(". You kept the invoice open when you cancelled.")];
+  if (fact.state === "no_fee" || fact.state === "cancelled" || (fact.state === "nothing_invoiced" && fact.paidMinor === 0)) return [plain(`${moneyLineWords(fact, deal, ctx)}.`)];
+  if (fact.state === "paid") return [{ text: rupees(fact.paidMinor, ctx), tone: "money" }, plain(` is paid in full. ${moneyLineWords(fact, deal, ctx)}.`)];
+  const paid: MoneySentencePart[] = fact.paidMinor > 0 ? [{ text: rupees(fact.paidMinor, ctx), tone: "money" }, plain(` of ${rupees(fact.totalMinor, ctx)} is paid. `)] : [plain(`Nothing of ${rupees(fact.totalMinor, ctx)} is paid yet. `)];
+  const guess = looksPaid ? ", and Docky thinks it arrived" : "";
+  if (fact.state === "nothing_invoiced") return [...paid, plain("The "), strong(fact.notInvoicedMinor), plain(" left isn\u2019t invoiced yet.")];
+  const due = fact.nextDue?.dueAt ?? null;
+  if (fact.state === "late") {
+    const days = due ? Math.max(1, -daysFrom(due, ctx.now, ctx.timeZone)) : 1;
+    return [...paid, { text: `${rupees(fact.lateMinor, ctx)} is ${days} ${pluralize(days, "day")} late`, tone: "waiting" }, plain(`${guess}.`)];
+  }
+  const what = fact.nextDue?.kind === "advance" ? " advance" : fact.nextDue?.kind === "balance" ? " balance" : "";
+  const when = due ? (fact.state === "part_paid" ? ` was due ${weekdayDate(due, locale, ctx.timeZone)}` : ` is due ${weekdayDate(due, locale, ctx.timeZone)}`) : " is still owed";
+  return [...paid, plain("The "), strong(fact.owedMinor), plain(`${what}${when}${guess}.`)];
+}
+
 export function moneyLineWords(fact: DealMoneyFact, deal: DealDto, ctx: MoneyWordsContext): string {
   const locale = ctx.locale ?? "en-IN";
   const due = fact.nextDue?.dueAt ?? null;
@@ -118,6 +147,11 @@ export function moneyLineWords(fact: DealMoneyFact, deal: DealDto, ctx: MoneyWor
     case "no_fee": return "Gifted or barter · nothing to invoice";
     case "paid": return `${rupees(fact.bankMinor, ctx)} reached you${fact.tdsMinor > 0 ? ` · ${rupees(fact.tdsMinor, ctx)} TDS held` : ""}`;
     case "cancelled": {
+      if (fact.owedMinor > 0) {
+        const kept = (deal.invoices ?? []).filter((invoice) => invoice.status === "issued").map((invoice) => invoice.number).join(", ");
+        const days = fact.lateMinor > 0 && due ? Math.max(1, -daysFrom(due, ctx.now, ctx.timeZone)) : 0;
+        return `${rupees(fact.owedMinor, ctx)} still owed on ${kept}${days ? ` · ${days} ${pluralize(days, "day")} late` : dueDay ? ` · due ${dueDay}` : ""}`;
+      }
       const voided = (deal.invoices ?? []).filter((invoice) => invoice.status === "void");
       return fact.voidedMinor > 0 ? `${rupees(fact.voidedMinor, ctx)} voided · ${voided.map((invoice) => invoice.number).join(", ")}` : "Nothing was invoiced";
     }
@@ -254,14 +288,26 @@ export function shortPieceName(label: string): string {
   return words.length > 1 ? `${last.charAt(0).toUpperCase()}${last.slice(1)}` : text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** A piece that hadn't gone live when its deal was cancelled (08 · A8): it reads "Dropped" and asks for nothing. */
+export function dropped(deal: Pick<DealDto, "stage">, stage: PieceStage): boolean {
+  return deal.stage === "cancelled" && stage !== "live" && stage !== "done";
+}
+
+/** The kind a piece's label names: "2 stories" is a story, "Reel 1 · Stage highlights" a reel; a session names none. */
+export function labelKind(label: string): string {
+  const word = (/^\s*(?:\d+\s+|one\s+|an?\s+)?(reel|stor(?:y|ies)|post|carousel|video|short)s?\b/i.exec(label)?.[1] ?? "").toLowerCase();
+  return word.startsWith("stor") ? "story" : word;
+}
+
 /** How a piece's stage reads in one or two words: "Draft by Tue 8", "With the brand", "Ready · Sat 19", "Live · results due Fri", "Done". */
 export function pieceStateWords(deal: DealDto, item: DealDeliverable, now: number, ctx: { timeZone: string; locale?: string }): { text: string; tone: "neutral" | "waiting" | "review" | "info" | "ink" } {
   const locale = ctx.locale ?? "en-IN";
   const stage: PieceStage = pieceStage(deal, item);
   const review = latestReview(deal, item.id);
   const day = (at: string) => weekdayDay(at, locale, ctx.timeZone);
+  if (dropped(deal, stage)) return { text: "Dropped · deal cancelled", tone: "neutral" };
   switch (stage) {
-    case "done": return { text: item.metricsAt || item.status === "results" ? "Done" : "Done", tone: "neutral" };
+    case "done": return { text: "Done", tone: "neutral" };
     case "live": {
       const due = item.postedAt ? new Date(Date.parse(item.postedAt) + (deal.terms.resultsDueDays ?? 7) * DAY).toISOString() : null;
       return { text: due ? `Live · results due ${day(due).split(" ")[0]}` : "Live", tone: "ink" };
@@ -280,6 +326,8 @@ export function pieceStateWords(deal: DealDto, item: DealDeliverable, now: numbe
 
 /** The "Next post" fact (06 · 1): which piece goes live next, when, and what stands in its way. */
 export function nextPostWords(deal: DealDto, now: number, ctx: { timeZone: string; locale?: string }): { pieceId: string; title: string; sub: string; tone: "neutral" | "waiting" } | null {
+  // A cancelled deal posts nothing more, whatever its dates said.
+  if (deal.stage === "cancelled") return null;
   const locale = ctx.locale ?? "en-IN";
   const open = deal.terms.deliverables
     .filter((item) => !item.done && item.status !== "posted" && item.status !== "results")
@@ -325,19 +373,23 @@ export function piecesSummary(deal: DealDto, now: number, ctx: { timeZone: strin
       const named = /^(?:reel|story|post|carousel|video|short) ?\d*$/i.test(short);
       const name = named ? short : `The ${item.label.trim().toLowerCase()}`;
       const review = latestReview(deal, item.id);
+      // "The 2 stories are live", "Reel is done".
+      const many = Number(/^\s*(\d+)\s/.exec(item.label)?.[1] ?? 1) > 1;
+      const is = many ? "are" : "is";
       let rest: string;
+      if (dropped(deal, stage)) return { pieceId: item.id, name, rest: `${many ? "were" : "was"} dropped when the deal was cancelled.` };
       switch (stage) {
-        case "done": rest = "is done."; break;
+        case "done": rest = `${is} done.`; break;
         case "live": {
           const due = item.postedAt ? new Date(Date.parse(item.postedAt) + (deal.terms.resultsDueDays ?? 7) * DAY).toISOString() : null;
-          rest = due && item.status !== "results" ? `is live, with results due ${new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: ctx.timeZone }).format(new Date(due))}.` : "is live.";
+          rest = due && item.status !== "results" ? `${is} live, with results due ${new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: ctx.timeZone }).format(new Date(due))}.` : `${is} live.`;
           break;
         }
-        case "ready_to_post": rest = item.goLiveAt ? `is ready to post ${day(item.goLiveAt)}.` : "is ready to post."; break;
-        case "with_brand": rest = review?.status === "changes" ? `has changes asked by ${who}.` : `is with ${who} for round ${Math.max(1, reviewRound(deal, item.id))}.`; break;
+        case "ready_to_post": rest = item.goLiveAt ? `${is} ready to post ${day(item.goLiveAt)}.` : `${is} ready to post.`; break;
+        case "with_brand": rest = review?.status === "changes" ? `${many ? "have" : "has"} changes asked by ${who}.` : `${is} with ${who} for round ${Math.max(1, reviewRound(deal, item.id))}.`; break;
         default: {
           const late = item.draftDueAt ? -daysFrom(item.draftDueAt, now, ctx.timeZone) : 0;
-          rest = late > 0 ? `is still to make, ${late} ${pluralize(late, "day")} late.` : item.draftDueAt ? `is still to make, due ${day(item.draftDueAt)}.` : "is still to make.";
+          rest = late > 0 ? `${is} still to make, ${late} ${pluralize(late, "day")} late.` : item.draftDueAt ? `${is} still to make, due ${day(item.draftDueAt)}.` : `${is} still to make.`;
         }
       }
       return { pieceId: item.id, name, rest };
@@ -443,15 +495,16 @@ export type MarkPaidCheck =
   | { kind: "short"; text: string; shortMinor: number; remainingMinor: number }
   | { kind: "over"; text: string; overMinor: number; remainingMinor: number };
 
-/** What a payment does to an invoice (09 · E): it covers it, falls short (so part or write-off), or is more than it asks. */
-export function markPaidCheck(invoice: Pick<InvoiceDto, "totalMinor" | "paidGrossMinor">, receivedMinor: number | null, tdsMinor: number | null, ctx: MoneyWordsContext): MarkPaidCheck {
+/** What a payment does to an invoice, or to a fee that never had one (08 · A): it covers it, falls short (so part or write-off), or is more than it asks. */
+export function markPaidCheck(invoice: Pick<InvoiceDto, "totalMinor" | "paidGrossMinor">, receivedMinor: number | null, tdsMinor: number | null, ctx: MoneyWordsContext, what: "invoice" | "fee" = "invoice"): MarkPaidCheck {
   const remaining = Math.max(0, invoice.totalMinor - invoice.paidGrossMinor);
   const gross = (receivedMinor ?? 0) + (tdsMinor ?? 0);
   if (receivedMinor === null || gross <= 0) return { kind: "empty" };
-  const sum = tdsMinor && tdsMinor > 0 ? `${rupees(receivedMinor, ctx)} + ${rupees(tdsMinor, ctx)} TDS = ${rupees(gross, ctx)}` : rupees(gross, ctx);
-  if (gross === remaining) return { kind: "match", text: `${sum}, the whole invoice`, remainingMinor: remaining };
-  if (gross < remaining) return { kind: "short", text: `${rupees(remaining - gross, ctx)} short of the invoice`, shortMinor: remaining - gross, remainingMinor: remaining };
-  return { kind: "over", text: `${rupees(gross - remaining, ctx)} more than the invoice asks`, overMinor: gross - remaining, remainingMinor: remaining };
+  const parts = tdsMinor && tdsMinor > 0 ? `${rupees(receivedMinor, ctx)} + ${rupees(tdsMinor, ctx)} TDS` : null;
+  const rest = invoice.paidGrossMinor > 0 ? `the rest of the ${what}` : `the whole ${what}`;
+  if (gross === remaining) return { kind: "match", text: `${parts ? `${parts} = ` : ""}${rupees(gross, ctx)}, ${rest}`, remainingMinor: remaining };
+  if (gross < remaining) return { kind: "short", text: `${rupees(gross, ctx)} arrived. ${rupees(remaining - gross, ctx)} is still owed`, shortMinor: remaining - gross, remainingMinor: remaining };
+  return { kind: "over", text: `${parts ?? rupees(gross, ctx)} is ${rupees(gross - remaining, ctx)} more than ${what === "invoice" ? "this invoice" : "the fee"}`, overMinor: gross - remaining, remainingMinor: remaining };
 }
 
 export type ReminderTone = "gentle" | "firm" | "final";

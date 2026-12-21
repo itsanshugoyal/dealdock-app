@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUp, ChevronRight, Mail, PlugZap, Search } from "lucide-react";
+import { ArrowUp, ChevronRight, Mail, PlugZap } from "lucide-react";
 import { Docky } from "../docky";
 import { buttonClasses } from "../ui/button-classes";
 import { cx } from "../ui/cx";
 import { EmptyState } from "../ui/feedback";
+import { replySpeedWords } from "../../lib/inbox-rules";
+import { useInsights } from "../../lib/use-demo";
 
 /**
  * The Inbox list's whole-page states (design guide 02): the first run, the first sync, all caught up, a search with no
@@ -49,8 +51,9 @@ export function FirstSync() {
   );
 }
 
-/** All caught up, with the other tabs that still have work. */
+/** All caught up, with the other tabs that still have work and, quietly, how fast replies went out this week. */
 export function CaughtUp({ followUps, check, onFollowUps, onCheck }: { followUps: number; check: number; onFollowUps: () => void; onCheck: () => void }) {
+  const speed = replySpeedWords(useInsights(6).data?.speed);
   return (
     <div className="mx-auto flex max-w-xs flex-col items-center px-6 py-14 text-center">
       <Docky mood="wink" size={88} className="mb-3" />
@@ -62,17 +65,18 @@ export function CaughtUp({ followUps, check, onFollowUps, onCheck }: { followUps
           {check > 0 && <button type="button" onClick={onCheck} className="dd-press inline-flex min-h-9 items-center gap-0.5 text-label font-semibold text-review">{check} to check<ChevronRight aria-hidden size={14} /></button>}
         </div>
       )}
+      {speed && <p className="mt-5 text-caption text-ink-3">{speed}</p>}
     </div>
   );
 }
 
-/** A search with no match keeps the magnifier. */
+/** A search with no match, in any view (02 · C). */
 export function NoMatches({ query, onClear }: { query: string; onClear: () => void }) {
   return (
     <div className="mx-auto flex max-w-xs flex-col items-center px-6 py-16 text-center">
-      <span aria-hidden className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-surface text-ink-3 shadow-card"><Search size={24} /></span>
-      <p className="text-heading text-ink">No matches for &ldquo;{query}&rdquo;.</p>
-      <p className="mt-1 text-body text-ink-2">Try a name, a handle or a word from the message.</p>
+      <Docky mood="happy" size={64} className="mb-3" />
+      <p className="text-[15px] font-semibold text-ink">Nothing matches &ldquo;{query.trim()}&rdquo;</p>
+      <p className="mt-1 text-[13px] leading-[19px] text-ink-2">Search looks at names, handles, subjects and the latest message in every view.</p>
       <button type="button" onClick={onClear} className={buttonClasses({ variant: "secondary", size: "sm", className: "mt-3" })}>Clear search</button>
     </div>
   );
@@ -95,7 +99,7 @@ export function NewRowsPill({ count, onShow }: { count: number; onShow: () => vo
   if (count <= 0) return null;
   return (
     <div className="pointer-events-none sticky top-1 z-20 flex justify-center">
-      <button type="button" onClick={onShow} className={cx("dd-press dd-fade-in pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-on-ink shadow-card")}>
+      <button type="button" onClick={onShow} className={cx("dd-press dd-fade-in pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-on-primary shadow-card")}>
         <ArrowUp aria-hidden size={13} />{count} new · Show
       </button>
     </div>

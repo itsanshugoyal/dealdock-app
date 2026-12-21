@@ -7,7 +7,7 @@ import { pluralize } from "./format";
  * what each row reads, which button it carries and how it's coloured. Pure, so the sheet's wording is testable.
  */
 
-export type NextUpAction = "reminder" | "share" | "copy_review_link" | "share_next" | "checklist" | "create_invoice" | "copy_results" | "save_numbers" | "mark_done" | "open_piece" | "pitch";
+export type NextUpAction = "reminder" | "share" | "copy_review_link" | "share_next" | "checklist" | "create_invoice" | "copy_results" | "save_numbers" | "mark_done" | "open_piece" | "pitch" | "copy_invoice_link";
 
 export interface NextUpRow {
   key: string;
@@ -32,6 +32,8 @@ export interface NextUpContext {
   taxPercent: number;
   /** Brand approvals on a private link (flag brandReview). Off: the share and copy-link buttons give way to opening the piece. Defaults to on. */
   brandReview?: boolean;
+  /** Invoices have a link of their own (flag invoiceLinks): "Copy invoice link" while money is due and nothing is late. */
+  invoiceLinks?: boolean;
   /** "4 checks left" for the posting row; null when the page doesn't know. */
   checksLeft?: (pieceId: string) => number | null;
 }
@@ -80,7 +82,7 @@ export function nextUpRows(deal: DealDto, items: readonly NextUpItem[], ctx: Nex
         }
         if (item.step === "post") return { ...base, tone: late ? "waiting" : "info", title: `Post ${short}${item.at ? ` on ${weekdayDateTime(item.at, locale, ctx.timeZone)}` : ""}`, detail: null, chip, action: { id: "checklist", label: "Open checklist" } };
         if (item.step === "approve") return { ...base, tone: "review", title: `Waiting for ${who} to approve ${short}`, detail: item.at ? `It goes live ${weekdayDate(item.at, locale, ctx.timeZone)}` : null, chip: null, action: reviewOn ? { id: "copy_review_link", label: "Copy review link" } : { id: "open_piece", label: "Open the piece" } };
-        return { ...base, tone, title: `${short}: ${when}`, detail: null, chip, action: { id: "mark_done", label: "Mark done" } };
+        return { ...base, tone, title: target?.label ?? short, detail: when.charAt(0).toUpperCase() + when.slice(1), chip, action: { id: "mark_done", label: "Mark done" } };
       }
       case "changes_asked": {
         const link = target ? latestReview(deal, target.id) : null;
@@ -128,12 +130,46 @@ export function nextUpRows(deal: DealDto, items: readonly NextUpItem[], ctx: Nex
         return { ...base, tone: "neutral", title, detail: `${money(withTax)}${ctx.taxPercent > 0 ? " with GST" : ""} · ${why}`, chip: null, action: { id: "create_invoice", label: "Create invoice" } };
       }
       case "nothing": {
+        // 07 · B11: paid in full says what the deal came to, and offers the next pitch.
+        if (deal.stage === "paid") {
+          const pieces = deal.terms.deliverables.length;
+          const days = deal.paidAt ? Math.max(0, Math.round((Date.parse(deal.paidAt) - Date.parse(deal.agreedAt)) / 86_400_000)) : null;
+          const detail = [`Earned ${money(deal.amountMinor)}`, pieces ? `${pieces} ${pluralize(pieces, "piece")}` : null, days !== null ? `${days} ${pluralize(days, "day")} from yes to paid` : null].filter(Boolean).join(" · ");
+          return { ...base, tone: "neutral", eyebrow: "ALL DONE", title: "Nothing left on this deal", detail, chip: null, action: { id: "pitch", label: "Pitch again" } };
+        }
+        // 07 · B8: every piece done and the money invoiced but not due yet: say when it's due.
+        const owed = dueNext(deal);
+        if (owed && isDealOpen(deal)) {
+          return { ...base, tone: "neutral", eyebrow: "NOTHING TO DO", title: `${money(owed.totalMinor - owed.paidGrossMinor)} is due ${weekdayDate(owed.dueAt, locale, ctx.timeZone)}`, detail: "Today reminds you if it's late.", chip: null, invoiceId: owed.id, action: ctx.invoiceLinks ? COPY_INVOICE_LINK : null };
+        }
         const next = nextPostWords(deal, ctx.now, ctx);
-        const detail = deal.stage === "paid" ? "Paid in full. A good moment to pitch again." : isDealOpen(deal) ? (next ? `Next: ${next.title}` : "Waiting for the money to arrive") : null;
-        return { ...base, tone: "neutral", title: "Nothing to do right now", detail, chip: null, action: deal.stage === "paid" ? { id: "pitch", label: "Pitch again" } : null };
+        const detail = isDealOpen(deal) ? (next ? `Next: ${next.title}` : "Waiting for the money to arrive") : null;
+        return { ...base, tone: "neutral", eyebrow: "NOTHING TO DO", title: "Nothing to do right now", detail, chip: null, action: null };
       }
     }
   });
+}
+
+const COPY_INVOICE_LINK = { id: "copy_invoice_link", label: "Copy invoice link" } as const;
+
+/** The unpaid invoice due first. */
+const dueNext = (deal: Pick<DealDto, "invoices">) => (deal.invoices ?? [])
+  .filter((invoice) => invoice.status === "issued" && invoice.totalMinor > invoice.paidGrossMinor)
+  .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))[0] ?? null;
+
+/**
+ * 07 · B12: a cancelled deal asks nothing more, keeps what happened, and offers the next pitch. An invoice kept open
+ * says when it's due until it's late; then the late payment is the row (nextUp). Only the deal page shows this.
+ */
+export function cancelledRows(deal: DealDto, items: readonly NextUpItem[], ctx: NextUpContext): NextUpRow[] {
+  if (items.length > 0) return nextUpRows(deal, items, ctx);
+  const base = { key: `nothing:${deal.id}`, kind: "nothing", tone: "neutral", eyebrow: "CANCELLED", chip: null, pieceId: null, invoiceId: null, invoiceKind: null } as const;
+  const owed = dueNext(deal);
+  if (owed) {
+    const left = formatMoneyExact(owed.totalMinor - owed.paidGrossMinor, ctx.money);
+    return [{ ...base, title: `${left} is still due ${weekdayDate(owed.dueAt, ctx.locale ?? "en-IN", ctx.timeZone)}`, detail: `You kept ${owed.number} open. Today reminds you if it's late.`, invoiceId: owed.id, action: ctx.invoiceLinks ? COPY_INVOICE_LINK : null }];
+  }
+  return [{ ...base, title: "Nothing to do on this deal", detail: "Its history, invoices and results stay here.", action: { id: "pitch", label: "Pitch again" } }];
 }
 
 const COUNT = ["No things", "One thing", "Two things", "Three things", "Four things", "Five things"];

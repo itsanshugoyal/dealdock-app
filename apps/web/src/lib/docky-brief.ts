@@ -168,8 +168,9 @@ export type TodayMood = "happy" | "excited" | "concerned" | "wink" | "sleepy" | 
  * row; sleepy late at night and wink by day when nothing waits; excited when a big one is the reply to
  * send; otherwise happy. "focused" stays for scams. Pass the whole brief (checks included).
  */
-export function todayMood(items: readonly BriefItem[], context: { hour: number; bigOne?: boolean; justWon?: boolean; loading?: boolean }): TodayMood {
+export function todayMood(items: readonly BriefItem[], context: { hour: number; bigOne?: boolean; justWon?: boolean; loading?: boolean; firstRun?: boolean }): TodayMood {
   if (context.loading) return "thinking";
+  if (context.firstRun) return "happy";
   if (context.justWon) return "celebrating";
   if (items.every((item) => item.id === "reconnect")) return "concerned";
   if (items.every((item) => item.id === "calm")) return context.hour >= 22 || context.hour < 6 ? "sleepy" : "wink";
@@ -253,8 +254,11 @@ export function todayLine(input: {
   away: boolean;
   /** A deal to-do that blocks a post, in words ("Reel 2 needs Riya's approval before Saturday's post."): it replaces the plan sentence. */
   todo?: string | null;
+  /** Nothing is connected and nothing has happened yet: he says hello and what connecting does (sheet 02 · A1). */
+  firstRun?: boolean;
 }): LinePart[] {
   if (input.loading) return ["Reading your conversations…"];
+  if (input.firstRun) return ["Welcome to DealDock. Connect Instagram and I'll find the DMs that could pay, and draft your replies in your voice."];
   const parts: LinePart[] = [];
   const goal = input.goal;
   if (goal) {

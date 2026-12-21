@@ -2,26 +2,30 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import type { Channel, LeadStage } from "@dealdock/core";
-import { isLeadStage, pipelineStage, stageCounts } from "@dealdock/core";
-import { ArrowRight, ScanSearch, Search, X } from "lucide-react";
+import { isLeadStage, LEAD_STAGES, pipelineStage, stageCounts } from "@dealdock/core";
+import { ScanSearch, Search, X } from "lucide-react";
 import { accountBigOneThreshold, byValueDesc, followUpDue, isBigOne, isWaiting, needsYou, toCheck } from "../lib/format";
-import { formatWorthSum, holdNewRows, inboxGroups } from "../lib/inbox-rules";
+import { formatWorthSum, holdNewRows, inboxGroups, searchThreads } from "../lib/inbox-rules";
 import { useMediaQuery, useMinuteClock, useShortcut } from "../lib/keyboard";
-import { conversationHref, inboxView, type InboxView } from "../lib/inbox-navigation";
+import { conversationHref, inboxSearch, inboxView, type InboxView } from "../lib/inbox-navigation";
+import { useSorting } from "../lib/sorting";
 import { isUnread, useInboxSeen } from "../lib/inbox-seen";
 import { accountActiveFor, rowNextStep } from "../lib/next-step";
 import { useApp, useClosedThreads, useCommentLeads, useEmailAccounts, useFeature, useLazy, useMoneyContext, useOffers, useSettings, type DemoThread } from "../lib/use-demo";
 import { dealChip } from "../lib/deal-work";
 import { isOpenLead, leadsInScope, showsComments } from "../lib/comment-leads";
-import { CommentLeadsPanel } from "./comment-leads";
+import { CommentLeadsPanel, LeadRow } from "./comment-leads";
+import { leadHref } from "./comment-pane";
 import { InboxListRow } from "./inbox-row";
-import { CreatorPicker, FilterButton, StageBar } from "./inbox/list-toolbar";
+import { FilterButton, StageBar } from "./inbox/list-toolbar";
 import { CaughtUp, FirstRun, FirstSync, NewRowsPill, NoMatches, ReconnectBanner } from "./inbox/list-states";
 import { STAGE_TEXT } from "./pipeline";
+import { buttonClasses } from "./ui/button-classes";
 import { cx } from "./ui/cx";
 import { ChannelMark } from "./ui/channel-mark";
+import { CreatorPicker } from "./ui/creator-picker";
 import { EmptyState, ErrorState, Skeleton } from "./ui/feedback";
 import { appStore } from "../lib/use-demo";
 
@@ -49,12 +53,6 @@ const VIEW_FILTER: Record<Exclude<View, "closed" | "comments">, (thread: DemoThr
 const newestFirst = (a: DemoThread, b: DemoThread) => b.lastMessageAt - a.lastMessageAt;
 const isChannel = (value: string | null | undefined): value is Channel => value === "instagram" || value === "email";
 
-function matches(thread: DemoThread, q: string): boolean {
-  if (!q) return true;
-  const needle = q.toLowerCase();
-  return [thread.handle, thread.participant.name ?? "", thread.preview, thread.subject ?? ""].some((field) => field.toLowerCase().includes(needle));
-}
-
 /**
  * The conversation list: full screen on phones, the left pane of the desk on
  * large screens (Inbox redesign, 16 December). One header row (title, what
@@ -65,8 +63,11 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
   const router = useRouter();
   const pathname = usePathname() ?? "/inbox";
   const params = useSearchParams();
-  const requestedView = inboxView(params?.get("view"));
-  // Today's pipeline opens the inbox at one stage of the coach pipeline: that list replaces the views.
+  // Sorting (/review) keeps the Check list beside it, with the card on screen selected (09 · B1).
+  const reviewing = pathname === "/review";
+  const sorting = useSorting(reviewing);
+  const requestedView = reviewing ? "check" : inboxView(params?.get("view"));
+  // The filter's Coaching and courses opens the inbox at one stage of the coach pipeline: that list replaces the views.
   const stageParam = params?.get("stage");
   const stage = isLeadStage(stageParam) ? stageParam : null;
   const account = params?.get("account") ?? null;
@@ -80,7 +81,10 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
   const { threads, money, state, loadedAt } = useApp();
   const settings = useSettings();
   const offers = useOffers();
-  const closed = useClosedThreads(view === "closed");
+  const query = params?.get("q") ?? "";
+  // A search covers every view, Closed included (02 · C); on a coaching stage it stays inside the stage.
+  const searchAll = query.trim() !== "" && !stage;
+  const closed = useClosedThreads(view === "closed" || searchAll);
   const now = useMinuteClock();
   const seen = useInboxSeen();
   // Deals workspace: a row whose conversation has an agreed deal shows what's due on it ("Reel due Fri").
@@ -94,7 +98,6 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
     for (const deal of allDeals.data ?? []) if (deal.threadId) byThread.set(deal.threadId, [...(byThread.get(deal.threadId) ?? []), deal]);
     return new Map([...byThread].map(([threadId, deals]) => [threadId, dealChip(deals, now || Date.now(), locale, timezone)]));
   }, [dealsWorkspace, allDeals.data, now, locale, timezone]);
-  const query = params?.get("q") ?? "";
   const Heading = headingLevel;
   const firstLoad = loadedAt === null;
   const accounts = settings.data?.accounts ?? [];
@@ -107,10 +110,10 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
     const next = new URLSearchParams(params?.toString() ?? "");
     for (const [key, value] of Object.entries(patch)) if (value) next.set(key, value); else next.delete(key);
     const search = next.toString();
-    router.replace(`${pathname}${search ? `?${search}` : ""}`, { scroll: false });
+    router.replace(`${reviewing ? "/inbox" : pathname}${search ? `?${search}` : ""}`, { scroll: false });
   };
   const setParam = (key: string, value: string | null) => setParams({ [key]: value });
-  const setView = (next: View) => setParam("view", next === "needs" ? null : next);
+  const setView = (next: View) => setParams({ view: next === "needs" ? null : next, ...(reviewing ? { item: null } : {}) });
 
   // Tabs pattern: arrow keys (and Home/End) move the selection along the views.
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -143,16 +146,20 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
   // The header's headline: what needs you in this scope and the least it could be worth, whatever the view ("16 need you · ₹7.4L+").
   const needsWorth = useMemo(() => formatWorthSum(scoped.filter(needsYou).map((thread) => thread.estValueMinMinor), money.currency), [scoped, money.currency]);
 
-  // The pipeline counts conversations still open or waiting, as Today does.
+  // The pipeline counts conversations still open or waiting: recording the sale closes one, so it leaves.
   const pipeline = useMemo(() => scoped.filter((thread) => thread.routedTo === "inbox" && thread.state !== "closed" && pipelineStage(thread) !== null), [scoped]);
   const list = useMemo(() => {
-    if (stage) return pipeline.filter((thread) => pipelineStage(thread) === stage && matches(thread, query.trim())).sort(newestFirst);
+    if (stage) {
+      const atStage = pipeline.filter((thread) => pipelineStage(thread) === stage);
+      return query.trim() ? searchThreads(atStage, query) : atStage.sort(newestFirst);
+    }
+    if (searchAll) return searchThreads([...scoped, ...(closed.data ?? []).filter((thread) => (!account || thread.igAccountId === account) && inChannel(thread))], query);
     const source = view === "closed"
       ? (closed.data ?? []).filter((t) => (!account || t.igAccountId === account) && inChannel(t))
       : view === "comments" ? [] : scoped.filter(VIEW_FILTER[view]);
-    return source.filter((thread) => matches(thread, query.trim())).sort(view === "closed" || view === "check" ? newestFirst : byValueDesc);
+    return [...source].sort(view === "closed" || view === "check" ? newestFirst : byValueDesc);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- inChannel reads channel and bothChannels, listed here
-  }, [view, scoped, closed.data, account, query, stage, pipeline, channel, bothChannels]);
+  }, [view, scoped, closed.data, account, query, searchAll, stage, pipeline, channel, bothChannels]);
 
   // The push's bar for each conversation's own account, so "Big ones" are the ones that notify.
   const bigOne = (thread: DemoThread) => isBigOne(thread, accountBigOneThreshold(money.currency, offers.data, thread.igAccountId));
@@ -169,7 +176,8 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
     const { shown, waiting } = holdNewRows([...current.ids, ...quiet], list);
     return { rows: shown, waiting };
   }, [current, list]);
-  const ready = !firstLoad && !(view === "closed" && !closed.data) && view !== "comments";
+  const closedPending = (view === "closed" || searchAll) && !closed.data && closed.status !== "error";
+  const ready = !firstLoad && !closedPending && (view !== "comments" || searchAll);
   useEffect(() => {
     if (!ready) return;
     setHeld((prev) => (prev && prev.key === scopeKey ? prev : { key: scopeKey, ids: list.map((thread) => thread.id), at: Date.now(), fresh: [] }));
@@ -183,19 +191,27 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
     return () => window.clearTimeout(timer);
   }, [current?.fresh]);
   const shownRows = placed.rows;
+  const needle = query.trim().replace(/^@/, "").toLowerCase();
+  const foundComments = searchAll && commentsShown ? leadsInScope(commentLeads.data, account).filter((lead) => isOpenLead(lead, now || Date.now()) && [lead.commenterHandle, lead.text].some((field) => field.toLowerCase().includes(needle))) : [];
+  const resultCount = list.length + foundComments.length;
+  const scopeHandle = roster && account ? accounts.find((item) => item.id === account)?.handle ?? null : null;
 
-  const groups: Array<{ id: string; title: string; items: DemoThread[]; worth: string | null }> = view === "needs" && !stage
+  const groups: Array<{ id: string; title: string; items: DemoThread[]; worth: string | null }> = view === "needs" && !stage && !searchAll
     ? inboxGroups(shownRows, bigOne, money.currency).map((group) => ({ id: group.id, title: group.title, items: group.threads, worth: group.worthText }))
     : [{ id: view, title: "", items: shownRows, worth: null }];
+
+  const href = (thread: DemoThread) => thread.routedTo === "review_queue"
+    ? `/review?item=${encodeURIComponent(thread.id)}${account ? `&account=${encodeURIComponent(account)}` : ""}`
+    : conversationHref(thread.id, params ?? new URLSearchParams());
 
   // j / k move through the list and open the conversation (desk) or focus it (phone).
   const flat = groups.flatMap((group) => group.items);
   useShortcut(["j", "k"], (event) => {
     if (!flat.length) return;
-    const index = flat.findIndex((thread) => thread.id === selectedId);
+    const index = flat.findIndex((thread) => thread.id === (sorting?.id ?? selectedId));
     const next = event.key === "j" ? Math.min(flat.length - 1, index + 1) : Math.max(0, index - 1);
     const target = flat[index < 0 ? 0 : next];
-    if (target) router.push(conversationHref(target.id, params ?? new URLSearchParams()));
+    if (target) router.push(href(target));
   });
   // "/" focuses whichever search shows: the top bar's from md up, the list's own on phones.
   // Phones search behind an icon (11 · A2): the field replaces the title row while it is open or holds a search.
@@ -209,21 +225,20 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
     else setSearchOpen(true);
   });
 
-  const href = (thread: DemoThread) => thread.routedTo === "review_queue"
-    ? `/review?item=${encodeURIComponent(thread.id)}${account ? `&account=${encodeURIComponent(account)}` : ""}`
-    : conversationHref(thread.id, params ?? new URLSearchParams());
-
   // The desk never shows an empty reading pane: on a wide screen /inbox opens the top conversation of the
   // current view (replace, so Back skips it). Phones keep the list; Comments and Check are answered elsewhere.
   const desk = useMediaQuery("(min-width: 1024px)");
   const top = flat.find((thread) => thread.routedTo !== "review_queue");
-  const topId = !firstLoad && desk && !selectedId && pathname === "/inbox" && view !== "comments" && view !== "check" ? top?.id ?? null : null;
+  const topId = !firstLoad && desk && !selectedId && pathname === "/inbox" && !searchAll && view !== "comments" && view !== "check" ? top?.id ?? null : null;
   useEffect(() => {
     if (topId) router.replace(conversationHref(topId, params ?? new URLSearchParams()), { scroll: false });
   }, [topId, router, params]);
 
   const statusView = view === "waiting" || view === "closed" ? view : null;
   const filtered = Boolean(statusView || (channel && bothChannels));
+  // Coaching and courses opens at the first stage that has anyone.
+  const pipelineCounts = stageCounts(pipeline);
+  const firstStage = LEAD_STAGES.find((item) => pipelineCounts[item] > 0) ?? "lead";
 
   return (
     <div className={cx("flex min-h-0 flex-col bg-list", className)}>
@@ -232,7 +247,7 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
             for screen readers) and its "Search this inbox…" (#inbox-search) filters this list through the same ?q=.
             Phones (11 · A1, A2): the title with a search button and the filter, then what needs you and whose inbox.
             Search swaps the title row for the field and Cancel. */}
-        <div className="flex flex-wrap items-center gap-x-2.5 md:min-h-10 md:flex-nowrap">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 md:min-h-10 md:flex-nowrap">
           {searching && (
             <div className="order-1 flex min-h-11 basis-full items-center gap-2 md:hidden">
               <label className="relative min-w-0 flex-1">
@@ -263,29 +278,50 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
               <Search aria-hidden size={19} />
             </button>
           )}
-          <span className={cx("flex shrink-0 max-md:order-3 md:order-last", searching && "max-md:hidden")}>
+          <span className={cx("flex shrink-0 max-md:order-3 md:order-last", searching && "max-md:hidden", searchAll && "md:hidden")}>
             <FilterButton
-              active={filtered}
+              active={filtered || stage !== null}
               channel={bothChannels ? channel ?? "all" : null}
               onChannel={(next) => setParam("channel", next === "all" ? null : next)}
               view={statusView}
               waitingCount={counts.waiting}
+              closedCount={closed.data ? closed.data.filter((thread) => (!account || thread.igAccountId === account) && inChannel(thread)).length : null}
               resultCount={list.length}
-              onView={(next) => (next ? setView(next) : setView("needs"))}
+              onView={(next) => setParams({ view: next, stage: null })}
+              onReset={() => setParams({ view: null, stage: null, channel: null })}
+              stages={pipeline.length > 0 || stage ? { count: pipeline.length, on: stage !== null, onToggle: () => setParams(stage ? { stage: null } : { stage: firstStage, view: null }) } : null}
             />
           </span>
           <span aria-hidden className="order-4 h-0 basis-full md:hidden" />
           <p className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink max-md:order-5 md:text-[15px] md:tracking-[-0.01em]">
-            {!firstLoad && (
+            {firstLoad || (searchAll && closedPending) ? null : searchAll ? (
+              <span role="status">
+                {resultCount === 0 ? "No results" : `${resultCount} ${resultCount === 1 ? "result" : "results"}`}
+                <span className="font-medium text-ink-3"> for &ldquo;{query.trim()}&rdquo;{scopeHandle && ` in @${scopeHandle}`}</span>
+              </span>
+            ) : (
               <>
                 {counts.needs} need{counts.needs === 1 ? "s" : ""} you
                 {needsWorth && <span className="font-medium text-ink-3"> · <span className="text-ink-2">{needsWorth}</span></span>}
               </>
             )}
           </p>
-          {roster && <span className="flex shrink-0 max-md:order-6"><CreatorPicker accounts={accounts} account={account} onPick={(id) => setParam("account", id)} /></span>}
+          {searchAll ? (
+            <button type="button" onClick={() => setParam("q", null)} className="dd-press dd-hit order-6 hidden h-9 shrink-0 items-center text-label font-semibold text-brand md:inline-flex">Clear<span className="sr-only"> search</span></button>
+          ) : roster && (
+            <span className="flex shrink-0 max-md:order-6">
+              <CreatorPicker
+                compact
+                label="Creator"
+                creators={accounts.map((item) => ({ id: item.id, handle: item.handle, note: threads.filter((thread) => thread.igAccountId === item.id && needsYou(thread)).length || null, reconnect: item.status !== "active" }))}
+                allNote={`${threads.filter(needsYou).length} need you`}
+                value={account}
+                onPick={(id) => setParam("account", id)}
+              />
+            </span>
+          )}
         </div>
-        {stage ? <StageBar stage={stage} counts={stageCounts(pipeline)} onPick={(next) => setParam("stage", next)} /> : (
+        {searchAll ? <div className="mt-1.5 border-b border-hairline" /> : stage ? <StageBar stage={stage} counts={pipelineCounts} onPick={(next) => setParam("stage", next)} /> : (
         <div role="tablist" aria-label="Inbox views" className="dd-scroll-x -mx-4 mt-0.5 flex gap-4 border-b border-hairline px-4 md:mt-1.5">
           {tabs.map((item, index) => {
             const active = view === item.id;
@@ -317,11 +353,11 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
         </div>
         )}
         {/* An active status view or channel shows as a chip that takes it off. */}
-        {!stage && filtered && (
+        {!stage && !searchAll && filtered && (
           <div className="flex flex-wrap gap-1.5 pt-2.5" aria-label="Filters on" role="group">
             {statusView && (
-              <button type="button" onClick={() => setView("needs")} className="dd-press dd-hit inline-flex h-7 items-center gap-1 rounded-full bg-ink pl-3 pr-2 text-[12.5px] font-semibold text-on-ink" aria-label={`Showing ${VIEW_LABEL[statusView]}. Show Needs you instead`}>
-                {VIEW_LABEL[statusView]}{statusView === "waiting" && counts.waiting > 0 ? <span className="tabular-nums opacity-70">{counts.waiting}</span> : null}<X aria-hidden size={14} />
+              <button type="button" onClick={() => setView("needs")} className="dd-press dd-hit inline-flex h-7 items-center gap-1 rounded-full bg-ink pl-3 pr-2 text-[12.5px] font-semibold text-on-primary" aria-label={`Showing ${VIEW_LABEL[statusView]}. Show Needs you instead`}>
+                {VIEW_LABEL[statusView]}{(statusView === "waiting" ? counts.waiting : list.length) > 0 && <span className="tabular-nums opacity-70">{statusView === "waiting" ? counts.waiting : list.length}</span>}<X aria-hidden size={14} />
               </button>
             )}
             {channel && bothChannels && (
@@ -334,37 +370,37 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-        {view === "comments" && !stage ? (
-          <CommentLeadsPanel account={account} query={query.trim()} />
+        {view === "comments" && !stage && !searchAll ? (
+          <CommentLeadsPanel account={account} />
         ) : (state === "error" && loadedAt === null) || (view === "closed" && closed.status === "error" && !closed.data) ? (
           <ErrorState thing="your inbox" reason="Check your connection, then try again. Nothing you've drafted is lost." onRetry={() => void (view === "closed" ? appStore.loadClosed() : appStore.refresh())} />
-        ) : firstLoad || (view === "closed" && !closed.data) ? (
+        ) : firstLoad || (closedPending && list.length === 0) ? (
           <div className="space-y-1 px-4 pt-2">
             {[0, 1, 2, 3, 4].map((key) => (
               <div key={key} className="flex items-center gap-3 py-3"><Skeleton className="h-10 w-10 rounded-full" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-3 w-3/4" /></div></div>
             ))}
           </div>
-        ) : shownRows.length === 0 && placed.waiting.length === 0 ? (
+        ) : shownRows.length === 0 && placed.waiting.length === 0 && foundComments.length === 0 ? (
           query ? <NoMatches query={query} onClear={() => setParam("q", null)} />
             : threads.length === 0 && !stage ? (accounts.length === 0 && !(inboxes.data?.accounts.length) ? <FirstRun openAccess={openAccess} /> : <FirstSync />)
             : view === "needs" && !stage ? <CaughtUp followUps={counts.followups} check={counts.check} onFollowUps={() => setView("followups")} onCheck={() => setView("check")} />
             : <EmptyList view={view} stage={stage} />
         ) : (
           <>
-          <ReconnectBanner handles={accounts.filter((item) => item.status !== "active").map((item) => item.handle)} />
+          {!searchAll && <ReconnectBanner handles={accounts.filter((item) => item.status !== "active").map((item) => item.handle)} />}
           <NewRowsPill count={placed.waiting.length} onShow={showWaiting} />
-          {view === "check" && !stage && (
-            <Link href={reviewHref} className="dd-press mx-2 mt-3 flex items-center gap-3 rounded-card bg-review-tint px-4 py-3">
-              <ScanSearch aria-hidden size={20} className="shrink-0 text-review" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-label font-semibold text-ink">Sort them one at a time</span>
-                <span className="block text-caption text-ink-2">Confirm or relabel each message with a tap. Nothing is sent.</span>
-              </span>
-              <ArrowRight aria-hidden size={18} className="shrink-0 text-review" />
-            </Link>
+          {view === "check" && !stage && !searchAll && (
+            <div className="mx-2 mt-2 flex items-center gap-3 rounded-xl bg-review-tint px-3 py-2.5">
+              <ScanSearch aria-hidden size={18} className="shrink-0 text-review" />
+              <p className="min-w-0 flex-1 text-[12.5px] leading-[18px] text-ink-2">
+                <b className="block text-[13.5px] font-semibold text-ink">{sorting ? "Sorting one at a time" : "Sort them one at a time"}</b>
+                {sorting ? `${sorting.position} of ${sorting.total} · the list follows along` : "A tap each. Nothing is sent."}
+              </p>
+              {!sorting && <Link href={reviewHref} className={buttonClasses({ variant: "secondary", size: "sm" })}>Start</Link>}
+            </div>
           )}
           {groups.map((group) => (
-            <section key={group.id} aria-label={group.title || (stage ? STAGE_TEXT[stage] : VIEW_LABEL[view])}>
+            <section key={group.id} aria-label={group.title || (searchAll ? "Results" : stage ? STAGE_TEXT[stage] : VIEW_LABEL[view])}>
               {group.title ? (
                 <h3 className="sticky top-0 z-10 flex items-baseline justify-between bg-list/95 px-4 pb-0.5 pt-2 text-micro uppercase text-ink-3 backdrop-blur md:pb-1 md:pt-3">
                   {group.title}
@@ -379,17 +415,27 @@ export function InboxPane({ selectedId, headingLevel = "h1", className }: { sele
                       href={href(thread)}
                       now={now}
                       step={rowNextStep(thread, { accountActive: accountActiveFor(thread, accounts, inboxes.data?.accounts), now })}
-                      selected={thread.id === selectedId}
+                      selected={thread.id === (sorting?.id ?? selectedId)}
                       unread={isUnread(thread, seen)}
                       creator={roster && !account ? accounts.find((item) => item.id === thread.igAccountId)?.handle : null}
                       deal={chips.get(thread.id)?.text ?? null}
                       dealLate={chips.get(thread.id)?.late ?? false}
+                      query={query.trim()}
                     />
                   </li>
                 ))}
               </ul>
             </section>
           ))}
+          {foundComments.length > 0 && (
+            <ul aria-label="Comments" className="mt-0.5 flex flex-col gap-0.5">
+              {foundComments.map((lead) => (
+                <li key={lead.id}>
+                  <LeadRow lead={lead} now={now || Date.now()} creator={roster && !account ? accounts.find((item) => item.id === lead.igAccountId)?.handle ?? null : null} selected={false} href={leadHref(`/inbox${inboxSearch(new URLSearchParams([["view", "comments"], ...(account ? [["account", account]] : [])]))}`, lead.id)} query={query.trim()} />
+                </li>
+              ))}
+            </ul>
+          )}
           </>
         )}
       </div>

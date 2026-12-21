@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeReplyWindow, type DealDto, type PaymentHintDto } from "@dealdock/core";
 import { replyWindowInfo } from "../src/lib/format";
-import { bannerFor, formatWorthSum, holdNewRows, inboxGroups, nextConversation, systemLines, type BannerInput } from "../src/lib/inbox-rules";
+import { bannerFor, formatWorthSum, holdNewRows, inboxGroups, nextConversation, replySpeedWords, systemLines, type BannerInput } from "../src/lib/inbox-rules";
 import { replyTimeLeft } from "../src/lib/comment-leads";
 import type { DemoThread } from "../src/lib/types";
 import { expo, NOW } from "./expo-fixture";
@@ -146,5 +146,19 @@ describe("system lines", () => {
       ["You moved this to Waiting", "neutral"],
       ["Marked paid · ₹70,800 · ₹6,000 TDS held", "money"],
     ]);
+  });
+});
+
+describe("reply speed", () => {
+  const speed = (now: number | null, before: number | null) => replySpeedWords({ medianFirstReplyMinutes: now, prevMedianFirstReplyMinutes: before });
+  it("says this week's usual first reply and how it moved", () => {
+    expect(speed(130, 220)).toBe("This week you usually reply in 2h 10m, 1h 30m faster than last week.");
+    expect(speed(60, 45)).toBe("This week you usually reply in 1h, 15m slower than last week.");
+    expect(speed(45, 45.3)).toBe("This week you usually reply in 45m, the same as last week.");
+  });
+  it("compares nothing it doesn't have", () => {
+    expect(speed(30, null)).toBe("This week you usually reply in 30m.");
+    expect(speed(null, 45)).toBeNull();
+    expect(replySpeedWords(undefined)).toBeNull();
   });
 });

@@ -27,7 +27,9 @@ describe("the row's next step", () => {
     expect(nextStepIcon("review_draft", true)).toBe("pencil");
     expect(nextStepIcon("follow_up", true)).toBe("pencil");
     expect(nextStepIcon("follow_up", false)).toBe("arrow");
-    expect(nextStepIcon("ask_brief", true)).toBe("arrow");
+    expect(nextStepIcon("ask_brief", true)).toBe("pencil");
+    expect(nextStepIcon("ask_brief", false)).toBe("arrow");
+    for (const step of ["reconnect", "record_deal", "check_label", "reply_in_instagram"] as const) expect(nextStepIcon(step, true)).toBe("arrow");
   });
 
   it("keeps the server's read-based step while the message is unanswered", () => {

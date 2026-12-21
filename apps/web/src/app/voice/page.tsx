@@ -1,19 +1,24 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { VOICE_CLIP_LIMITS, voiceDisclosureRequired, type ClassificationLabel, type DraftChip, type MeasuredStyle, type StyleCard, type VoicePreviewResponse, type VoiceRuleDto, type VoiceRuleScope, type VoiceSampleDto, type VoiceStudio } from "@dealdock/core";
-import { AudioLines, Check, ChevronDown, Ellipsis, Mic, MessageSquareQuote, Pause, Pencil, Pin, PinOff, Plus, RefreshCw, Trash2, VolumeX, X } from "lucide-react";
+import Link from "next/link";
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { holdsPriceBack, VOICE_CLIP_LIMITS, voiceDisclosureRequired, type ClassificationLabel, type DraftMark, type DraftChip, type MeasuredStyle, type StyleCard, type VoicePreviewResponse, type VoiceRuleDto, type VoiceRuleScope, type VoiceSampleDto, type VoiceStudio } from "@dealdock/core";
+import { AlignLeft, AudioLines, Check, CircleAlert, ChevronDown, ChevronRight, TrendingDown, TrendingUp, Ellipsis, Mic, MessageSquareQuote, Pause, Pencil, Pin, PinOff, Plus, RefreshCw, Trash2, VolumeX, X } from "lucide-react";
 import { agoText, chipText, formatDate, labelText, pluralize, scopeText } from "../../lib/format";
 import { useMinuteClock } from "../../lib/keyboard";
 import { errorMessage } from "../../lib/snapshot";
-import { appStore, useApp, useCan, useVoice } from "../../lib/use-demo";
-import { Group, HeroCard, LargeTitle, ListenButton, Tag, VoiceProvenance } from "../../components/kit";
+import { appStore, useApp, useCan, useFeature, useVoice } from "../../lib/use-demo";
+import { Group, HeroCard, LargeTitle, ListenButton, Tag } from "../../components/kit";
 import { StudioTabs } from "../../components/studio-tabs";
+import { LeaveToMeCard } from "../../components/studio/leave-to-me";
+import { askedFacts, KnowsList, NeedsYou, PaneFrame, paneFromHash, type StudioPane } from "../../components/studio/workbench";
+import { Docky } from "../../components/docky";
 import { usePoll } from "../../components/use-poll";
 import { VoiceRecorderSheet } from "../../components/voice-recorder";
 import { Button } from "../../components/ui/button";
 import { cx } from "../../components/ui/cx";
+import { NeedsInstagram } from "../../components/needs-instagram";
 import { ErrorState, Skeleton } from "../../components/ui/feedback";
 import { Select, Switch, TextArea, TextField } from "../../components/ui/field";
 import { Menu, type MenuItem } from "../../components/ui/menu";
@@ -35,20 +40,40 @@ export default function VoicePage() {
   return <Suspense fallback={null}><Voice /></Suspense>;
 }
 
-/** Your voice: what DealDock learned about how you write and speak, and every control over it. */
+/** Your voice, as Studio's Workbench (19 Dec): what Docky knows on the left, a real reply in the middle, Docky's questions on the right. */
 function Voice() {
   const router = useRouter();
   const params = useSearchParams();
   const account = params?.get("account") ?? undefined;
   const voice = useVoice(account);
   const studio = voice.data;
-  // Links like /voice#learning land once the sections exist; the browser's own jump happens before data loads.
+  const { threads, settings } = useApp();
+  const [pane, setOpenPane] = useState<StudioPane | null>(null);
+  // Closing a part drops its #hash, so the same link opens it again.
+  const setPane = (next: StudioPane | null) => {
+    setOpenPane(next);
+    if (!next && window.location.hash) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  };
+  // Below 1280 px the three panes become three tabs (Workbench · phone).
+  const [tab, setTab] = useState<"try" | "knows" | "needs">("try");
+  // Links like /voice#learning open that part once the data is here.
   const ready = Boolean(studio);
+  // Also while already here: the palette, a notification or a link elsewhere can point at another part.
   useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (ready && id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+    if (!ready) return;
+    const open = () => {
+      const hashPane = paneFromHash(window.location.hash);
+      if (hashPane) { setOpenPane(hashPane); setTab("knows"); }
+    };
+    open();
+    window.addEventListener("hashchange", open);
+    window.addEventListener("popstate", open);
+    return () => { window.removeEventListener("hashchange", open); window.removeEventListener("popstate", open); };
   }, [ready]);
 
+  if (!studio && settings.data && settings.data.accounts.length === 0) {
+    return <NeedsInstagram title="Your voice starts with your own replies">Connect Instagram and Docky learns how you write from the DMs you&apos;ve already sent. You can read and change everything he learns here.</NeedsInstagram>;
+  }
   if (voice.status === "error" && !studio) {
     return <ErrorState as="h1" thing="your voice" reason={voice.error} onRetry={() => void appStore.loadVoice(account)} className="min-h-[60dvh] justify-center" />;
   }
@@ -68,49 +93,62 @@ function Voice() {
     />
   ) : null;
 
+  const needCount = studio ? askedFacts(threads, studio.igAccountId).length + studio.rules.filter((rule) => rule.status === "candidate").length : 0;
+  const parts: Record<StudioPane, ReactNode> | null = studio ? {
+    how: <HowYouWrite studio={studio} />,
+    rules: <Rules studio={studio} />,
+    noticed: <Noticed studio={studio} />,
+    samples: <Samples studio={studio} />,
+    speaking: <SpeakingVoice studio={studio} />,
+    learning: <Learning studio={studio} />,
+    leave: <LeaveToMeCard key={studio.igAccountId} igAccountId={studio.igAccountId} handle={studio.handle} />,
+  } : null;
+  const pick = (next: StudioPane) => { setPane(next); setTab("knows"); };
+
   return (
-    <div className="mx-auto w-full max-w-[1200px] pb-12">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-12">
       <LargeTitle
         nav={<StudioTabs />}
         eyebrow={studio ? (studio.accounts.length > 1 ? "Writing and speaking" : `@${studio.handle}`) : " "}
         title="Your voice"
-        subtitle="Your writing examples, learned rules and reply previews, in one place."
+        subtitle={studio ? `What Docky knows, and the reply it would write for @${studio.handle}.` : "What Docky knows, and the reply it would write."}
         accessory={switcher}
       />
       <div className="px-4 md:px-8">
-        {!studio ? <VoiceSkeleton /> : !studio.consent.granted ? (
+        {!studio || !parts ? <VoiceSkeleton /> : !studio.consent.granted ? (
           <ConsentGate studio={studio} />
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(320px,1fr)] lg:gap-6">
-            <div className="flex min-w-0 flex-col gap-5">
-              <MatchHero studio={studio} />
-              <Noticed studio={studio} />
-              <Rules studio={studio} />
-              <TryIt studio={studio} />
+          <>
+            <Segmented
+              label="Studio"
+              stretch
+              className="mb-4 xl:hidden"
+              value={tab}
+              onChange={(next) => { setTab(next); if (next !== "knows") setPane(null); }}
+              options={[
+                { value: "try", label: "Try a reply" },
+                { value: "knows", label: "Knows" },
+                { value: "needs", label: <>Needs you{needCount > 0 && <span className="ml-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-docky px-1 text-[11px] font-bold text-on-brand">{needCount}</span>}</> },
+              ]}
+            />
+            <div className="grid items-start gap-5 xl:grid-cols-[248px_minmax(0,1fr)_minmax(320px,360px)]">
+              <aside className={cx("flex min-w-0 flex-col gap-3", (tab !== "knows" || pane) && "max-xl:hidden")}>
+                <ScoreCard studio={studio} />
+                <KnowsList studio={studio} pane={pane} onPick={pick} account={account ?? null} />
+              </aside>
+              <div className={cx("min-w-0", tab !== "try" && "max-xl:hidden")}>
+                <TryIt studio={studio} onOpen={pick} />
+              </div>
+              <div className={cx("min-w-0", (pane ? tab !== "knows" : tab !== "needs") && "max-xl:hidden")}>
+                {pane ? <PaneFrame onClose={() => setPane(null)}>{parts[pane]}</PaneFrame> : <NeedsYou studio={studio} />}
+              </div>
             </div>
-            <div className="flex min-w-0 flex-col gap-5">
-              <SpeakingVoice studio={studio} />
-              <Samples studio={studio} />
-              <Learning studio={studio} />
-              {/* Advanced: the measured style and manual adjustments, behind one disclosure. */}
-              <details className="group overflow-hidden rounded-card bg-surface shadow-card">
-                <summary className="dd-summary flex items-center gap-3 px-4 py-4 hover:bg-inset md:px-5">
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-heading text-ink">Fine-tune writing style</span>
-                    <span className="mt-0.5 block text-caption text-ink-3">What DealDock measured, and manual adjustments</span>
-                  </span>
-                  <ChevronDown aria-hidden size={18} className="shrink-0 text-ink-3 transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="border-t border-hairline px-4 pb-4 pt-3 md:px-5"><HowYouWrite studio={studio} /></div>
-              </details>
-            </div>
-          </div>
+          </>
         )}
       </div>
     </div>
   );
 }
-
 function VoiceSkeleton() {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(320px,1fr)]">
@@ -156,79 +194,6 @@ function ConsentGate({ studio }: { studio: VoiceStudio }) {
 }
 
 /* ── Voice match ──────────────────────────────────────────────────────── */
-
-function MatchHero({ studio }: { studio: VoiceStudio }) {
-  const { timezone, money } = useApp();
-  const now = useMinuteClock();
-  const locale = money.locale ?? "en-IN";
-  const weeks = studio.metrics.weekly.filter((week) => week.voiceMatchPct !== null);
-  const match = studio.metrics.voiceMatchPct;
-  const first = weeks[0]?.voiceMatchPct ?? null;
-  const delta = match !== null && first !== null && weeks.length > 1 ? match - first : null;
-  const learnedAt = studio.lastDistilledAt ? Date.parse(studio.lastDistilledAt) : null;
-  const summary = weeks.map((week) => `${formatDate(week.weekStart, locale, timezone, { day: "numeric", month: "short" })} ${week.voiceMatchPct}%`).join(", ");
-  // Bars share one scale that starts below the lowest week, so a real change in the habit is visible.
-  const values = weeks.map((week) => week.voiceMatchPct ?? 0);
-  const floor = Math.max(0, Math.min(...values) - 15);
-  const scale = (value: number) => Math.max(8, ((value - floor) / Math.max(1, 100 - floor)) * 100);
-
-  return (
-    <HeroCard aria-labelledby="match-title" glow="brand" className="p-5 md:p-6">
-      <div className="flex items-start justify-between gap-3">
-        <p id="match-title" className="flex items-center gap-2 text-label font-semibold text-on-hero/60"><AudioLines aria-hidden size={16} className="text-hero-brand" />Drafts sent with light edits</p>
-        {studio.learningPaused && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-on-hero/10 px-2.5 py-1 text-caption font-semibold text-on-hero/80"><Pause aria-hidden size={13} />Learning paused</span>}
-      </div>
-      <div className="mt-1 grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.9fr)] sm:items-end">
-        <div className="min-w-0">
-          {match === null ? (
-            <>
-              <p className="mt-1 text-[26px] font-semibold leading-8 tracking-[-0.02em]">No drafts sent yet</p>
-              <p className="mt-1 text-body text-on-hero/65">This appears after your first few replies: the share of drafts you send with light edits or none.</p>
-            </>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <p className="text-[48px] font-semibold leading-[52px] tracking-[-0.04em] tabular-nums">{match}<span className="text-[28px] text-on-hero/55">%</span></p>
-                {delta !== null && delta !== 0 && (
-                  <span className={cx("rounded-full px-2.5 py-1 text-caption font-semibold", delta > 0 ? "bg-hero-brand/15 text-hero-brand" : "bg-on-hero/10 text-on-hero/70")}>
-                    {delta > 0 ? "+" : "−"}{Math.abs(delta)} pts in {weeks.length} weeks
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 max-w-sm text-[14px] leading-5 text-on-hero/65">This week, from your sent replies. A habit measure, not a quality score for any one draft.</p>
-            </>
-          )}
-        </div>
-        {weeks.length > 1 && (
-          <div>
-            <div role="img" aria-label={`Drafts sent with light edits by week: ${summary}`} className="flex h-20 items-end gap-1.5">
-              {weeks.map((week, index) => {
-                const last = index === weeks.length - 1;
-                return (
-                  <span
-                    key={week.weekStart}
-                    className={cx("block flex-1 rounded-t-[5px] rounded-b-[2px]", last ? "bg-hero-brand shadow-[0_0_20px_-4px_color-mix(in_oklab,var(--dd-hero-brand)_70%,transparent)]" : "bg-hero-brand/25")}
-                    style={{ height: `${scale(week.voiceMatchPct ?? 0)}%` }}
-                  />
-                );
-              })}
-            </div>
-            <div aria-hidden className="mt-2 flex justify-between text-caption text-on-hero/45">
-              <span>{formatDate(weeks[0]!.weekStart, locale, timezone, { day: "numeric", month: "short" })} · {first}%</span>
-              <span className="text-hero-brand">This week · {weeks[weeks.length - 1]!.voiceMatchPct}%</span>
-            </div>
-          </div>
-        )}
-      </div>
-      {/* Figures sit on one baseline even when a label wraps on a phone. */}
-      <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-on-hero/10 pt-4 [&>div]:flex [&>div]:flex-col [&>div]:justify-between">
-        <div><dt className="text-caption text-on-hero/55">Sent with DealDock</dt><dd className="mt-0.5 text-[18px] font-semibold tabular-nums">{studio.metrics.sentCount}</dd></div>
-        <div><dt className="text-caption text-on-hero/55">Sent as written</dt><dd className="mt-0.5 text-[18px] font-semibold tabular-nums">{studio.metrics.sentAsIsPct === null ? "—" : `${studio.metrics.sentAsIsPct}%`}</dd></div>
-        <div><dt className="text-caption text-on-hero/55">Last learned</dt><dd className="mt-0.5 truncate text-[18px] font-semibold">{learnedAt && now ? agoText(learnedAt, now, locale, timezone) : "—"}</dd></div>
-      </dl>
-    </HeroCard>
-  );
-}
 
 /* ── Noticed (candidate rules) ────────────────────────────────────────── */
 
@@ -406,65 +371,285 @@ const EXAMPLES: Array<{ id: string; title: string; text: string; label: Classifi
 const TRY_CHIPS: DraftChip[] = ["shorter", "warmer", "more_hinglish", "more_formal", "quote_rate"];
 const TRY_LABELS: ClassificationLabel[] = ["brand_deal", "coaching_lead", "course_inquiry", "other_commerce"];
 
-function TryIt({ studio }: { studio: VoiceStudio }) {
-  const [example, setExample] = useState(EXAMPLES[0]!.id);
-  const [inbound, setInbound] = useState(EXAMPLES[0]!.text);
-  const [label, setLabel] = useState<ClassificationLabel>(EXAMPLES[0]!.label);
+/** A message to try: a real one from this creator's inbox, a sample, or one typed in. */
+interface TryMessage { id: string; name: string; handle: string | null; text: string; label: ClassificationLabel; when: string | null }
+
+/** Sounds like you (Workbench, left): the habit score, how it moved, and how it reads per kind of message. */
+function ScoreCard({ studio }: { studio: VoiceStudio }) {
+  const { timezone, money } = useApp();
+  const now = useMinuteClock();
+  const locale = money.locale ?? "en-IN";
+  const weeks = studio.metrics.weekly.filter((week) => week.voiceMatchPct !== null);
+  const match = studio.metrics.voiceMatchPct;
+  const first = weeks[0]?.voiceMatchPct ?? null;
+  const delta = match !== null && first !== null && weeks.length > 1 ? match - first : null;
+  const kinds = studio.metrics.byLabel.filter((row) => row.voiceMatchPct !== null && row.label !== "nudge").sort((a, b) => b.sent - a.sent).slice(0, 3);
+  const learnedAt = studio.lastDistilledAt ? Date.parse(studio.lastDistilledAt) : null;
+  return (
+    <section aria-labelledby="score-title" className="rounded-card bg-surface p-4 shadow-card">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="score-title" className="text-[13px] font-semibold text-ink-2">Sounds like you</h2>
+        {studio.learningPaused && <span className="inline-flex items-center gap-1 rounded-full bg-waiting-tint px-2 py-0.5 text-[11.5px] font-semibold text-waiting"><Pause aria-hidden size={11} />Paused</span>}
+      </div>
+      {match === null ? (
+        <p className="mt-1 text-[13.5px] leading-5 text-ink-2">Shows after your first few replies: the share of drafts you send with light edits or none.</p>
+      ) : (
+        <>
+          <p className="mt-1 flex items-baseline gap-2"><span className="text-[28px] font-bold leading-8 tracking-[-0.03em] text-ink tabular-nums">{match}%</span><span className="text-[12.5px] text-ink-3">sent with light edits</span></p>
+          {delta !== null && delta !== 0 && <p className="mt-0.5 flex items-center gap-1 text-[12.5px] text-ink-2">{delta > 0 ? <TrendingUp aria-hidden size={13} /> : <TrendingDown aria-hidden size={13} />}{delta > 0 ? "+" : "−"}{Math.abs(delta)} pts in {weeks.length} weeks</p>}
+          {kinds.length > 1 && (
+            <ul className="mt-3 flex flex-col gap-1.5 border-t border-hairline pt-3">
+              {kinds.map((row) => (
+                <li key={row.label} className="grid grid-cols-[minmax(0,1fr)_72px_34px] items-center gap-2 text-[12.5px]">
+                  <span className="truncate text-ink-2">{labelText(row.label as ClassificationLabel)}</span>
+                  <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-inset"><span className="block h-full rounded-full bg-ink" style={{ width: `${row.voiceMatchPct}%` }} /></span>
+                  <span className="text-right tabular-nums text-ink">{row.voiceMatchPct}%</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-[12px] leading-4 text-ink-3">{studio.metrics.sentCount} sent{studio.metrics.sentAsIsPct !== null ? ` · ${studio.metrics.sentAsIsPct}% as written` : ""}{learnedAt && now ? ` · learned ${agoText(learnedAt, now, locale, timezone)}` : ""}. A habit, not a grade for one draft.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Try a reply (Workbench, middle): a real message, the reply Docky would write, and the numbered facts it used. */
+function TryIt({ studio, onOpen }: { studio: VoiceStudio; onOpen: (pane: StudioPane) => void }) {
+  const { threads, timezone, money } = useApp();
+  const now = useMinuteClock();
+  const aboutYou = useFeature("creatorKnowledge");
+  const locale = money.locale ?? "en-IN";
+  const recent: TryMessage[] = useMemo(() => (threads)
+    .filter((thread) => (thread.igAccountId ?? studio.igAccountId) === studio.igAccountId && !thread.previewOutbound && thread.preview.trim() && thread.topLabel && thread.topLabel !== "spam" && thread.routedTo !== "review_queue")
+    // A message the creator answers themselves shows only their holding line, so it's never the one picked first.
+    // Messages Docky has already drafted for come first (the preview then reads against a real draft), then any still waiting.
+    .sort((a, b) => Number(a.nextStep === "answer_yourself") - Number(b.nextStep === "answer_yourself") || Number(b.draftReady && b.unreplied) - Number(a.draftReady && a.unreplied) || Number(b.unreplied) - Number(a.unreplied) || b.lastMessageAt - a.lastMessageAt)
+    .slice(0, 6)
+    .map((thread) => ({
+      id: thread.id, name: thread.participant.name?.trim() || `@${thread.handle}`, handle: thread.handle, text: thread.preview,
+      label: TRY_LABELS.includes(thread.topLabel!) ? thread.topLabel! : "other_commerce",
+      when: now ? agoText(thread.lastMessageAt, now, locale, timezone) : null,
+    })), [threads, studio.igAccountId, now, locale, timezone]);
+  const samples: TryMessage[] = EXAMPLES.map((item) => ({ id: `sample:${item.id}`, name: item.title, handle: null, text: item.text, label: item.label, when: null }));
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [own, setOwn] = useState("");
+  const [ownLabel, setOwnLabel] = useState<ClassificationLabel>("brand_deal");
+  const typing = pickedId === "own";
+  const picked = typing ? { id: "own", name: "Your own message", handle: null, text: own, label: ownLabel, when: null } : [...recent, ...samples].find((item) => item.id === pickedId) ?? recent[0] ?? samples[0]!;
   const [chips, setChips] = useState<DraftChip[]>([]);
-  const [result, setResult] = useState<VoicePreviewResponse | null>(null);
+  const [instruction, setInstruction] = useState("");
+  const [result, setResult] = useState<({ for: string } & VoicePreviewResponse) | null>(null);
+  // The fact whose number is lit (blue) in the draft and the list, and the one under the pointer (ink).
+  const [lit, setLit] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const list = useRef<HTMLOListElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pick = (id: string) => {
-    const item = EXAMPLES.find((entry) => entry.id === id)!;
-    setExample(id);
-    setInbound(item.text);
-    setLabel(item.label);
-    setResult(null);
-  };
-  const write = async () => {
-    if (!inbound.trim()) { setError("Type a message to reply to."); return; }
+  const write = async (nextChips = chips, steer?: string) => {
+    if (!picked.text.trim()) { setError("Type a message to reply to."); return; }
     setBusy(true);
     setError(null);
     try {
-      setResult(await appStore.previewVoice({ igAccountId: studio.igAccountId, inboundText: inbound.trim(), label, chips }));
+      const reply = await appStore.previewVoice({ igAccountId: studio.igAccountId, inboundText: picked.text.trim(), label: picked.label, chips: nextChips, ...(steer ? { instruction: steer } : {}) });
+      setResult({ for: picked.id + picked.text, ...reply });
+      setLit(null);
     } catch (failure) {
       setError(errorMessage(failure, "Couldn't write a preview right now."));
     } finally {
       setBusy(false);
     }
   };
+  const choose = (id: string) => { setPickedId(id); setResult(null); setChips([]); setError(null); };
+  const shown = result && result.for === picked.id + picked.text ? result : null;
+  // Steering chips change this preview only: pressing one writes it again at once.
+  const steer = (chip: DraftChip) => {
+    const next = chips.includes(chip) ? chips.filter((item) => item !== chip) : [...chips, chip];
+    setChips(next);
+    if (shown) void write(next);
+  };
+
+  const facts = shown ? usedFacts(shown, aboutYou) : [];
+  const heldBack = facts.filter((fact) => fact.held).length;
+  // A number in the draft lights its row, and shows it when the list runs past the screen.
+  const point = (key: string) => {
+    setLit((current) => (current === key ? null : key));
+    list.current?.querySelector(`[data-fact="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" });
+  };
 
   return (
-    <Group id="try" title="Try it" action={<span className="text-caption text-ink-3">Nothing here is saved or sent</span>} padded>
-      <div className="-mx-1 flex flex-wrap gap-2 px-1 pb-1">
-        {EXAMPLES.map((item) => <Chip key={item.id} pressed={example === item.id} onClick={() => pick(item.id)}>{item.title}</Chip>)}
+    <section aria-labelledby="try-title" className="overflow-hidden rounded-card bg-surface shadow-card">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-4 py-3.5 md:px-5">
+        <h2 id="try-title" className="text-[15px] font-[650] text-ink">Try a reply</h2>
+        <span className="text-[12.5px] text-ink-3">Nothing is saved or sent</span>
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
-        <TextArea label="Their message" value={inbound} rows={2} className="[&_textarea]:min-h-[72px]" onChange={(event) => { setInbound(event.target.value); setExample(""); }} />
-        <Select label="It's about" value={label} onChange={(event) => setLabel(event.target.value as ClassificationLabel)}>
-          {TRY_LABELS.map((item) => <option key={item} value={item}>{labelText(item)}</option>)}
-        </Select>
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Adjust the reply">
-        {TRY_CHIPS.map((chip) => (
-          <Chip key={chip} pressed={chips.includes(chip)} onClick={() => setChips((list) => (list.includes(chip) ? list.filter((item) => item !== chip) : [...list, chip]))}>{chipText(chip)}</Chip>
-        ))}
-      </div>
-      <Button variant="primary" className="mt-4" icon={AudioLines} loading={busy} loadingLabel="Writing…" onClick={() => void write()}>Write a reply in my voice</Button>
-      {error && <p role="alert" className="mt-3 text-caption text-danger">{error}</p>}
-
-      {result && (
-        <div className="dd-rise mt-5 flex flex-col gap-2 rounded-card bg-inset p-3 sm:p-4" aria-live="polite">
-          <p className="dd-bubble-in max-w-[85%] self-start px-4 py-2.5 text-message text-ink">{inbound}</p>
-          <p className="dd-bubble-out max-w-[85%] self-end whitespace-pre-wrap px-4 py-2.5 text-message">{result.body}</p>
-          <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
-            <VoiceProvenance matchPct={studio.metrics.voiceMatchPct} />
-            {studio.speaking.status === "ready" && <ListenButton text={result.body} igAccountId={studio.igAccountId} />}
+      <div className="p-4 md:p-5">
+        <Menu
+          label="Message to try"
+          align="start"
+          header={recent.length ? "From your inbox" : undefined}
+          items={[
+            ...recent.map((item) => ({ label: item.name, leading: <Avatar handle={item.handle ?? item.name} name={item.name} size={24} />, note: item.when ?? undefined, checked: picked.id === item.id, onSelect: () => choose(item.id) })),
+            ...samples.map((item, index) => ({ label: item.name, icon: MessageSquareQuote, checked: picked.id === item.id, onSelect: () => choose(item.id) })),
+            { label: "Type a message…", icon: Pencil, checked: typing, onSelect: () => choose("own") },
+          ]}
+          trigger={(props) => (
+            <button {...props} type="button" className="dd-press flex w-full items-center gap-3 rounded-xl bg-surface px-3 py-2.5 text-left shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset">
+              {picked.handle ? <Avatar handle={picked.handle} name={picked.name} size={32} /> : <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-inset text-ink-2">{typing ? <Pencil size={15} /> : <MessageSquareQuote size={15} />}</span>}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-semibold text-ink">{picked.name}</span>
+                <span className="block truncate text-[12.5px] text-ink-3">{typing ? "Paste or type what a brand or follower might send" : picked.text}</span>
+              </span>
+              <span className="shrink-0 text-[12.5px] text-ink-3 max-sm:hidden">{labelText(picked.label)}{picked.when ? ` · ${picked.when}` : ""}</span>
+              <ChevronDown aria-hidden size={16} className="shrink-0 text-ink-3" />
+            </button>
+          )}
+        />
+        {typing ? (
+          <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+            <TextArea label="Their message" value={own} rows={2} className="[&_textarea]:min-h-[72px]" onChange={(event) => { setOwn(event.target.value); setResult(null); }} />
+            <Select label="It's about" value={ownLabel} onChange={(event) => { setOwnLabel(event.target.value as ClassificationLabel); setResult(null); }}>
+              {TRY_LABELS.map((item) => <option key={item} value={item}>{labelText(item)}</option>)}
+            </Select>
           </div>
+        ) : (
+          <div className="mt-4 flex items-end gap-2">
+            {picked.handle ? <Avatar handle={picked.handle} name={picked.name} size={28} /> : <span aria-hidden className="w-7" />}
+            <p className="dd-bubble-in max-w-[85%] whitespace-pre-wrap px-4 py-2.5 text-message text-ink">{picked.text}</p>
+          </div>
+        )}
+
+        {shown ? (
+          <div className="dd-rise mt-4" aria-live="polite">
+            <p className="mb-1.5 flex items-center justify-end gap-1.5 text-[12px] text-ink-3"><Docky mood="happy" size={18} still />Docky&apos;s draft · {labelText(picked.label)} · {shown.body.trim().split(/\s+/).length} words</p>
+            <p className="whitespace-pre-wrap rounded-2xl px-4 py-3 text-message text-ink shadow-[inset_0_0_0_1.5px_var(--dd-ink)]"><NumberedDraft body={shown.body} facts={facts} lit={lit} over={over} onPoint={point} onOver={setOver} /></p>
+            <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Change this preview">
+              {TRY_CHIPS.map((chip) => <Chip key={chip} pressed={chips.includes(chip)} disabled={busy} onClick={() => steer(chip)}>{chipText(chip)}</Chip>)}
+            </div>
+            <form className="mt-2 flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (instruction.trim()) void write(chips, instruction.trim()); }}>
+              <TextField label="Tell Docky what to change" hideLabel placeholder="Tell Docky what to change…" value={instruction} onChange={(event) => setInstruction(event.target.value)} className="flex-1" />
+              <Button type="submit" variant="secondary" size="sm" disabled={!instruction.trim() || busy}>Rewrite</Button>
+            </form>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-3">
+              {shown.context.leftToYou ? <Tag>Left to you: {shown.context.leftToYou.label}</Tag> : null}
+              {studio.speaking.status === "ready" && <ListenButton text={shown.body} igAccountId={studio.igAccountId} />}
+            </div>
+          </div>
+        ) : (
+          <Button variant="primary" className="mt-4" icon={AudioLines} loading={busy} loadingLabel="Writing…" onClick={() => void write()}>Write a reply in my voice</Button>
+        )}
+        {error && <p role="alert" className="mt-3 text-caption text-danger">{error}</p>}
+      </div>
+
+      {shown && (
+        <div className="border-t border-hairline">
+          <div className="flex items-baseline justify-between gap-3 px-4 pb-1 pt-3.5 md:px-5">
+            <h3 className="text-[13.5px] font-semibold text-ink">What Docky used</h3>
+            {!shown.context.leftToYou && <span className="text-[12.5px] text-ink-3">{facts.filter((fact) => fact.kind !== "missing").length} {pluralize(facts.filter((fact) => fact.kind !== "missing").length, "fact")}{heldBack ? ` · ${heldBack} held back` : ""} · {facts.filter((fact) => fact.kind === "missing").length} missing</span>}
+          </div>
+          {shown.context.leftToYou ? <p className="px-4 pb-4 text-[13px] text-ink-3 md:px-5">Only your holding line: you answer {shown.context.leftToYou.label.toLowerCase()} yourself. <button type="button" onClick={() => onOpen("leave")} className="font-semibold text-ink-2 underline underline-offset-4 hover:text-ink">Open Leave to me</button></p> : facts.length === 0 ? <p className="px-4 pb-4 text-[13px] text-ink-3 md:px-5">Only your writing style: no rules, offers or facts were needed for this one.</p> : (
+            <ol ref={list} className="pb-1">
+              {facts.map((fact) => {
+                const go = fact.pane ? () => { setLit(fact.key); onOpen(fact.pane!); } : undefined;
+                const inner = (
+                  <>
+                    {/* Only facts whose words are in the draft have a number; the rest shaped the whole reply. */}
+                    {fact.number
+                      ? <span aria-hidden className={cx("flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold tabular-nums", markLook(fact, lit === fact.key, over === fact.key))}>{fact.number}</span>
+                      : <span aria-hidden className={cx("flex h-[22px] w-[22px] shrink-0 items-center justify-center", fact.kind === "missing" ? "text-waiting" : "text-ink-3")}>{fact.kind === "missing" ? <CircleAlert size={15} /> : <AlignLeft size={14} />}</span>}
+                    <span className="w-24 shrink-0 text-[12.5px] text-ink-3 max-sm:hidden">{fact.label}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className={cx("block text-[13.5px] leading-5", fact.kind === "missing" ? "font-semibold text-waiting" : "text-ink")}>{fact.text}</span>
+                      <span className="block text-[12.5px] leading-[17px] text-ink-3">{fact.sub}</span>
+                    </span>
+                    {(go || fact.href) && <ChevronRight aria-hidden size={15} className="shrink-0 text-ink-3" />}
+                  </>
+                );
+                const cls = cx("flex w-full items-center gap-3 border-t border-hairline px-4 py-2.5 text-left md:px-5", lit === fact.key && "bg-info-tint");
+                return <li key={fact.key} data-fact={fact.key} onPointerEnter={() => setOver(fact.key)} onPointerLeave={() => setOver(null)}>{fact.href ? <Link href={fact.href} className={cx(cls, "dd-press hover:bg-inset")}>{inner}</Link> : go ? <button type="button" onClick={go} className={cx(cls, "dd-press hover:bg-inset")}>{inner}</button> : <div className={cls}>{inner}</div>}</li>;
+              })}
+            </ol>
+          )}
         </div>
       )}
-    </Group>
+    </section>
+  );
+}
+
+interface UsedFact { key: string; kind: "greeting" | "signoff" | "rule" | "offer" | "rate_card" | "examples" | "knowledge" | "lesson" | "missing"; label: string; text: string; sub: string; mark?: DraftMark; number?: number; held?: boolean; pane?: StudioPane; href?: string }
+
+/**
+ * What Docky used, for "What Docky used": first the facts whose words are in the draft, numbered as a reader meets
+ * them there, then what shaped the whole reply (past replies, lessons, a length rule), without a number.
+ */
+function usedFacts({ body, context, marks = [] }: VoicePreviewResponse, aboutYou: boolean): UsedFact[] {
+  const markOf = (kind: DraftMark["kind"], ref: string | null) => marks.find((mark) => mark.kind === kind && mark.ref === ref);
+  const spoken = marks.filter((mark) => mark.kind === "greeting" || mark.kind === "signoff" || mark.kind === "rate_card");
+  const facts: UsedFact[] = [
+    ...spoken.map((mark): UsedFact => mark.kind === "rate_card"
+      ? { key: "rate_card", kind: "rate_card", label: "Rate card", text: "Your rate card link", sub: "From Offers and rate card", href: "/offers", mark }
+      : { key: mark.kind, kind: mark.kind as "greeting" | "signoff", label: mark.kind === "greeting" ? "Greeting" : "Sign-off", text: `${mark.kind === "greeting" ? "Opens with" : "Signs"} “${mark.ref ?? body.slice(mark.start, mark.end)}”`, sub: "How you write", pane: "how", mark }),
+    ...context.rules.map((rule): UsedFact => {
+      const mark = markOf("rule", rule.id);
+      const holds = holdsPriceBack(rule.text);
+      return { key: `rule:${rule.id}`, kind: "rule", label: "Rule", text: rule.text, sub: holds && mark ? "Held the price back in this reply" : mark ? "A rule drafts always follow" : "Shaped the whole reply", pane: "rules", mark };
+    }),
+    ...context.offers.map((offer): UsedFact => {
+      const mark = markOf("offer", offer.id);
+      return { key: `offer:${offer.id}`, kind: "offer", label: "Offer", text: offer.name, sub: mark?.held ? "Price held back by your rule" : mark ? "From Offers" : "Read for this reply, not quoted", href: "/offers", mark, held: mark?.held };
+    }),
+    ...(context.knowledge ?? []).map((item): UsedFact => {
+      const mark = markOf("knowledge", item);
+      return { key: `knowledge:${item}`, kind: "knowledge", label: "About you", text: item, sub: mark ? "Your own answer" : "Your own answer, read for this reply", mark, ...(aboutYou ? { href: "/about-you" } : {}) };
+    }),
+    ...(context.exemplars.length ? [{ key: "examples", kind: "examples" as const, label: "How you write", text: `${context.exemplars.length} of your replies`, sub: "Docky matched their tone and length", pane: "samples" as const }] : []),
+    ...context.lessons.map((lesson, index): UsedFact => ({ key: `lesson:${index}`, kind: "lesson", label: "Learned", text: lesson, sub: "From your edits · shaped the whole reply", pane: "noticed" })),
+    ...context.missingFacts.filter((fact) => !/^\s*check\b/i.test(fact)).map((fact): UsedFact => ({ key: `missing:${fact}`, kind: "missing", label: "Missing", text: fact.charAt(0).toUpperCase() + fact.slice(1), sub: "Docky left a gap for this: add it to Offers or About you", mark: markOf("missing", fact), href: aboutYou && !/\b(price|fee|rate|cost)\b/i.test(fact) ? "/about-you" : "/offers" })),
+  ];
+  const numbered = facts.filter((fact) => fact.mark).sort((a, b) => marks.indexOf(a.mark!) - marks.indexOf(b.mark!)).map((fact, index) => ({ ...fact, number: index + 1 }));
+  const rest = facts.filter((fact) => !fact.mark);
+  return [...numbered, ...rest.filter((fact) => fact.kind === "missing"), ...rest.filter((fact) => fact.kind !== "missing")];
+}
+
+/** A number's look (Workbench, note 2): grey for used, ink under the pointer, blue when opened, outlined when held back, amber when missing. */
+function markLook(fact: Pick<UsedFact, "kind" | "held">, lit: boolean, over: boolean): string {
+  if (lit) return "bg-info text-surface";
+  if (over) return "bg-primary text-on-primary";
+  if (fact.kind === "missing") return "bg-waiting-tint text-waiting";
+  return fact.held ? "text-ink shadow-[inset_0_0_0_1.5px_var(--dd-ink)]" : "bg-inset text-ink-2";
+}
+
+/** The draft with each fact's number after the words that came from it. The numbers aren't part of the text: selecting and copying skips them. */
+function NumberedDraft({ body, facts, lit, over, onPoint, onOver }: { body: string; facts: readonly UsedFact[]; lit: string | null; over: string | null; onPoint: (key: string) => void; onOver: (key: string | null) => void }) {
+  const numbered = facts.filter((fact) => fact.mark);
+  const cuts = [...new Set(numbered.map((fact) => fact.mark!.end))].sort((a, b) => a - b);
+  return (
+    <>
+      {cuts.map((end, index) => (
+        <Fragment key={end}>
+          {body.slice(cuts[index - 1] ?? 0, end)}
+          <span className="select-none whitespace-nowrap">
+            {numbered.filter((fact) => fact.mark!.end === end).map((fact) => (
+              <button
+                key={fact.key}
+                type="button"
+                aria-pressed={lit === fact.key}
+                aria-label={`Fact ${fact.number}, ${fact.label}: ${fact.text}${fact.held ? ", held back" : ""}`}
+                onClick={() => onPoint(fact.key)}
+                onPointerEnter={() => onOver(fact.key)}
+                onPointerLeave={() => onOver(null)}
+                className={cx("dd-press mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 align-[1px] text-[11px] font-bold leading-none tabular-nums", markLook(fact, lit === fact.key, over === fact.key))}
+              >
+                {fact.number}
+              </button>
+            ))}
+          </span>
+        </Fragment>
+      ))}
+      {body.slice(cuts.at(-1) ?? 0)}
+    </>
   );
 }
 

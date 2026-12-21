@@ -11,7 +11,6 @@ import { useLast } from "../sheet-parts";
 import { Button } from "../ui/button";
 import { cx } from "../ui/cx";
 import { TextArea } from "../ui/field";
-import { Menu } from "../ui/menu";
 import { Sheet } from "../ui/sheet";
 import { toast, toastAction } from "../ui/toast";
 
@@ -31,7 +30,7 @@ export const REMINDER_INSTRUCTION: Record<ReminderTone, string> = {
 /**
  * Remind (08 · C). The tone follows the days late (Gentle, Firm, Final) and can be changed. Nothing sends from here:
  * "Draft in conversation" writes the reminder as a draft in the brand's thread, where the person edits and sends it;
- * "Copy reminder" copies it for a chat or email outside DealDock. ⋯ → "I reminded them" notes a reminder sent elsewhere.
+ * "Copy reminder" copies it for a chat or email outside DealDock. "Mark reminded" notes a reminder sent elsewhere.
  */
 export function ReminderSheet({ deal, invoice, ctx, onClose }: { deal: DealDto | null; invoice: InvoiceDto | null; ctx: MoneyWordsContext; onClose: () => void }) {
   const shownDeal = useLast(deal);
@@ -92,7 +91,8 @@ export function ReminderSheet({ deal, invoice, ctx, onClose }: { deal: DealDto |
       description={<>{owed} · {shownInvoice.number} · {lateWords}</>}
       footer={(
         <>
-          <span className="mr-auto"><Menu label="More reminder actions" items={[{ label: "I reminded them", onSelect: () => void reminded() }]} /></span>
+          {/* The invoice menu calls it the same (09 · D1, D4): a reminder sent outside DealDock, noted here. */}
+          <Button variant="ghost" className="mr-auto" onClick={() => void reminded()}>Mark reminded</Button>
           {threadId ? (
             <>
               <Button variant="secondary" icon={Copy} onClick={() => void copy()}>Copy reminder</Button>

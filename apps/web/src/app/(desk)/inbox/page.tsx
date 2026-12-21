@@ -33,6 +33,24 @@ function Detail() {
 /** On Comments the pane asks for a comment to open. */
 function Placeholder() {
   const params = useSearchParams();
+  if (params?.get("q")) {
+    return (
+      <>
+        <Docky mood="curious" size={104} className="mb-4" />
+        <p className="text-title text-ink">Pick a result</p>
+        <p className="mt-2 max-w-sm text-body text-ink-2">Results come from every view, Closed included. Clear the search to go back to your list.</p>
+      </>
+    );
+  }
+  if (inboxView(params?.get("view")) === "check") {
+    return (
+      <>
+        <Docky mood="thinking" size={104} className="mb-4" />
+        <p className="text-title text-ink">I wasn&apos;t sure about these</p>
+        <p className="mt-2 max-w-sm text-body text-ink-2">Say what each one is and I&apos;ll sort the next ones better. Open any message, or go through them one at a time. Nothing is sent.</p>
+      </>
+    );
+  }
   if (inboxView(params?.get("view")) !== "comments") return <PickConversation><StartWithBiggest /></PickConversation>;
   return (
     <>

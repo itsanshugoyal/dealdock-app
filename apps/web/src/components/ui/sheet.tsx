@@ -12,6 +12,12 @@ export interface SheetProps {
   /** Visible h2, and the dialog's accessible name: the name always matches what people see (WCAG 2.5.3). */
   title: ReactNode;
   description?: ReactNode;
+  /** Before the title: whose sheet it is (a 40 px face). */
+  lead?: ReactNode;
+  /** Under the title: the pills that say where it stands. */
+  chips?: ReactNode;
+  /** Before Close: the sheet's own ⋯. */
+  actions?: ReactNode;
   /** Desktop placement: "side" (460 px reference panel), "drawer" (a 560 px form from the right) or "center" (480 px form). Phones always get a bottom sheet. */
   placement?: "side" | "drawer" | "center" | "dialog";
   /** Sticky footer actions (safe-area padded). */
@@ -31,7 +37,7 @@ const FIELD = "input:not([type=hidden]):not([disabled]), select:not([disabled]),
  * scroll lock (CSS) and focus return to the trigger. Content mounts only while
  * open so its controls never collide with page locators.
  */
-export function Sheet({ open, onClose, title, description, placement = "center", footer, dirty = false, initialFocus = "first", className, children }: SheetProps) {
+export function Sheet({ open, onClose, title, description, lead, chips, actions, placement = "center", footer, dirty = false, initialFocus = "first", className, children }: SheetProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<Element | null>(null);
@@ -121,11 +127,14 @@ export function Sheet({ open, onClose, title, description, placement = "center",
           >
             <span className="h-1 w-9 rounded-full bg-hairline" />
           </div>
-          <div className="flex shrink-0 items-start gap-3 px-4 pb-2 md:px-5 md:pt-5">
-            <div className="min-w-0 flex-1 pt-2">
-              <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-heading text-ink outline-none">{title}</h2>
-              {description && <div id={descriptionId} className="mt-1 text-body text-ink-2">{description}</div>}
+          <div className={cx("flex shrink-0 items-start gap-3 px-4 md:px-5", placement === "drawer" || placement === "side" ? "border-b border-hairline pb-3 md:pt-[18px]" : "pb-2 md:pt-4")}>
+            {lead && <span className="shrink-0 pt-0.5">{lead}</span>}
+            <div className={cx("min-w-0 flex-1", lead ? "pt-0.5" : "pt-1")}>
+              <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-[17px] font-bold leading-6 tracking-[-0.02em] text-ink outline-none">{title}</h2>
+              {description && <div id={descriptionId} className="mt-0.5 text-[13px] leading-[19px] text-ink-3">{description}</div>}
+              {chips && <div className="-mr-20 mt-2 flex flex-wrap items-center gap-1.5">{chips}</div>}
             </div>
+            {actions}
             <IconButton label="Close" icon={X} onClick={requestClose} />
           </div>
           {confirming && (
@@ -135,9 +144,9 @@ export function Sheet({ open, onClose, title, description, placement = "center",
               <Button size="sm" variant="danger-ghost" onClick={onClose}>Discard</Button>
             </div>
           )}
-          <div data-sheet-body className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2 md:px-5">{children}</div>
+          <div data-sheet-body className={cx("min-h-0 flex-1 overflow-y-auto px-4 pb-4 md:px-5", placement === "drawer" || placement === "side" ? "pt-4" : "pt-2")}>{children}</div>
           {footer && (
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-hairline px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] md:px-5">
+            <div className="dd-sheet-foot flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-hairline bg-inset/40 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] md:px-5">
               {footer}
             </div>
           )}

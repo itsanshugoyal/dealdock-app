@@ -3,6 +3,18 @@ import type {
   AudioAttachment,
   CreatorKnowledge,
   KnowledgeResponse,
+  LeaveToMe,
+  LeaveToMeResponse,
+  BrandPage,
+  BrandPageResponse,
+  CreatorNoteDto,
+  CreatorNotesResponse,
+  CreatorPatch,
+  CreatorsResponse,
+  PublicInvoiceDto,
+  PublicShortlist,
+  ShortlistDto,
+  ShortlistRequest,
   FeatureFlags,
   AuditRow,
   BillingProfileDto,
@@ -436,6 +448,18 @@ export interface AppSnapshot {
   voice: Slice<VoiceStudio>;
   /** About you (flag creatorKnowledge) for the account last asked for. */
   knowledge: Slice<KnowledgeResponse>;
+  /** Leave to me (flag leaveToMe) for the account last asked for. */
+  leaveToMe: Slice<LeaveToMeResponse>;
+  /** Creators (flag creatorPages): one row per creator, and how many the plan includes. */
+  creators: Slice<CreatorsResponse>;
+  /** The team's notes on the creator last asked for (flag creatorPages). */
+  creatorNotes: Slice<CreatorNotesResponse>;
+  /** One creator's part of the activity log, for the creator last asked for (flag creatorPages). */
+  creatorActivity: Slice<AuditRow[]>;
+  /** What the public link shows of the creator last asked for (flag brandPage). */
+  brandPage: Slice<BrandPageResponse>;
+  /** Shortlist links made for brands, newest first (flag brandShortlist). */
+  shortlists: Slice<ShortlistDto[]>;
   audit: Slice<AuditRow[]>;
   settings: Slice<SettingsView>;
   me: Slice<MeView>;
@@ -545,7 +569,7 @@ export interface AppStoreApi {
   /** Withdraws an unpaid invoice, with an optional private reason. */
   voidInvoice(invoiceId: string, request?: InvoiceVoidRequest): Promise<InvoiceDto>;
   markInvoicePaid(invoiceId: string, request: InvoicePaidRequest): Promise<InvoicePaidResponse>;
-  /** "I reminded them" (sent) or Copy reminder (copied): records when and how; nothing is sent. */
+  /** "Mark reminded" (sent) or Copy reminder (copied): records when and how; nothing is sent. */
   markInvoiceReminded(invoiceId: string, via?: "sent" | "copied"): Promise<InvoiceDto>;
   /** A draft takes the next number now. */
   issueInvoice(invoiceId: string): Promise<InvoiceDto>;
@@ -553,6 +577,12 @@ export interface AppStoreApi {
   deleteDraftInvoice(invoiceId: string): Promise<void>;
   /** Mark as sent: the creator sent the invoice themselves. */
   markInvoiceSent(invoiceId: string): Promise<InvoiceDto>;
+  /** The invoice's private page (flag invoiceLinks): on makes it once and keeps it, off ends the old address. Sends nothing. */
+  setInvoiceLink(invoiceId: string, on: boolean): Promise<InvoiceDto>;
+  /** The invoice behind a private link; null when it's off or never existed. No sign-in. */
+  loadPublicInvoice(token: string): Promise<PublicInvoiceDto | null>;
+  /** Downloads that invoice's PDF. */
+  downloadPublicInvoice(token: string, fileName: string): Promise<void>;
 
   // A deal's History and the dated notes in it (flag dealsWorkspace)
   loadDealHistory(dealId: string): Promise<DealHistoryEntry[] | null>;
@@ -608,6 +638,26 @@ export interface AppStoreApi {
   /** About you (flag creatorKnowledge); without an account, the solo creator's. */
   loadKnowledge(igAccountId?: string): Promise<KnowledgeResponse | null>;
   saveKnowledge(igAccountId: string, knowledge: CreatorKnowledge): Promise<KnowledgeResponse>;
+  /** Leave to me (flag leaveToMe): the topics this creator answers themselves. Shapes drafts; sends nothing. */
+  loadLeaveToMe(igAccountId?: string): Promise<LeaveToMeResponse | null>;
+  saveLeaveToMe(igAccountId: string, settings: LeaveToMe): Promise<LeaveToMeResponse>;
+  /** Creators (flag creatorPages). Who looks after a creator is a label: it changes no permission. */
+  loadCreators(): Promise<CreatorsResponse | null>;
+  updateCreator(igAccountId: string, patch: CreatorPatch): Promise<CreatorsResponse>;
+  loadCreatorNotes(igAccountId: string): Promise<CreatorNotesResponse | null>;
+  /** Private to the team: never given to Docky, never shown to a brand. */
+  addCreatorNote(igAccountId: string, body: string, idempotencyKey: string): Promise<CreatorNoteDto>;
+  deleteCreatorNote(igAccountId: string, noteId: string): Promise<void>;
+  loadCreatorActivity(igAccountId: string): Promise<AuditRow[] | null>;
+  /** What brands see on the public link (flag brandPage): posts, free dates and brands, each off until picked. */
+  loadBrandPage(igAccountId: string): Promise<BrandPageResponse | null>;
+  saveBrandPage(igAccountId: string, page: BrandPage): Promise<BrandPageResponse>;
+  /** Shortlist for a brand (flag brandShortlist). Making a link sends nothing. */
+  loadShortlists(): Promise<ShortlistDto[] | null>;
+  createShortlist(request: ShortlistRequest): Promise<ShortlistDto>;
+  revokeShortlist(id: string): Promise<ShortlistDto>;
+  /** The brand's page behind a shortlist link, without a session; null when the link is off, ran out or never existed. */
+  loadPublicShortlist(token: string): Promise<PublicShortlist | null>;
   /** Flag instagramProfileSync: read the creator's Instagram profile again (at most every ten minutes); answers with About you. */
   refreshInstagramProfile(igAccountId?: string): Promise<KnowledgeResponse>;
   /** Flag instagramProfileSync: show or hide the creator's Instagram numbers on their rate card. */

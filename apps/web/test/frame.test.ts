@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crumbsFor, FINDS_HREF, inboxSearchHref, railActive, railIdFor, railPlaces, searchesInbox, studioTab, studioTabs } from "../src/lib/frame";
+import { creatorsPlace, crumbsFor, FINDS_HREF, inboxSearchHref, railActive, railIdFor, railPlaces, searchesInbox, studioTab, studioTabs } from "../src/lib/frame";
 import { looksAgreed } from "../src/lib/today-finds";
 
 // The desk's frame (16 Dec): the dark rail, Studio's tabs and the top bar's breadcrumb and search.
@@ -25,11 +25,24 @@ describe("the rail", () => {
     expect(railActive("/ledger")).toBe("revenue");
     // Studio is lit on all three of its tabs.
     for (const path of ["/voice", "/offers", "/about-you"]) expect(railActive(path)).toBe("studio");
-    expect(railActive("/roster")).toBe("creators");
+    for (const path of ["/roster", "/roster/ig-1", "/shortlist"]) expect(railActive(path)).toBe("creators");
     for (const path of ["/settings", "/activity"]) expect(railActive(path)).toBe("settings");
     expect(railActive("/no-such-page")).toBeNull();
     // A look-alike prefix is not the place.
     expect(railActive("/offersx")).toBeNull();
+  });
+
+  it("gives Roster the Creators list, smaller plans Your page, and neither while the flag is off", () => {
+    const on = { on: true, accounts: 3, canView: true };
+    expect(creatorsPlace({ ...on, tier: "roster" })).toBe("list");
+    expect(creatorsPlace({ ...on, tier: "roster", accounts: 1 })).toBe("list");
+    for (const tier of ["solo", "studio"]) expect(creatorsPlace({ ...on, tier, accounts: 1 })).toBe("yours");
+    // An assistant on Roster has no list; nothing shows until the plan is known.
+    expect(creatorsPlace({ ...on, tier: "roster", canView: false })).toBeNull();
+    expect(creatorsPlace({ ...on, tier: null })).toBeNull();
+    expect(creatorsPlace({ on: false, tier: "roster", accounts: 3, canView: true })).toBe("menu");
+    expect(creatorsPlace({ on: false, tier: "roster", accounts: 1, canView: true })).toBeNull();
+    expect(creatorsPlace({ on: false, tier: "solo", accounts: 1, canView: true })).toBeNull();
   });
 
   it("lights a clicked address's place, query and hash aside", () => {
@@ -60,7 +73,7 @@ describe("the top bar", () => {
     expect(labels("/")).toBe("Today");
     expect(labels("/inbox")).toBe("Inbox");
     expect(labels("/thread/t-monsoon")).toBe("Inbox");
-    expect(labels("/review")).toBe("Inbox › Check these");
+    expect(labels("/review")).toBe("Inbox");
     expect(labels("/ledger")).toBe("Revenue");
     expect(labels("/voice")).toBe("Studio › Voice");
     expect(labels("/offers")).toBe("Studio › Offers");
@@ -70,6 +83,16 @@ describe("the top bar", () => {
     expect(labels("/roster")).toBe("All creators");
     expect(labels("/drafts")).toBe("Today › Ready drafts");
     expect(labels("/no-such-page")).toBe("");
+  });
+
+  it("names a creator's page, the new main page and Your page (flag creatorPages)", () => {
+    const named = (path: string, context: Parameters<typeof crumbsFor>[1]) => crumbsFor(path, context).map((crumb) => crumb.label).join(" › ");
+    expect(named("/roster", { creators: "list" })).toBe("Creators");
+    expect(named("/roster/ig-1", { creators: "list" })).toBe("Creators › Creator");
+    expect(named("/roster/ig-1", { creators: "list", creatorName: "@diya.moves" })).toBe("Creators › @diya.moves");
+    expect(named("/shortlist", { creators: "list" })).toBe("Creators › Shortlist for a brand");
+    expect(named("/roster", { creators: "yours" })).toBe("Your page");
+    expect(crumbsFor("/shortlist")[0]).toEqual({ label: "Creators", href: "/roster" });
   });
 
   it("names a deal once it is known, and links back to Deals", () => {
@@ -82,7 +105,9 @@ describe("the top bar", () => {
   it("searches the inbox on the Inbox and its conversations only", () => {
     expect(searchesInbox("/inbox")).toBe(true);
     expect(searchesInbox("/thread/t-monsoon")).toBe(true);
-    for (const path of ["/", "/review", "/ledger", "/offers", "/inboxes"]) expect(searchesInbox(path)).toBe(false);
+    // Sorting Check keeps the list beside it.
+    expect(searchesInbox("/review")).toBe(true);
+    for (const path of ["/", "/ledger", "/offers", "/inboxes"]) expect(searchesInbox(path)).toBe(false);
   });
 
   it("filters through the list's own ?q=, keeping the creator and view", () => {

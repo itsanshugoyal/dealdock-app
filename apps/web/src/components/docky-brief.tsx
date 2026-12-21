@@ -11,19 +11,19 @@ import { buttonClasses } from "./ui/button-classes";
 import { cx } from "./ui/cx";
 
 /** Waves once on the first visit of the day (kept in this browser), never with reduced motion. */
-function useDailyWave(ready: boolean): boolean {
+function useDailyWave(ready: boolean, everyTime: boolean): boolean {
   const [waving, setWaving] = useState(false);
   useEffect(() => {
     if (!ready || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const today = new Date().toDateString();
     try {
-      if (localStorage.getItem("dd-docky-hello") === today) return;
+      if (!everyTime && localStorage.getItem("dd-docky-hello") === today) return;
       localStorage.setItem("dd-docky-hello", today);
     } catch { return; }
     setWaving(true);
     // No cleanup: a Strict Mode re-run finds today's mark and must not leave him waving.
     window.setTimeout(() => setWaving(false), 2600);
-  }, [ready]);
+  }, [ready, everyTime]);
   return waving;
 }
 
@@ -38,7 +38,7 @@ export function LineText({ parts }: { parts: readonly LinePart[] }) {
  * then tonight's plan and what he found. The page's actions sit on the
  * right. The one place he waves.
  */
-export function TodayHero({ eyebrow, title, line, mood, actions, hopKey, loading = false }: {
+export function TodayHero({ eyebrow, title, line, mood, actions, hopKey, loading = false, welcome = false }: {
   eyebrow: ReactNode;
   title: ReactNode;
   line: ReactNode;
@@ -48,8 +48,10 @@ export function TodayHero({ eyebrow, title, line, mood, actions, hopKey, loading
   /** Changes when something on tonight's plan is done: he hops once. */
   hopKey?: number;
   loading?: boolean;
+  /** First run (sheet 02 · A1): he waves each time Today opens, not once a day. */
+  welcome?: boolean;
 }) {
-  const waving = useDailyWave(!loading);
+  const waving = useDailyWave(!loading, welcome);
   const desk = useMediaQuery("(min-width: 640px) and (pointer: fine)");
   // Concerned, he looks down toward the plan instead of frowning; otherwise he watches the pointer on desks.
   const concerned = mood === "concerned";
@@ -57,15 +59,15 @@ export function TodayHero({ eyebrow, title, line, mood, actions, hopKey, loading
   return (
     <section aria-labelledby="today-title" className="dd-today-hero relative isolate overflow-hidden rounded-card shadow-card">
       {/* CSS-module classes set display, so the responsive wrappers hide him, never his own element. */}
-      <span className="pointer-events-none absolute -bottom-2 left-5 hidden md:block"><Docky mood={mood} size={124} wave={waving} look={look} follow={desk && !concerned && !waving} hopKey={hopKey} /></span>
+      <span className="pointer-events-none absolute -bottom-1 left-6 hidden md:block"><Docky mood={mood} size={140} wave={waving} look={look} follow={desk && !concerned && !waving} hopKey={hopKey} /></span>
       {/* One grid, so the sentence renders once: under Docky and the title on phones, under the title beside the actions on desks. */}
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 px-4 py-4 md:min-h-[148px] md:grid-cols-1 md:content-center lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-6 md:gap-y-2 md:py-6 md:pl-[168px] md:pr-6">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 px-4 py-4 md:min-h-[176px] md:grid-cols-1 md:content-center lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-6 md:gap-y-2 md:py-5 md:pl-[192px] md:pr-6">
         <span className="-my-1 -ml-1 md:hidden"><Docky mood={mood} size={60} still look={look} hopKey={hopKey} /></span>
         <div className="min-w-0 md:col-start-1 md:row-start-1">
           <p className="text-label font-medium text-ink-3">{eyebrow}</p>
           <h1 id="today-title" className="mt-0.5 break-words text-display text-ink md:text-display-xl">{title}</h1>
         </div>
-        <p className="col-span-2 max-w-[600px] text-body text-ink-2 md:col-span-1 md:col-start-1 md:row-start-2 md:text-[15px] md:leading-[23px]">{line}</p>
+        <p className="col-span-2 max-w-[600px] text-body text-ink-2 md:col-span-1 md:col-start-1 md:row-start-2 md:text-[15px] md:leading-6">{line}</p>
         {actions && <div className="col-span-2 flex flex-wrap gap-2 md:col-span-1 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex-nowrap lg:self-start [&>*]:max-md:flex-[1_1_128px]">{actions}</div>}
       </div>
     </section>
@@ -78,7 +80,7 @@ export function TodayHero({ eyebrow, title, line, mood, actions, hopKey, loading
  * the next one with its button, the optional ones, and finished steps as
  * quiet ticks.
  */
-export function SetupCard({ steps, onHide, bigOne, className }: { steps: SetupStep[]; onHide: () => void; /** The push threshold, formatted. */ bigOne?: ReactNode; className?: string }) {
+export function SetupCard({ steps, onHide, bigOne, nextOnly = false, className }: { steps: SetupStep[]; onHide: () => void; /** The push threshold, formatted. */ bigOne?: ReactNode; /** First run (sheet 08 · B2): the step everything else waits on, and the others named in one line. */ nextOnly?: boolean; className?: string }) {
   const { done, total, next, rest, optional, finished } = setupProgress(steps);
   const left = total - done;
   return (
@@ -93,9 +95,10 @@ export function SetupCard({ steps, onHide, bigOne, className }: { steps: SetupSt
       </div>
       <ul className="mt-3 flex flex-col gap-2">
         {next && <SetupRow step={next} lead bigOne={bigOne} />}
-        {rest.map((step) => <SetupRow key={step.id} step={step} bigOne={bigOne} />)}
-        {optional.map((step) => <SetupRow key={step.id} step={step} bigOne={bigOne} />)}
+        {!nextOnly && rest.map((step) => <SetupRow key={step.id} step={step} bigOne={bigOne} />)}
+        {!nextOnly && optional.map((step) => <SetupRow key={step.id} step={step} bigOne={bigOne} />)}
       </ul>
+      {nextOnly && rest.length > 0 && <p className="mt-3 text-caption text-ink-3">Then {rest.map((step) => (step.short === "Gmail" ? step.short : step.short.toLowerCase())).join(", ")}.</p>}
       {finished.length > 0 && (
         <ul aria-label="Done" className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-caption text-ink-3">
           {finished.map((step) => <li key={step.id} className="inline-flex items-center gap-1"><Check aria-hidden size={12} className="text-success" />{step.short}</li>)}

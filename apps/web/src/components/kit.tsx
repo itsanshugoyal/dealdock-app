@@ -4,15 +4,14 @@ import Link from "next/link";
 import { memo, useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { pipelineStage, VOICE_CLIP_LIMITS, type ClassificationLabel } from "@dealdock/core";
 import { ArrowRight, AudioLines, CheckCheck, ChevronRight, Clock, Handshake, Hourglass, Mic, Pause, PenLine, Play, ShieldAlert, Volume2 } from "lucide-react";
-import { atHandle, byValueDesc, clockDuration, displayName, followUpDue, pluralize, relativeAge, replyWindowInfo, textLang, valueBreakdown } from "../lib/format";
+import { atHandle, byValueDesc, clockDuration, displayName, followUpDue, relativeAge, replyWindowInfo, textLang } from "../lib/format";
 import { useMediaQuery, useReducedMotion } from "../lib/keyboard";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, useMoneyContext, type DemoThread } from "../lib/use-demo";
 import { StageChip } from "./pipeline";
 import { Button } from "./ui/button";
-import { Docky } from "./docky";
 import { cx } from "./ui/cx";
-import { LABEL_META_FALLBACK, labelMeta } from "./ui/label-chip";
+import { labelMeta } from "./ui/label-chip";
 import { MoneyValue } from "./ui/money-value";
 import { Avatar, VerifiedBadge, type AvatarRing } from "./ui/sender";
 import { toast } from "./ui/toast";
@@ -77,16 +76,17 @@ export function LargeTitle({ title, eyebrow, subtitle, accessory, nav, as: Tag =
   className?: string;
 }) {
   return (
-    <header className={cx("px-4 pb-5 md:px-8 md:pb-7", nav ? "pt-2 md:pt-4" : "pt-5 md:pt-9", className)}>
+    <header className={cx("px-4 pb-4 md:px-8 md:pb-[18px]", nav ? "pt-2 md:pt-4" : "pt-4 md:pt-6", className)}>
       {nav && <div className="mb-5 md:mb-7">{nav}</div>}
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           {eyebrow && <p className="mb-1 text-label font-medium text-ink-3">{eyebrow}</p>}
-          <Tag className="break-words text-display-xl text-ink">{title}</Tag>
+          <Tag className="dd-page-title break-words text-ink">{title}</Tag>
         </div>
         {accessory && <div className="flex shrink-0 items-center gap-2">{accessory}</div>}
       </div>
-      {subtitle && <p className="mt-2 max-w-[62ch] text-body leading-relaxed text-ink-2">{subtitle}</p>}
+      {/* Under both, so a picker or a button beside the title never squeezes it into a column on a phone. */}
+      {subtitle && <p className="mt-0.5 max-w-[82ch] text-[13.5px] leading-5 text-ink-3">{subtitle}</p>}
     </header>
   );
 }
@@ -355,33 +355,6 @@ export function ValueStrip({ threads, onPick, className, height = 12 }: {
   );
 }
 
-/**
- * Today's "In your DMs": what kind of conversations the money sits in, as a stacked bar with a
- * legend that names each part, its lower estimate and its count (valueBreakdown in lib/format).
- */
-export function ValueBreakdown({ threads, className }: { threads: readonly DemoThread[]; className?: string }) {
-  const rows = valueBreakdown(threads);
-  const total = rows.reduce((sum, row) => sum + row.minor, 0);
-  if (!total) return null;
-  const fill = (label: (typeof rows)[number]["label"]) => (label ? labelMeta(label) : LABEL_META_FALLBACK).fill;
-  return (
-    <div className={cx("flex flex-col gap-2.5", className)}>
-      <div aria-hidden className="flex h-2 w-full gap-[3px]">
-        {rows.map((row) => <span key={row.text} className="h-full min-w-[6px] rounded-full" style={{ flexGrow: row.minor / total, flexBasis: 0, background: fill(row.label) }} />)}
-      </div>
-      <ul className="flex flex-col gap-1 text-caption">
-        {rows.map((row) => (
-          <li key={row.text} className="flex items-center gap-2">
-            <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: fill(row.label) }} />
-            <span className="min-w-0 flex-1 truncate text-ink-2">{row.text}<span className="text-ink-3"> · {row.count}<span className="sr-only"> {pluralize(row.count, "conversation")}</span></span></span>
-            <MoneyValue minor={row.minor} mode="compact" kind="neutral" className="font-semibold text-ink" />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 /* ── Voice note ────────────────────────────────────────────────────────── */
 
 function bars(seed: string, count: number): number[] {
@@ -622,33 +595,13 @@ export function SlideToSend({ onConfirm, disabled = false, label = "Slide to sen
 
 /* ── Small pieces ──────────────────────────────────────────────────────── */
 
-/** The scam warning on a message that asks the creator to pay, log in or open a locked file (checkScam in @dealdock/core). */
-export function ScamWarning({ reason, className }: { reason: string; className?: string }) {
-  return (
-    <p role="note" className={cx("flex items-start gap-2.5 rounded-2xl bg-danger-tint px-3.5 py-2.5 text-[14px] leading-5 text-ink", className)}>
-      <Docky mood="focused" size={28} variant="head" className="-mt-0.5 shrink-0" />
-      <span><b className="font-semibold text-danger">Possible scam</b> — {reason} Don&apos;t pay, share logins or open files they send.</span>
-    </p>
-  );
-}
-
 /** "In your voice" provenance line for drafts — a waveform glyph, never a sparkle. */
 export function VoiceProvenance({ matchPct, className }: { matchPct?: number | null; className?: string }) {
   return (
     <span title={typeof matchPct === "number" ? `${Math.round(matchPct)}% of this creator's sent drafts needed light edits or none. This is not a score for the current reply.` : undefined} className={cx("inline-flex items-center gap-1.5 text-caption font-medium text-ink-3", className)}>
-      <AudioLines aria-hidden size={14} className="text-brand" />
+      <AudioLines aria-hidden size={14} />
       In your voice
     </span>
-  );
-}
-
-/** A stat with a label underneath, for metric strips. */
-export function Stat({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <div className={cx("min-w-0", className)}>
-      <div className="truncate text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink tabular-nums">{children}</div>
-      <div className="text-caption leading-4 text-ink-3">{label}</div>
-    </div>
   );
 }
 

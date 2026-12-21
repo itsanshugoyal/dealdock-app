@@ -54,7 +54,7 @@ export function Segmented({ items, value, onChange, overflowLabel = "more", grou
     target?.click();
   };
   return (
-    <div ref={row} role="group" aria-label={group} onKeyDown={onKeyDown} className={cx("flex min-w-0 flex-wrap items-stretch gap-1 rounded-2xl bg-inset p-1.5 sm:flex-nowrap", className)}>
+    <div ref={row} role="group" aria-label={group} onKeyDown={onKeyDown} className={cx("flex min-w-0 items-stretch gap-1 rounded-[14px] bg-inset p-1 max-sm:overflow-x-auto max-sm:[scrollbar-width:none]", className)}>
       {shown.map((item) => {
         const selected = item.id === value;
         return (
@@ -66,8 +66,8 @@ export function Segmented({ items, value, onChange, overflowLabel = "more", grou
             aria-label={item.label}
             onClick={() => onChange(item.id)}
             className={cx(
-              "dd-press flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2 text-left sm:flex-[1_1_0]",
-              selected ? "bg-surface shadow-raised" : "hover:bg-fill",
+              "dd-press group/seg flex min-w-0 items-center gap-2.5 rounded-[11px] px-2.5 py-[7px] text-left max-sm:w-[148px] max-sm:shrink-0 sm:flex-[1_1_0]",
+              selected ? "bg-surface shadow-[0_1px_2px_rgba(16,16,28,.08),0_6px_14px_-8px_rgba(16,16,28,.22)]" : "hover:bg-fill",
             )}
           >
             {item.node}
@@ -80,7 +80,7 @@ export function Segmented({ items, value, onChange, overflowLabel = "more", grou
           align="end"
           items={rest.map((item) => ({ label: item.label, onSelect: () => onChange(item.id) }))}
           trigger={(props) => (
-            <button type="button" {...props} className="dd-press flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-label font-semibold text-ink-2 hover:bg-fill">
+            <button type="button" {...props} className="dd-press flex shrink-0 items-center gap-1 rounded-[11px] px-3 py-2 text-[12.5px] font-semibold text-ink-2 hover:bg-fill">
               <ChevronDown aria-hidden size={14} />
               {rest.length} {overflowLabel}
             </button>

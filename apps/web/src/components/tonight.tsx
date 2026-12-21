@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { isDealOpen, type ClassificationLabel, type DealDto, type DraftPurpose } from "@dealdock/core";
-import { AudioLines, BellRing, Check, CheckCheck, ChevronDown, ChevronRight, Clock, Copy, ExternalLink, Hourglass, Inbox, ListChecks, Lock, PenLine, PlugZap, ScanSearch, SkipForward, WifiOff } from "lucide-react";
+import { isDealOpen, isMoneyOpen, type ClassificationLabel, type DealDto, type DraftPurpose } from "@dealdock/core";
+import { AudioLines, BellRing, Check, CheckCheck, ChevronDown, ChevronRight, Clock, Copy, ExternalLink, Hourglass, Inbox, ListChecks, Lock, PenLine, PlugZap, ScanSearch, SkipForward } from "lucide-react";
 import { openInvoice } from "../lib/deals";
 import type { MoneyWordsContext } from "../lib/deal-words";
 import { searchFor } from "../lib/deal-page";
@@ -23,6 +23,7 @@ import { useNextUpActions } from "./deal/next-up-actions";
 import { ReminderSheet } from "./deal/reminder-sheet";
 import { PaidSheet, type Paying } from "./deals";
 import { DockyMark } from "./docky";
+import { LeftToYouNote } from "./thread/composer";
 import { Button, buttonClasses } from "./ui/button";
 import { cx } from "./ui/cx";
 import { Skeleton } from "./ui/feedback";
@@ -349,7 +350,7 @@ function DraftAction({ threadId, now, purpose = null, dealId, autoWrite = false,
 }) {
   const { thread: detail, row, status } = useThread(threadId);
   const view = detail ?? row;
-  const { settings } = useApp();
+  const { settings, features } = useApp();
   const email = view?.channel === "email";
   const inboxes = useEmailAccounts(email);
   const [editing, setEditing] = useState(false);
@@ -369,6 +370,8 @@ function DraftAction({ threadId, now, purpose = null, dealId, autoWrite = false,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
   const online = useOnline();
+  // Leave to me: only the holding line was drafted.
+  const left = features.leaveToMe ? draft?.context?.leftToYou ?? null : null;
 
   const accounts = settings.data?.accounts ?? [];
   const inbox = email ? inboxes.data?.accounts.find((item) => (item.ownerAccountId ?? item.id) === view?.igAccountId) : undefined;
@@ -496,9 +499,14 @@ function DraftAction({ threadId, now, purpose = null, dealId, autoWrite = false,
           <span className="sr-only">{purpose ? "Draft reminder" : "Draft reply"} to {name}: </span>{text}
         </p>
       )}
+      {left && <LeftToYouNote topic={left} className="mt-2" />}
       {copyOut && <p className="mt-2 flex items-start gap-1.5 text-caption text-ink-3"><Clock aria-hidden size={13} className="mt-[3px] shrink-0" />Instagram&apos;s reply window has closed, so DealDock can&apos;t send this one. Copy it and send it from Instagram.</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {!copyOut && <span className="mr-auto inline-flex h-[22px] items-center gap-1.5 rounded-full bg-brand-tint px-2 text-caption font-semibold text-brand"><AudioLines aria-hidden size={12} />In your voice</span>}
+        {!copyOut && left && <span className="mr-auto" />}
+        {!copyOut && !left && (editing
+          ? <span className="mr-auto text-caption text-ink-3 max-sm:hidden">Esc cancels · Ctrl ↵ sends</span>
+          : <span className="mr-auto inline-flex h-[22px] items-center gap-1.5 rounded-full bg-brand-tint px-2 text-caption font-semibold text-brand"><AudioLines aria-hidden size={12} />In your voice</span>)}
+        {!copyOut && !left && editing && <span className="mr-auto sm:hidden" />}
         {copyOut && <span className="mr-auto" />}
         {extra}
         {editing
@@ -597,7 +605,7 @@ function Remind({ deal, invoiceId, now, ctx, autoStart, edits, onEdit, onEditing
   const markPaid = <Button size="sm" variant="secondary" icon={CheckCheck} onClick={() => (invoice ? setPaying({ deal, invoice }) : setDealPaying({ deal, invoice: null }))} className="max-sm:h-11">Mark paid</Button>;
   const sheets = (
     <>
-      <MarkPaidDialog paying={paying && isDealOpen(paying.deal) ? paying : null} ctx={ctx} onClose={() => setPaying(null)} />
+      <MarkPaidDialog paying={paying && isMoneyOpen(paying.deal) ? paying : null} ctx={ctx} onClose={() => setPaying(null)} />
       <PaidSheet paying={dealPaying && isDealOpen(dealPaying.deal) ? dealPaying : null} onClose={() => setDealPaying(null)} />
       <ReminderSheet deal={reminding && invoice ? deal : null} invoice={reminding ? invoice : null} ctx={ctx} onClose={() => { setReminding(false); }} />
     </>
@@ -692,7 +700,7 @@ function ReconnectNow() {
   );
 }
 
-/** The labels a message can be sorted into, as on Check these. */
+/** The labels a message can be sorted into, as on Check. */
 const SORT_LABELS: readonly ClassificationLabel[] = ["brand_deal", "coaching_lead", "course_inquiry", "other_commerce", "fan", "personal", "spam"];
 
 /** A message Docky isn't sure about, sorted here: yes to his guess, or what it really is. Nothing is drafted or sent. */

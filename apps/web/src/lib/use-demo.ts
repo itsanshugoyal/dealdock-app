@@ -90,6 +90,12 @@ export function useFeatures(): FeatureFlags {
   return useAppSelector(selectFeatures, sameFeatures);
 }
 
+/** The flags come with the first answer. Until then a route that shows one page or another by flag shows neither. */
+export function useFlagsReady(): boolean {
+  const { state, loadedAt } = useApp();
+  return loadedAt !== null || (state !== "idle" && state !== "loading");
+}
+
 /** Whether one feature is on. Gate every entry point to a flagged feature with this. */
 export function useFeature(name: FeatureName): boolean {
   return useFeatures()[name];
@@ -160,6 +166,14 @@ export const useClosedThreads = (enabled = true) => useLazy("closed", () => appS
 export const useSettings = () => useLazy("settings", () => appStore.loadSettings());
 /** About you (flag creatorKnowledge): the asked-for creator, else the solo one. */
 export const useKnowledge = (igAccountId?: string, enabled = true) => useLazy("knowledge", () => appStore.loadKnowledge(igAccountId), [igAccountId], enabled);
+/** Leave to me (flag leaveToMe): the asked-for creator, else the solo one. */
+export const useLeaveToMe = (igAccountId?: string, enabled = true) => useLazy("leaveToMe", () => appStore.loadLeaveToMe(igAccountId), [igAccountId], enabled);
+/** Creators (flag creatorPages): everyone in one read, kept fresh by every write. */
+export const useCreators = (enabled = true) => useLazy("creators", () => appStore.loadCreators(), [], enabled);
+export const useCreatorNotes = (igAccountId: string, enabled = true) => useLazy("creatorNotes", () => appStore.loadCreatorNotes(igAccountId), [igAccountId], enabled);
+export const useCreatorActivity = (igAccountId: string, enabled = true) => useLazy("creatorActivity", () => appStore.loadCreatorActivity(igAccountId), [igAccountId], enabled);
+export const useBrandPage = (igAccountId: string, enabled = true) => useLazy("brandPage", () => appStore.loadBrandPage(igAccountId), [igAccountId], enabled);
+export const useShortlists = (enabled = true) => useLazy("shortlists", () => appStore.loadShortlists(), [], enabled);
 export const useMe = () => useLazy("me", () => appStore.loadMe());
 export const useNotificationPrefs = () => useLazy("notificationPrefs", () => appStore.loadNotificationPrefs());
 export const useBilling = () => useLazy("billing", () => appStore.loadBilling());

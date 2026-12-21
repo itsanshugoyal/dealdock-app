@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DealDto } from "@dealdock/core";
-import { matchesDealSearch, stageTotal, talkingThreads } from "../src/lib/deals-list";
+import { matchesDealSearch, stageTotal, talkingThreads, talkingMatch } from "../src/lib/deals-list";
 import type { DemoThread } from "../src/lib/types";
 
 const deal = (patch: Partial<DealDto>) => ({ id: "d", threadId: null, counterpartyHandle: "punerunexpo", counterpartyName: "Pune Run Expo", amountMinor: 8_000_000, paidMinor: 0, invoices: [], terms: { deliverables: [{ id: "a", label: "2 reels" }, { id: "b", label: "Stage session" }] }, ...patch }) as unknown as DealDto;
@@ -39,5 +39,20 @@ describe("a stage group's total", () => {
     expect(stageTotal("awaiting_payment", deals)).toEqual({ minor: 9_500_000, kind: "owed" });
     expect(stageTotal("to_invoice", deals)).toEqual({ minor: 9_500_000, kind: "to_invoice" });
     expect(stageTotal("done", deals)).toBeNull();
+  });
+});
+
+describe("Deals: a search that finds no deal", () => {
+  const talking = [
+    { id: "t-brightleaf", handle: "brightleaf.ayur", name: "Brightleaf Ayurveda" },
+    { id: "t-peak", handle: "peakfuel", name: "@peakfuel" },
+  ];
+
+  it("names the conversation still in talks when its name or handle has every word typed", () => {
+    expect(talkingMatch("brightleaf", talking)?.id).toBe("t-brightleaf");
+    expect(talkingMatch("Ayurveda bright", talking)?.id).toBe("t-brightleaf");
+    expect(talkingMatch("@peakfuel", talking)?.id).toBe("t-peak");
+    expect(talkingMatch("glowtonic", talking)).toBeNull();
+    expect(talkingMatch("  ", talking)).toBeNull();
   });
 });

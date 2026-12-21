@@ -153,7 +153,8 @@ describe("demo deal lifecycle", () => {
     expect((await demoStore.loadThread("t-kesar"))?.deals.map((item) => item.id)).toContain(created.id);
 
     let owed = owedTotals((await demoStore.loadDeals({ status: "open" })) ?? [], now);
-    expect(owed.owedMinor - owedBefore.owedMinor).toBe(120_000_00);
+    // Agreed and not asked for yet: not owed until it is.
+    expect(owed.owedMinor).toBe(owedBefore.owedMinor);
     expect(owed.overdueMinor).toBe(owedBefore.overdueMinor);
     expect(await demoStore.loadDeals({ status: "open", igAccountId: "ig-demo-rohan" })).not.toContainEqual(expect.objectContaining({ id: created.id }));
 

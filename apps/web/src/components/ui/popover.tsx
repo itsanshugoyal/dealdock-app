@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useLayoutEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type SyntheticEvent } from "react";
 
 type Align = "start" | "end" | "center";
 /** Below the trigger (flipping above when there is no room), or beside it on the right (the desk's rail). */
@@ -43,6 +43,11 @@ export function usePopover(align: Align = "start", side: Side = "bottom") {
     setOpen(isOpen);
     if (isOpen && panel.current && trigger.current) anchorPopover(panel.current, trigger.current, align, side);
   }, [align, side]);
+  // The trigger works before the page's script does, so a quick tap can open the panel while it's still empty:
+  // once we're running, catch up with it.
+  useEffect(() => {
+    if (panel.current?.matches(":popover-open")) setOpen(true);
+  }, []);
   // Re-anchor once the content has rendered (it mounts only while open).
   useLayoutEffect(() => {
     if (open && panel.current && trigger.current) anchorPopover(panel.current, trigger.current, align, side);

@@ -3,22 +3,23 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EMPTY_DEAL_TERMS, invoiceProof, isDealOpen, pipelineStage, reviewMessage, senderNotes, type DealDto, type DraftChip, type DraftPurpose, type InvoiceDto, type LeadEventDto, type LearnedSignal } from "@dealdock/core";
-import { ArrowDown, ArrowLeft, ArrowRight, CheckCheck, ChevronDown, Clock, Copy, Download, ExternalLink, Handshake, Hourglass, Info, Link2, Lock, Mail, MoreHorizontal, PenLine, RefreshCw, ScrollText, ShieldAlert, Tag as TagIcon, Undo2, X } from "lucide-react";
+import { EMPTY_DEAL_TERMS, invoiceProof, isDealOpen, isMoneyOpen, isShortlistLive, pipelineStage, reviewMessage, senderNotes, type DealDto, type DraftChip, type DraftPurpose, type InvoiceDto, type LeadEventDto, type LearnedSignal } from "@dealdock/core";
+import { Archive, ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Copy, Download, ExternalLink, Handshake, Hourglass, Info, Link2, Lock, MoreHorizontal, PenLine, RefreshCw, ScrollText, ShieldAlert, Sparkles, Tag as TagIcon, TriangleAlert, Undo2 } from "lucide-react";
 import { useCommand } from "../lib/commands";
 import { dealBrief } from "../lib/deal-brief";
-import { draftNotes } from "../lib/draft-notes";
-import { atHandle, byValueDesc, chipText, confidenceReason, confidenceWords, dealTypeText, displayName, needsYou, replyWindowInfo, textLang } from "../lib/format";
-import { useMediaQuery, useMinuteClock, useReducedMotion, useShortcut } from "../lib/keyboard";
+import { draftNotes, namesPrice } from "../lib/draft-notes";
+import { atHandle, byValueDesc, chipText, confidenceReason, confidenceWords, displayName, needsYou, replyWindowInfo, textLang } from "../lib/format";
+import { useMediaQuery, useMinuteClock, useOnline, useReducedMotion, useShortcut } from "../lib/keyboard";
 import { conversationHref, inboxHref } from "../lib/inbox-navigation";
 import { markSeen } from "../lib/inbox-seen";
 import { rowNextStep, suggestionText } from "../lib/next-step";
+import { withShortlist } from "../lib/shortlist";
 import { errorMessage } from "../lib/snapshot";
 import { runUndoable, usePendingAction } from "../lib/undo";
-import { appStore, useApp, useEmailAccounts, useThread } from "../lib/use-demo";
+import { appStore, useApp, useEmailAccounts, useShortlists, useThread } from "../lib/use-demo";
 import type { SendResult } from "../lib/types";
-import { DockyPutIn, InvoiceChip, SentPanel, SendingBanner, VoiceToggle, WhyDraftSheet } from "./thread/composer";
-import { SenderName } from "./thread/thread-header";
+import { busyWords, ComposerWell, DockyPutIn, DRAFT_FIELD, DraftWriting, EmailHead, InvoiceChip, LeftToYouNote, SendAs, SentPanel, SendingBanner, WhyDraftSheet } from "./thread/composer";
+import { SenderName, SenderWarning } from "./thread/thread-header";
 import { ExclusivityWarning, Timeline } from "./thread/timeline";
 export { SendingBanner, SentPanel } from "./thread/composer";
 import { ThreadBanner } from "./thread/banner";
@@ -27,7 +28,7 @@ import { ReadCard } from "./thread/read-card";
 import { openReviewFor, reviewUrl } from "./brand-review";
 import { deliverableName } from "../lib/deals";
 import { DockyMark } from "./docky";
-import { ScamWarning, SlideToSend, VoiceProvenance } from "./kit";
+import { SlideToSend, VoiceProvenance } from "./kit";
 import { PushPrompt } from "./pwa";
 import { ConversationDeals, DealSheet } from "./deals";
 import { StageControl } from "./pipeline";
@@ -38,7 +39,6 @@ import { cx } from "./ui/cx";
 import { Skeleton } from "./ui/feedback";
 import { Menu, type MenuItem } from "./ui/menu";
 
-import { MoneyValue } from "./ui/money-value";
 import { Chip } from "./ui/selection";
 import { Avatar } from "./ui/sender";
 
@@ -69,13 +69,21 @@ export function Conversation({ id }: { id: string }) {
   const [result, setResult] = useState<SendResult | null>(null);
   const [learned, setLearned] = useState<LearnedSignal[]>([]);
   const [busyChip, setBusyChip] = useState<DraftChip | "regenerate" | null>(null);
-  const [confirmReplace, setConfirmReplace] = useState<DraftChip | "regenerate" | number | { dealId: string; purpose: DraftPurpose; invoiceId?: string } | { instruction: string } | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState<DraftChip | "regenerate" | number | { dealId: string; purpose: DraftPurpose; invoiceId?: string } | { instruction: string } | { anyway: true } | null>(null);
   // "Tell Docky…": a free-text steer for the next draft (the API takes up to 200 characters).
   const [instruction, setInstruction] = useState("");
   // The deal the current recap or reminder is for (a draft doesn't say), and the one being written now.
   const [purposeDeal, setPurposeDeal] = useState<string | null>(null);
   const [drafting, setDrafting] = useState<string | null>(null);
   const [asVoice, setAsVoice] = useState(false);
+  // What the draft said before each rewrite, newest last: "Undo change" steps back through them until you type or send.
+  const [before, setBefore] = useState<string[]>([]);
+  // The draft's height when a rewrite starts, so its placeholder takes the same room.
+  const [busyHeight, setBusyHeight] = useState<number | null>(null);
+  // The last send didn't go: the main button says "Try again".
+  const [notSent, setNotSent] = useState(false);
+  // Copied out to Instagram: "I sent it in Instagram" becomes the main button.
+  const [copied, setCopied] = useState(false);
   const [sheet, setSheet] = useState<"deal" | "why" | null>(params?.get("record") === "1" ? "deal" : null);
   // A payment a tool reported, being recorded as the sale: it prefills the deal sheet.
   const [recording, setRecording] = useState<LeadEventDto | null>(null);
@@ -190,7 +198,7 @@ export function Conversation({ id }: { id: string }) {
   // Opening a conversation reads it: its row in the list loses the new-message dot (lib/inbox-seen, this browser only).
   const lastInboundAt = view?.lastInboundAt ?? null;
   useEffect(() => { markSeen(id, lastInboundAt); }, [id, lastInboundAt]);
-  useEffect(() => { setPhase("editing"); setResult(null); setLearned([]); setActionError(null); setAsVoice(false); setPurposeDeal(null); }, [id]);
+  useEffect(() => { setPhase("editing"); setResult(null); setLearned([]); setActionError(null); setAsVoice(false); setPurposeDeal(null); setBefore([]); setNotSent(false); setCopied(false); }, [id]);
 
   // Auto-grow the draft bubble. On phones it shows three lines until focused; "clipped" fades the third only when there's more.
   const [clipped, setClipped] = useState(false);
@@ -221,7 +229,9 @@ export function Conversation({ id }: { id: string }) {
   const writingConsent = settings.data?.voiceConsent.find((item) => item.igAccountId === view?.igAccountId)?.consented;
   // A closed conversation still takes a recap or a payment reminder for one of its deals.
   const canReply = Boolean(view && (view.state !== "closed" || draft?.purpose) && !reviewItem && windowInfo?.canSend && !needsReconnect && writingConsent !== false);
-  const sendDisabled = !text.trim() || !draft || Boolean(view?.sendInFlight);
+  const online = useOnline();
+  // Inbox guide 02: offline, nothing is queued, so sending waits until the person is back.
+  const sendDisabled = !text.trim() || !draft || busyChip !== null || Boolean(view?.sendInFlight) || !online;
   // Docky's read: "Use in reply" rewrites the draft to quote the creator's own price (the API takes the instruction).
   const quoteInReply = canReply && draft && !draft.purpose && phase === "editing" ? (steer: string) => void regenerate("regenerate", false, steer) : null;
 
@@ -240,18 +250,27 @@ export function Conversation({ id }: { id: string }) {
   const openReviewUrl = openReview ? reviewUrl(openReview.link.token) : null;
 
   // The store applies every write below to this conversation itself; nothing here reloads it.
-  async function regenerate(chip: DraftChip | "regenerate", force = false, steer?: string) {
+  // Leave to me: the topic this draft left to the creator. Once they asked for an answer, new takes on the same message stay answers.
+  const left = features.leaveToMe ? draft?.context?.leftToYou ?? null : null;
+  const answering = useRef<number | null>(null);
+
+  async function regenerate(chip: DraftChip | "regenerate", force = false, steer?: string, anyway = false) {
     if (!view) return;
-    if (edited && !force) { setConfirmReplace(steer ? { instruction: steer } : chip); return; }
+    if (edited && !force) { setConfirmReplace(anyway ? { anyway: true } : steer ? { instruction: steer } : chip); return; }
+    if (anyway || steer) answering.current = view.lastInboundAt;
+    const answerAnyway = features.leaveToMe && !draft?.purpose && (anyway || (Boolean(draft) && !left && (chip !== "regenerate" || (answering.current !== null && answering.current === view.lastInboundAt))));
     setConfirmReplace(null);
+    setBusyHeight(composer.current?.offsetHeight ?? null);
     setBusyChip(chip);
     setActionError(null);
+    const was = text;
     // Steering a recap, reminder or invoice note keeps its job, its deal and its invoice.
     const dealId = draftInvoice?.dealId ?? draft?.dealId ?? purposeDeal ?? thread?.deals.find(isDealOpen)?.id;
     const job = draft?.purpose && dealId ? { purpose: draft.purpose, dealId, ...(draft.invoiceId ? { invoiceId: draft.invoiceId } : {}) } : {};
     try {
-      await appStore.generateDraft(view.id, { ...(chip === "regenerate" ? {} : { chips: [chip] }), ...(steer ? { instruction: steer.slice(0, 200) } : {}), ...job });
+      await appStore.generateDraft(view.id, { ...(chip === "regenerate" ? {} : { chips: [chip] }), ...(steer ? { instruction: steer.slice(0, 200) } : {}), ...(answerAnyway ? { answerAnyway } : {}), ...job });
       if (steer) setInstruction("");
+      if (draft && was.trim()) setBefore((items) => [...items, was]);
     } catch (failure) {
       setActionError(errorMessage(failure, "DealDock couldn't write a draft right now."));
     } finally {
@@ -268,6 +287,7 @@ export function Conversation({ id }: { id: string }) {
     setDrafting(deal.id);
     setActionError(null);
     setResult(null);
+    setBefore([]);
     setPhase("editing");
     try {
       await appStore.generateDraft(view.id, { purpose, dealId: deal.id, ...(invoiceId ? { invoiceId } : {}) });
@@ -285,7 +305,7 @@ export function Conversation({ id }: { id: string }) {
   useEffect(() => {
     if (!remindId || !thread || reminded.current === remindId) return;
     reminded.current = remindId;
-    const deal = thread.deals.find((item) => item.id === remindId && isDealOpen(item));
+    const deal = thread.deals.find((item) => item.id === remindId && isMoneyOpen(item));
     if (deal) void draftFor(deal, "payment_reminder");
     const rest = new URLSearchParams(params?.toString() ?? "");
     rest.delete("remind");
@@ -322,6 +342,28 @@ export function Conversation({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usageId, thread]);
 
+  // "Put the link in the reply" on a shortlist opens the conversation with ?shortlist=<id>: its line goes under the draft, then the parameter is dropped.
+  const shortlistId = features.brandShortlist ? params?.get("shortlist") ?? null : null;
+  const shortlists = useShortlists(shortlistId !== null);
+  const shortlisted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!shortlistId || !thread || !shortlists.data || shortlisted.current === shortlistId) return;
+    shortlisted.current = shortlistId;
+    const row = shortlists.data.find((item) => item.id === shortlistId);
+    if (row && isShortlistLive(row, Date.now())) {
+      const url = `${window.location.origin}/s/${encodeURIComponent(row.token)}`;
+      setText((current) => withShortlist(current, row.creators.length, url));
+      setEdited(true);
+      toast("The link is in your reply. Read it before you send it.", { tone: "success" });
+    } else {
+      toast("That link isn't on any more. Make a new one.", { tone: "error" });
+    }
+    const rest = new URLSearchParams(params?.toString() ?? "");
+    rest.delete("shortlist");
+    router.replace(`/thread/${encodeURIComponent(id)}${rest.size ? `?${rest}` : ""}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shortlistId, thread, shortlists.data]);
+
   // Today's "Edit" on the reply it lines up opens the conversation with ?edit=1: put the cursor at the end of the draft, then drop the parameter.
   const editFirst = params?.get("edit") === "1";
   const editFocused = useRef(false);
@@ -344,7 +386,8 @@ export function Conversation({ id }: { id: string }) {
     const renewal = draft?.purpose === "renewal" ? draft.dealId ?? purposeDeal : null;
     void navigator.clipboard.writeText(text.trim()).then(
       () => {
-        toast("Copied. Paste it into Instagram and send it there.", { tone: "success" });
+        // The composer says so itself (copied); a toast would cover its buttons.
+        setCopied(true);
         if (renewal) void appStore.handleRenewal(renewal, "copied").catch(() => toast("Copied, but DealDock couldn't take it off Today. Use Not now there.", { tone: "error" }));
       },
       () => toast("Couldn't copy it. Select the text and copy it yourself.", { tone: "error" }),
@@ -372,16 +415,29 @@ export function Conversation({ id }: { id: string }) {
     if (!view || !draft) return;
     if (edited && !force) { setConfirmReplace(index); return; }
     setConfirmReplace(null);
+    setBusyHeight(composer.current?.offsetHeight ?? null);
     setBusyChip("regenerate");
     setActionError(null);
+    const was = text;
     try {
       await appStore.chooseAlternative(view.id, { draftId: draft.id, alternative: index });
+      if (was.trim()) setBefore((items) => [...items, was]);
     } catch (failure) {
       setActionError(errorMessage(failure, "Couldn't switch to that option. Try again."));
     } finally {
       setBusyChip(null);
     }
   }
+
+  /** Puts back what the draft said before the last rewrite; three rewrites deep, it steps back one at a time. */
+  function undoChange() {
+    const last = before.at(-1);
+    if (last === undefined) return;
+    setBefore(before.slice(0, -1));
+    setText(last);
+    setEdited(false);
+  }
+  const typeDraft = (value: string) => { setText(value); setEdited(true); if (before.length) setBefore([]); };
 
   function approve() {
     if (!view || sendDisabled || phase !== "editing") return;
@@ -390,6 +446,7 @@ export function Conversation({ id }: { id: string }) {
     setSentInvoice(draftInvoice);
     setPhase("sending");
     setActionError(null);
+    setNotSent(false);
     const pending = runUndoable({
       kind: "send",
       toast: false,
@@ -404,9 +461,9 @@ export function Conversation({ id }: { id: string }) {
     setSendId(pending.id);
     void pending.outcome.then((outcome) => {
       setSendId(null);
-      if (outcome.status === "committed") { setPhase("sent"); setText(""); }
-      else if (outcome.status === "failed") { setPhase("editing"); setActionError(errorMessage(outcome.error, view.channel === "email" ? "The email wasn't sent. Try again." : "Instagram didn't accept this reply. It was not sent.")); }
-      else if (outcome.status === "cancelled") { setPhase("editing"); setActionError(outcome.reason === "offline" ? "You went offline, so nothing was sent. Your draft is still here." : "Not sent. Your draft is still here."); }
+      if (outcome.status === "committed") { setPhase("sent"); setText(""); setBefore([]); }
+      else if (outcome.status === "failed") { setPhase("editing"); setNotSent(true); setActionError(errorMessage(outcome.error, view.channel === "email" ? "The email wasn't sent. Try again." : "Instagram didn't accept this reply. It was not sent.")); }
+      else if (outcome.status === "cancelled") { setPhase("editing"); setNotSent(true); setActionError(outcome.reason === "offline" ? "You went offline, so nothing was sent. Your draft is still here." : "Not sent. Your draft is still here."); }
       else setPhase("editing");
     });
   }
@@ -472,41 +529,44 @@ export function Conversation({ id }: { id: string }) {
   const replies = view.messages.filter((message) => message.direction === "outbound" && message.text).map((message) => ({ at: message.sentAt, text: message.text ?? "" }));
   // The match shown on drafts comes from data already loaded, never a fetch of the whole voice studio.
   const voiceMatch = voice.data?.igAccountId === view.igAccountId ? voice.data.metrics.voiceMatchPct : null;
-  const draftTitle = draft?.purpose ? PURPOSE_TEXT[draft.purpose] : email ? "Email reply" : "Draft reply";
+  const draftTitle = draft?.purpose ? PURPOSE_TEXT[draft.purpose] : left ? "Your holding line" : view.state === "waiting" && !view.unreplied ? "Follow-up" : email ? "Email reply" : "Draft reply";
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
   const folded = readingBack && !phone && !typing && Boolean(draft) && phase === "editing" && confirmReplace === null && !busyChip;
   // Asked before a new draft replaces the creator's edits, in either composer.
   const replaceAlert = confirmReplace !== null && (
-    <div role="alert" className="flex flex-wrap items-center gap-2 rounded-2xl bg-inset px-3 py-2 text-[14px] text-ink">
-      <span className="min-w-0 flex-1">Replace your edits with a new draft?</span>
+    <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl bg-waiting-tint py-2 pl-3.5 pr-2.5 text-[13.5px] text-ink-2 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--dd-waiting)_28%,transparent)]">
+      <TriangleAlert aria-hidden size={16} className="shrink-0 text-waiting" />
+      <span className="min-w-0 flex-1 basis-56"><b className="font-semibold text-ink">Replace your edits?</b> Docky&apos;s new version would replace the changes you typed.</span>
+      <Button size="sm" variant="secondary" onClick={() => setConfirmReplace(null)}>Keep mine</Button>
       <Button size="sm" variant="primary" onClick={() => {
         if (typeof confirmReplace === "number") void chooseAlternative(confirmReplace, true);
+        else if (typeof confirmReplace === "object" && "anyway" in confirmReplace) void regenerate("regenerate", true, undefined, true);
         else if (typeof confirmReplace === "object" && "instruction" in confirmReplace) void regenerate("regenerate", true, confirmReplace.instruction);
         else if (typeof confirmReplace === "object") { const deal = thread?.deals.find((item) => item.id === confirmReplace.dealId); if (deal) void draftFor(deal, confirmReplace.purpose, confirmReplace.invoiceId, true); else setConfirmReplace(null); }
         else void regenerate(confirmReplace, true);
       }}>Replace</Button>
-      <Button size="sm" variant="ghost" onClick={() => setConfirmReplace(null)}>Keep mine</Button>
     </div>
   );
 
   // The composer's header: Docky's next step for this conversation (the inbox row's chip, in words).
   const step = rowNextStep(view, { accountActive: !needsReconnect, now: now || Date.now() });
-  const suggestion = draft && !draft.purpose ? suggestionText(step) : null;
+  const suggestion = draft && !draft.purpose && !left ? (view.state === "waiting" && !view.unreplied ? "Docky suggests: a gentle follow-up" : suggestionText(step)) : null;
   // The voice rule that held the price back (Docky's read): the composer says it kept it.
   const holdBack = !draft?.purpose ? brief?.read?.quote?.holdBack?.replace(/[.!\s]+$/, "") ?? null : null;
-  const keptRule = holdBack ? `${holdBack.charAt(0).toLowerCase()}${holdBack.slice(1)}` : null;
-  const notes = draft ? draftNotes(draft.context, text, { rateCardUrl, igAccountId: view.igAccountId, aboutYou: features.creatorKnowledge, keptRule: holdBack }) : [];
+  // Said only while it's true: not once the reply names a price, whoever typed it.
+  const keptRule = holdBack && !namesPrice(text) ? `${holdBack.charAt(0).toLowerCase()}${holdBack.slice(1)}` : null;
+  const notes = draft ? draftNotes(draft.context, text, { rateCardUrl, igAccountId: view.igAccountId, aboutYou: features.creatorKnowledge, keptRule: keptRule ? holdBack : null }) : [];
   // "22h" from "Reply window · 22h left": the header's pill and the footer say it their way.
   const windowLeft = !email && windowInfo?.visible && !windowInfo.closed ? windowInfo.text.match(/·\s*(.+?) left$/)?.[1] ?? null : null;
   // The reply window matters while there's something to send: not once the reply has gone ("34m to reply" after sending misled).
-  const showWindow = !email && Boolean(windowInfo?.visible) && phase !== "sent" && (view.unreplied || Boolean(draft));
+  const showWindow = !email && !scam && Boolean(windowInfo?.visible) && phase !== "sent" && (view.unreplied || Boolean(draft));
   const openDeal = thread?.deals.find(isDealOpen) ?? null;
   const dealHref = openDeal && features.dealsWorkspace ? `/deals/${encodeURIComponent(openDeal.id)}` : "/ledger";
   const staged = view.routedTo === "inbox" && pipelineStage(view) !== null;
   // When the deal card already offers the creator's own price ("Quote anyway" / "Use in reply"), "Add my rate" waits in More.
   const cardQuotes = Boolean(brief?.read?.quote && quoteInReply);
-  const tools: DraftChip[] = draft?.purpose ? ["shorter", "warmer"] : cardQuotes ? ["shorter", "warmer", "more_formal"] : ["shorter", "warmer", "more_formal", "quote_rate"];
-  const moreOptions: MenuItem[] = draft ? [
+  const tools: DraftChip[] = left ? [] : draft?.purpose ? ["shorter", "warmer"] : cardQuotes ? ["shorter", "warmer", "more_formal"] : ["shorter", "warmer", "more_formal", "quote_rate"];
+  const moreOptions: MenuItem[] = draft && !left ? [
     ...(draft.alternatives.length > 1 ? draft.alternatives.map((_, index) => ({ label: `Option ${index + 1}`, checked: (draft.chosenAlternative ?? 0) === index, disabled: busyChip !== null, onSelect: () => void chooseAlternative(index) })) : []),
     ...COMPOSER_CHIPS.filter((chip) => !tools.includes(chip) && (draft.purpose ? !PRICE_CHIPS.includes(chip) : true)).map((chip) => ({ label: chipText(chip), disabled: busyChip !== null, onSelect: () => void regenerate(chip) })),
   ] : [];
@@ -540,7 +600,7 @@ export function Conversation({ id }: { id: string }) {
                   <Clock aria-hidden size={12} />{windowInfo.closed ? "Closed" : windowLeft}<span className="sr-only">{windowInfo.closed ? " reply window" : " to reply"}</span><span aria-hidden className="ml-0.5 font-normal text-ink-3">·</span>
                 </span>
               )}
-              {email ? <bdi className="min-w-0 truncate">{view.handle}</bdi> : creatorHandle ? <span className="min-w-0 truncate">as <bdi>@{creatorHandle}</bdi></span> : <bdi className="min-w-0 truncate">{recipient}</bdi>}
+              {email ? <span className="min-w-0 truncate">{inbox ? <>as <bdi>{inbox.address}</bdi></> : <bdi>{view.handle}</bdi>}</span> : creatorHandle ? <span className="min-w-0 truncate">as <bdi>@{creatorHandle}</bdi></span> : <bdi className="min-w-0 truncate">{recipient}</bdi>}
             </p>
           </div>
           {/* Instagram's reply window, while there's a reply to send: calm until its last hour. Email has none. */}
@@ -562,7 +622,7 @@ export function Conversation({ id }: { id: string }) {
           {/* A possible scam gets no prompt to record a deal; the menu still has it. */}
           {/* Neutral: the banner's button is the page's one green "Record deal". Once a deal exists this opens it. */}
           {!scam && (openDeal
-            ? <Link href={dealHref} aria-label="Open deal" className={buttonClasses({ variant: "secondary", size: "sm" })}><Handshake aria-hidden size={16} /><span className="max-md:hidden">Open deal</span><span className="md:hidden">Open deal</span></Link>
+            ? <Link href={dealHref} aria-label="Open deal" className={buttonClasses({ variant: "secondary", size: "sm" })}><Handshake aria-hidden size={16} /><span className="max-md:hidden">Open deal</span><span className="md:hidden">Deal</span></Link>
             : <Button size="sm" variant="secondary" icon={Handshake} aria-label="Record deal" onClick={() => setSheet("deal")}><span className="max-md:hidden">Record deal</span><span className="md:hidden">Record</span></Button>)}
           <Menu
             label={`More actions for ${recipient}`}
@@ -574,8 +634,7 @@ export function Conversation({ id }: { id: string }) {
               ...(scam || openDeal ? [{ label: openDeal ? "Record another deal" : "Record deal", icon: Handshake, kbd: "c", onSelect: () => setSheet("deal") }] : []),
               ...(email ? [] : [{ label: "Open in Instagram", icon: ExternalLink, onSelect: () => window.open(`https://ig.me/m/${encodeURIComponent(view.handle)}`, "_blank", "noopener") }]),
               { label: email ? "Copy their address" : "Copy their handle", icon: Copy, onSelect: () => { void navigator.clipboard?.writeText(email ? view.handle : atHandle(view.handle)).then(() => toast("Copied.", { tone: "success" }), () => toast("Couldn't copy it.", { tone: "error" })); } },
-              { label: "About this sender", icon: Info, onSelect: () => window.setTimeout(() => document.querySelector<HTMLButtonElement>('button[title="About this sender"]')?.click(), 0) },
-              ...(view.state !== "closed" ? [{ label: "Close conversation", icon: X, onSelect: () => closeConversation() }] : []),
+              ...(view.state !== "closed" ? [{ label: "Close conversation", icon: Archive, onSelect: () => closeConversation() }] : []),
             ]}
           />
         </div>
@@ -584,18 +643,12 @@ export function Conversation({ id }: { id: string }) {
             <StageControl thread={view} />
           </div>
         )}
-        {(view.scamReason || senderChecks.length > 0 || (email && view.subject)) && (
-          <div className="mx-auto flex max-w-[1040px] flex-col gap-2 px-3 pb-2.5 md:px-5">
-            {email && view.subject && <p className="flex min-w-0 items-center gap-2 text-[14px] font-semibold text-ink"><Mail aria-hidden size={16} className="shrink-0 text-ink-3" /><span className="sr-only">Subject: </span><bdi className="truncate" title={view.subject}>{view.subject}</bdi></p>}
-            {view.scamReason && <ScamWarning reason={view.scamReason} />}
-            {senderChecks.length > 0 && (
-              <div role="note" className="flex items-start gap-2.5 rounded-2xl bg-waiting-tint px-3.5 py-2.5 text-[14px] leading-5 text-ink">
-                <ShieldAlert aria-hidden size={18} className="mt-px shrink-0 text-waiting" />
-                <span><b className="font-semibold text-waiting">Check before you reply.</b> {senderChecks.map((note) => note.text).join(" ")}</span>
-              </div>
-            )}
-          </div>
+        {view.scamReason && (
+          <SenderWarning tone="danger" title="Possible scam: check before you reply." action={view.state !== "closed" ? <Button size="sm" variant="secondary" onClick={closeConversation}>Close conversation</Button> : undefined}>
+            {view.scamReason} Don&apos;t pay, share logins or open files they send.
+          </SenderWarning>
         )}
+        {senderChecks.length > 0 && <SenderWarning tone="waiting" title="Check before you reply.">{senderChecks.map((note) => note.text).join(" ")}</SenderWarning>}
         {thread && <DealStrip thread={thread} now={now || Date.now()} onRemind={(deal, invoiceId) => void draftFor(deal, "payment_reminder", invoiceId ?? undefined)} />}
       </header>
 
@@ -609,6 +662,7 @@ export function Conversation({ id }: { id: string }) {
           locale={locale}
           timezone={timezone}
           readMessageId={readMessageId}
+          inboxAddress={inbox?.address ?? null}
           read={<ReadCard key={view.id} thread={view} brief={brief} readAt={readAt} replies={replies} onUseQuote={quoteInReply} />}
         />
         {/* One deal, one place: with Deals on the strip carries it; the old card remains only for the flag-off fallback. */}
@@ -670,27 +724,36 @@ export function Conversation({ id }: { id: string }) {
             </div>
           ) : windowInfo?.closed && draft && phase === "editing" ? (
             <div className="flex flex-col gap-3">
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-label font-semibold text-ink">{draftTitle}</span><VoiceProvenance matchPct={voiceMatch} /></span>
               {replaceAlert}
-              <div className="flex justify-end">
+              <section aria-label={draftTitle} className="overflow-hidden rounded-card bg-surface shadow-card ring-1 ring-hairline">
+                <p className="flex min-h-8 flex-wrap items-center gap-x-2.5 pl-3.5 pr-2 pt-1.5"><span className="flex items-center gap-1.5 text-label font-semibold text-ink"><DockyMark size={20} />{draftTitle}</span><VoiceProvenance matchPct={voiceMatch} /></p>
                 <label className="sr-only" htmlFor={`handoff-${view.id}`}>Edit before copying</label>
                 <textarea
                   ref={composer}
                   id={`handoff-${view.id}`}
                   value={text}
-                  onChange={(event) => { setText(event.target.value); setEdited(true); }}
+                  onChange={(event) => typeDraft(event.target.value)}
                   lang={textLang(text)}
-                  rows={3}
-                  className="dd-bubble-draft text-message block min-h-[92px] w-full max-w-[94%] resize-none px-4 py-3 text-ink outline-none [field-sizing:content] max-h-[40dvh] focus-visible:shadow-[0_0_0_2px_var(--dd-brand),0_0_0_6px_color-mix(in_oklab,var(--dd-brand)_18%,transparent)] md:max-w-[84%]"
+                  rows={2}
+                  className={cx(DRAFT_FIELD, "mb-1.5 max-h-[40dvh]")}
                 />
-              </div>
+              </section>
               {draftInvoice && <InvoiceChip invoice={draftInvoice} onOpen={() => setPreviewing(draftInvoice)} />}
-              <p className="flex items-start gap-2 text-[14px] text-ink-2"><Clock aria-hidden size={18} className="mt-0.5 shrink-0 text-ink-3" /><span><b className="font-semibold text-ink">Instagram&apos;s reply window has closed.</b> {draftInvoice ? "Download the PDF, copy this note, and send both from Instagram yourself." : "Copy this message and send it from Instagram yourself."}</span></p>
+              <p role="status" className="flex items-start gap-2 text-[14px] text-ink-2">{copied ? <Check aria-hidden size={18} className="mt-0.5 shrink-0 text-success" /> : <Clock aria-hidden size={18} className="mt-0.5 shrink-0 text-ink-3" />}<span>{copied ? <b className="font-semibold text-ink">Copied. Paste it into Instagram and send it there.</b> : <b className="font-semibold text-ink">Instagram&apos;s reply window has closed.</b>} {copied ? "Then tell DealDock it went." : draftInvoice ? "Download the PDF, copy this note, and send both from Instagram yourself." : "DealDock can't send this one: copy it and send it from Instagram."}</span></p>
               {draftInvoice && <Button variant="secondary" size="lg" fullWidth icon={Download} onClick={() => void downloadInvoice(draftInvoice)}>Download {draftInvoice.number}.pdf</Button>}
-              <a href={`https://ig.me/m/${encodeURIComponent(view.handle)}`} target="_blank" rel="noopener noreferrer" onClick={copyDraft} className={buttonClasses({ variant: "primary", size: "lg", fullWidth: true })}>
-                <Copy aria-hidden size={18} className="shrink-0" />Copy and open Instagram
-              </a>
-              <button type="button" onClick={() => void sentInInstagram()} className="dd-press dd-hit self-center text-label font-semibold text-brand hover:underline">I sent it in Instagram</button>
+              {copied ? (
+                <div className="flex gap-2">
+                  <Button variant="secondary" size="lg" icon={Copy} className="shrink-0" onClick={copyDraft}>Copy again</Button>
+                  <Button variant="primary" size="lg" icon={Check} className="min-w-0 flex-1" onClick={() => void sentInInstagram()}>I sent it in Instagram</Button>
+                </div>
+              ) : (
+                <>
+                  <a href={`https://ig.me/m/${encodeURIComponent(view.handle)}`} target="_blank" rel="noopener noreferrer" onClick={copyDraft} className={buttonClasses({ variant: "primary", size: "lg", fullWidth: true })}>
+                    <Copy aria-hidden size={18} className="shrink-0" />Copy and open Instagram
+                  </a>
+                  <button type="button" onClick={() => void sentInInstagram()} className="dd-press dd-hit self-center text-label font-semibold text-brand hover:underline">I sent it in Instagram</button>
+                </>
+              )}
             </div>
           ) : windowInfo?.closed ? (
             <div className="flex items-center gap-3 rounded-2xl bg-surface p-4 shadow-card">
@@ -700,10 +763,11 @@ export function Conversation({ id }: { id: string }) {
               {view.unreplied && <button type="button" onClick={() => void sentInInstagram()} className="dd-press dd-hit shrink-0 text-label font-semibold text-brand hover:underline">I sent it in Instagram</button>}
             </div>
           ) : writingConsent === false && phase === "editing" && !view.sendInFlight ? (
-            <div role="status" className="rounded-2xl bg-inset p-4">
-              <p className="text-label font-semibold text-ink">Writing-style permission is off for {creatorHandle ? `@${creatorHandle}` : "this creator"}.</p>
-              <p className="mt-1 text-[14px] text-ink-2">Your inbox and revenue tracking still work. Review the examples and permissions in Your voice before enabling drafts.</p>
-              <Link href={`/voice${view.igAccountId ? `?account=${encodeURIComponent(view.igAccountId)}` : ""}`} className={buttonClasses({ variant: "primary", size: "sm", className: "mt-3" })}>Review writing permissions</Link>
+            <div role="status">
+              <ComposerWell>
+                <p><b className="block font-semibold text-ink">Writing-style permission is off for {creatorHandle ? `@${creatorHandle}` : "this creator"}</b>Your inbox and revenue tracking still work. Review the examples and permissions in Your voice before turning drafts on.</p>
+                <Link href={`/voice${view.igAccountId ? `?account=${encodeURIComponent(view.igAccountId)}` : ""}`} className={buttonClasses({ variant: "primary", size: "sm" })}>Review writing permissions</Link>
+              </ComposerWell>
             </div>
           ) : phase === "sent" ? (
             <SentPanel
@@ -721,6 +785,9 @@ export function Conversation({ id }: { id: string }) {
             />
           ) : (
             <>
+              {/* The undo window takes the top of the composer, over the draft it's sending (07 · D1); a send that didn't go says so there too. */}
+              {phase === "sending" && <SendingBanner action={pendingSend} recipient={recipient} />}
+              {actionError && <div role="alert" className="rounded-2xl bg-danger-tint px-3.5 py-2.5 text-[14px] text-danger"><p>{actionError}</p>{view.igAccountId && /permission|consent/i.test(actionError) && <Link href={`/voice?account=${encodeURIComponent(view.igAccountId)}`} className="mt-2 inline-block font-semibold underline underline-offset-4">Review this creator's voice permissions</Link>}</div>}
               {replaceAlert}
               {folded ? (
                 <button
@@ -729,7 +796,7 @@ export function Conversation({ id }: { id: string }) {
                   className="dd-press flex items-center gap-3 rounded-2xl bg-surface px-4 py-2.5 text-left shadow-card"
                 >
                   <PenLine aria-hidden size={17} className="shrink-0 text-brand" />
-                  <span className="min-w-0 flex-1 truncate text-label text-ink"><b className="font-semibold">{draftTitle} ready</b><span className="text-ink-3"> · {wordCount} {wordCount === 1 ? "word" : "words"} · Not sent</span></span>
+                  <span className="min-w-0 flex-1 truncate text-label text-ink"><b className="font-semibold">{draft?.purpose || left ? draftTitle : email ? "Email" : "Reply"} ready</b><span className="text-ink-3"> · {wordCount} {wordCount === 1 ? "word" : "words"} · Not sent</span></span>
                   <span className="shrink-0 text-label font-semibold text-brand">Review</span>
                 </button>
               ) : draft || text ? (
@@ -737,20 +804,20 @@ export function Conversation({ id }: { id: string }) {
                 <section
                   ref={editorRef}
                   aria-label={draftTitle}
-                  className="overflow-hidden rounded-card bg-surface shadow-card ring-1 ring-hairline transition-shadow has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-focus"
+                  className={cx("overflow-hidden rounded-card bg-surface shadow-card ring-1 ring-hairline transition-opacity duration-200", phase === "sending" && "opacity-55")}
                 >
+                  {email && <EmailHead from={inbox?.address ?? null} to={name} address={view.handle} subject={view.subject ?? null} />}
                   {/* What Docky suggests (the inbox row's next step), in whose voice, and the rule it kept. */}
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-3.5 pr-1.5 pt-1.5">
-                    <p className="flex min-h-8 min-w-0 items-center gap-1.5 text-label font-semibold text-ink">
+                    <p role={busyChip ? "status" : undefined} className="flex min-h-8 min-w-0 items-center gap-1.5 text-label font-semibold text-ink">
                       <DockyMark mood={busyChip ? "thinking" : "happy"} size={20} />
-                      <span className="truncate">{suggestion ?? draftTitle}</span>
+                      <span className="truncate">{busyChip ? busyWords(busyChip, instruction.trim().length > 0) : suggestion ?? draftTitle}</span>
                     </p>
-                    {draft && <VoiceProvenance matchPct={voiceMatch} className="max-sm:hidden" />}
-                    {keptRule && <span className="inline-flex min-w-0 items-center gap-1 text-caption font-medium text-docky-ink max-md:hidden"><CheckCheck aria-hidden size={13} className="shrink-0" /><span className="truncate">Kept your rule: {keptRule}</span></span>}
+                    {draft && !left && <VoiceProvenance matchPct={voiceMatch} className="max-sm:hidden" />}
+                    {keptRule && !busyChip && <span className="inline-flex min-w-0 items-center gap-1 text-caption font-medium text-ink-2 max-md:hidden"><Check aria-hidden size={13} strokeWidth={2.4} className="shrink-0 text-success" /><span className="truncate">Kept your rule: {keptRule}</span></span>}
                     {edited && <span role="status" className="text-caption text-ink-3">Edited by you</span>}
                     <span className="ml-auto flex shrink-0 items-center">
-                      {busyChip && <span role="status" className="mr-1 text-caption font-medium text-docky-ink">Rewriting…</span>}
-                      {draft && (
+                      {draft && !left && (
                         <IconButton
                           label="Regenerate draft"
                           icon={RefreshCw}
@@ -764,29 +831,38 @@ export function Conversation({ id }: { id: string }) {
                     </span>
                   </div>
                   <label className="sr-only" htmlFor={`draft-${view.id}`}>Review and edit before sending</label>
+                  {busyChip && <DraftWriting height={busyHeight} />}
                   <textarea
                     ref={composer}
                     id={`draft-${view.id}`}
                     value={text}
                     disabled={phase !== "editing"}
-                    onChange={(event) => { setText(event.target.value); setEdited(true); }}
+                    hidden={busyChip !== null}
+                    onChange={(event) => typeDraft(event.target.value)}
                     lang={textLang(text)}
-                    rows={2}
+                    rows={1}
                     // Grows with the draft (field-sizing), within limits; phones show exactly three lines until it's focused
                     // (no sliver of a fourth under "Docky put in"), the third fading only when the draft goes on.
                     className={cx(
-                      "text-message block min-h-[56px] w-full resize-none bg-transparent px-3.5 pb-2.5 pt-0.5 text-ink outline-none [field-sizing:content] max-h-[36dvh] [@media(max-height:820px)]:max-h-[24dvh] max-md:focus:max-h-[30dvh] max-md:[&:not(:focus)]:mb-2 max-md:[&:not(:focus)]:max-h-[calc(3lh+0.125rem)] max-md:[&:not(:focus)]:pb-0",
+                      DRAFT_FIELD, "mb-1 max-h-[36dvh] [@media(max-height:820px)]:max-h-[24dvh] max-md:focus:max-h-[30dvh] max-md:[&:not(:focus)]:mb-2 max-md:[&:not(:focus)]:max-h-[calc(3lh+0.25rem)] max-md:[&:not(:focus)]:pb-0",
                       clipped && "max-md:[&:not(:focus)]:[mask-image:linear-gradient(to_bottom,#000_calc(100%_-_1lh),transparent)]",
-                      phase === "sending" && "opacity-60",
                     )}
                   />
                   {draftInvoice && <div className="px-3.5 pb-2.5"><InvoiceChip invoice={draftInvoice} onOpen={() => setPreviewing(draftInvoice)} /></div>}
-                  {draft && notes.length > 0 && <DockyPutIn notes={notes} onWhy={() => setSheet("why")} />}
+                  {left && (
+                    <LeftToYouNote topic={left} className="px-3.5 pb-2.5">
+                      <Button size="sm" variant="tinted" disabled={busyChip !== null || phase !== "editing"} onClick={() => void regenerate("regenerate", false, undefined, true)}>Draft an answer anyway</Button>
+                    </LeftToYouNote>
+                  )}
+                  {draft && !left && !busyChip && notes.length > 0 && <DockyPutIn notes={notes} onWhy={() => setSheet("why")} />}
 
                   {/* One row of tools: tone, the rate, more options, then a note to Docky. Nothing here sends. */}
                   {draft && phase === "editing" && (
                     <div role="group" aria-label="Steer the draft" className="flex flex-wrap items-center gap-x-1.5 gap-y-2 border-t border-hairline px-2.5 py-2">
                       <div className="dd-scroll-x flex min-w-0 items-center gap-1.5 max-md:w-full">
+                        {before.length > 0 && busyChip === null && (
+                          <Chip variant="action" icon={Undo2} onClick={undoChange} className="!border-[color-mix(in_oklab,var(--dd-docky)_40%,transparent)] !text-brand font-semibold">Undo change</Chip>
+                        )}
                         {tools.map((chip) => (
                           <Chip key={chip} variant="action" icon={chip === "quote_rate" ? TagIcon : undefined} loading={busyChip === chip} disabled={busyChip !== null} onClick={() => void regenerate(chip)}>{chipText(chip)}</Chip>
                         ))}
@@ -803,7 +879,7 @@ export function Conversation({ id }: { id: string }) {
                             align="start"
                             items={moreOptions}
                             trigger={(props) => (
-                              <button type="button" {...props} disabled={busyChip !== null} className="dd-press dd-hit inline-flex h-8 shrink-0 items-center gap-1 rounded-full pl-2.5 pr-2 text-label font-semibold text-ink-2 hover:bg-inset hover:text-ink disabled:opacity-45">
+                              <button type="button" {...props} disabled={busyChip !== null} className="dd-press dd-hit inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-hairline bg-surface pl-3 pr-2 text-label text-ink hover:bg-inset disabled:opacity-45">
                                 More<ChevronDown aria-hidden size={15} />
                               </button>
                             )}
@@ -821,6 +897,7 @@ export function Conversation({ id }: { id: string }) {
                             id={`steer-${view.id}`}
                             value={instruction}
                             onChange={(event) => setInstruction(event.target.value)}
+                            onKeyDown={(event) => { if (event.key === "Escape" && instruction) { event.stopPropagation(); setInstruction(""); } }}
                             maxLength={200}
                             disabled={busyChip !== null}
                             placeholder="Ask Docky to change something…"
@@ -833,38 +910,37 @@ export function Conversation({ id }: { id: string }) {
                       </form>
                     </div>
                   )}
+                  {/* An invoice goes as text with its PDF, never as a voice note. */}
+                  {view.canSendVoice && phase === "editing" && draft && !draftInvoice && (
+                    <SendAs voice={asVoice} onChange={setAsVoice} text={text} igAccountId={view.igAccountId ?? undefined} />
+                  )}
                 </section>
               ) : scam ? (
-                <p className="rounded-2xl border border-dashed border-separator px-4 py-4 text-center text-[14px] text-ink-2">DealDock doesn&apos;t draft replies to messages that look like scams. If you know this sender, reply from {email ? "your email" : "Instagram"}.</p>
+                <ComposerWell>
+                  <p className="flex items-start gap-2.5"><ShieldAlert aria-hidden size={18} className="mt-px shrink-0 text-ink-3" /><span><b className="font-semibold text-ink">DealDock doesn&apos;t draft replies to messages that look like scams.</b> If you know this sender, reply from {email ? "your email" : "Instagram"}.</span></p>
+                  {!email && <a href={`https://ig.me/m/${encodeURIComponent(view.handle)}`} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary", size: "sm" })}><ExternalLink aria-hidden size={14} />Open in Instagram</a>}
+                </ComposerWell>
               ) : (
-                <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-separator px-4 py-5 text-center">
-                  {busyChip === "regenerate" ? <DockyMark mood="thinking" size={44} /> : null}
-                  <p className="text-[14px] text-ink-2">No draft yet. Docky writes one in your voice, using your offers and past replies.</p>
-                  <Button variant="primary" icon={RefreshCw} loading={busyChip === "regenerate"} loadingLabel="Writing…" onClick={() => void regenerate("regenerate")}>Generate draft</Button>
-                </div>
+                <ComposerWell className="sm:flex-row sm:items-center">
+                  <DockyMark mood={busyChip === "regenerate" ? "thinking" : "happy"} size={32} className="shrink-0" />
+                  <p className="min-w-0 flex-1"><b className="block font-semibold text-ink">No draft yet</b>Docky writes one in your voice, from your offers and past replies. You can change every word before it goes.</p>
+                  <Button variant="secondary" icon={Sparkles} loading={busyChip === "regenerate"} loadingLabel="Writing…" className="shrink-0" onClick={() => void regenerate("regenerate")}>Ask Docky for a draft</Button>
+                </ComposerWell>
               )}
               {!folded && !(draft || text) && draftInvoice && <InvoiceChip invoice={draftInvoice} onOpen={() => setPreviewing(draftInvoice)} />}
 
-              {/* An invoice goes as text with its PDF, never as a voice note. */}
-              {!folded && view.canSendVoice && phase === "editing" && draft && !draftInvoice && (
-                <VoiceToggle checked={asVoice} onChange={setAsVoice} text={text} igAccountId={view.igAccountId ?? undefined} />
-              )}
-
-              {actionError && <div role="alert" className="rounded-2xl bg-danger-tint px-3 py-2 text-[14px] text-danger"><p>{actionError}</p>{view.igAccountId && /permission|consent/i.test(actionError) && <Link href={`/voice?account=${encodeURIComponent(view.igAccountId)}`} className="mt-2 inline-block font-semibold underline underline-offset-4">Review this creator's voice permissions</Link>}</div>}
-
-              {phase === "sending" && <SendingBanner action={pendingSend} recipient={recipient} />}
-              {!folded && (
+              {!folded && phase !== "sending" && (
                 // Desks: the promise on the left, Edit and Approve & send on the right. Phones: slide to send, the promise under it.
                 <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
                   <p className="flex items-center justify-center gap-1.5 text-caption text-ink-3 max-lg:order-2 lg:min-w-0 lg:flex-1 lg:justify-start">
                     <Lock aria-hidden size={13} className="shrink-0" />
                     {/* The reply window is the header's pill (or, on phones, its line): not said twice. */}
-                    <span>Nothing sends without you</span>
+                    <span>{online ? "Nothing sends without you" : "You're offline. Nothing is queued: send when you're back."}</span>
                   </p>
-                  {phase !== "sending" && draft && (
+                  {draft && (
                     <div className="flex items-center gap-2 max-lg:order-1">
                       <Button variant="secondary" aria-label="Edit draft" disabled={phase !== "editing"} onClick={editDraft}>Edit</Button>
-                      <SlideToSend onConfirm={approve} disabled={sendDisabled} recipient={recipient} action={email ? "Approve & send email" : undefined} label={asVoice ? "Slide to send voice note" : email ? "Slide to send email" : "Slide to send"} className="max-lg:flex-1 lg:shrink-0" />
+                      <SlideToSend onConfirm={approve} disabled={sendDisabled} recipient={recipient} action={notSent ? "Try again" : email ? "Approve & send email" : undefined} label={asVoice ? "Slide to send voice note" : email ? "Slide to send email" : "Slide to send"} className="max-lg:flex-1 lg:shrink-0" />
                     </div>
                   )}
                 </div>

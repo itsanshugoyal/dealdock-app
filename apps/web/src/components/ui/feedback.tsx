@@ -90,8 +90,8 @@ export function OfflineBanner({ className }: { className?: string }) {
       {online
         ? "Back online. Refreshing…"
         : loadedAt
-          ? `Offline — showing what you saw at ${formatTime(loadedAt, money.locale ?? "en-IN", timezone)}. Sending is paused.`
-          : "Offline. Sending is paused."}
+          ? `You're offline. Showing what you saw at ${formatTime(loadedAt, money.locale ?? "en-IN", timezone)}. Sending, saving and exports wait until you're back; nothing is queued.`
+          : "You're offline. Sending, saving and exports wait until you're back; nothing is queued."}
     </div>
   );
 }

@@ -5,7 +5,8 @@ import { latestReview, reviewMessage, type DealDto, type InvoiceKind, type Piece
 import { nextStep } from "../../lib/deal-work";
 import { pieceResultsText, type MoneyWordsContext } from "../../lib/deal-words";
 import type { NextUpRow } from "../../lib/next-up-rows";
-import { deliverableName } from "../../lib/deals";
+import { dealWith, deliverableName } from "../../lib/deals";
+import { copyInvoiceLink } from "../../lib/invoice-link";
 import { appStore } from "../../lib/use-demo";
 import { copyText, reviewUrl, ReviewSheet } from "../brand-review";
 import { ProofSheet } from "../deals";
@@ -49,6 +50,11 @@ export function useNextUpActions(deal: DealDto, ctx: MoneyWordsContext, { onOpen
       case "copy_results": if (item) await copyText(pieceResultsText(deal, item, ctx), "Results message copied. Paste it in your reply."); break;
       case "save_numbers": setProofing(true); break;
       case "pitch": setPitching(true); break;
+      case "copy_invoice_link": {
+        const invoice = (deal.invoices ?? []).find((entry) => entry.id === row.invoiceId);
+        if (invoice) await copyInvoiceLink(invoice, dealWith(deal));
+        break;
+      }
       case "mark_done": {
         const step = item ? nextStep(item) : null;
         if (item && step) await toastAction(() => appStore.updateDeliverable(deal.id, item.id, step.status === "approved" ? { status: step.status, approvedVia: "chat" } : { status: step.status }), { success: `${deliverableName(item.label)}: done.`, fallback: "That didn't save. Try again." });

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { X } from "lucide-react";
 import d from "./docky.module.css";
 import { cx } from "./ui/cx";
 
@@ -158,44 +157,6 @@ export function Docky({ mood = "happy", size = 40, variant = "full", wave = fals
         </g>
       </svg>
     </span>
-  );
-}
-
-/**
- * A private note from Docky: his head, "Docky · only you see this", then
- * what he noticed. The one container for his words (DESIGN §3.1). `tone`
- * "alert" is for safety notes only (scams, a broken connection).
- */
-export function DockyNote({ title, mood = "happy", tone = "neutral", action, onDismiss, children, className, as: Tag = "section", plain = false }: {
-  title?: ReactNode;
-  mood?: DockyMood;
-  tone?: "neutral" | "alert";
-  action?: ReactNode;
-  onDismiss?: () => void;
-  children?: ReactNode;
-  className?: string;
-  as?: "section" | "div" | "aside";
-  /** No card of its own, for notes inside another surface. */
-  plain?: boolean;
-}) {
-  return (
-    <Tag className={cx("relative flex gap-3", !plain && "rounded-card p-4", !plain && (tone === "alert" ? "bg-danger-tint" : "bg-surface shadow-card"), className)}>
-      <DockyMark mood={mood} tone={tone} />
-      <div className="min-w-0 flex-1">
-        <p className="text-caption">
-          <b className={cx("font-semibold", tone === "alert" ? "text-danger" : "text-docky-ink")}>Docky</b>
-          <span className="text-ink-3"> · only you see this</span>
-        </p>
-        {title && <p className={cx("mt-0.5 text-[15px] font-semibold leading-5", tone === "alert" ? "text-danger" : "text-ink")}>{title}</p>}
-        {children && <div className={cx("text-[14px] leading-5 text-ink-2", title ? "mt-1.5" : "mt-0.5")}>{children}</div>}
-        {action && <div className="mt-3 flex flex-wrap gap-2">{action}</div>}
-      </div>
-      {onDismiss && (
-        <button type="button" onClick={onDismiss} aria-label="Dismiss" className="dd-press dd-hit -mr-1 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-[color-mix(in_oklab,var(--dd-ink)_8%,transparent)] focus-visible:outline-2 focus-visible:outline-info">
-          <X aria-hidden size={15} />
-        </button>
-      )}
-    </Tag>
   );
 }
 

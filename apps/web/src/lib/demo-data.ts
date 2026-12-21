@@ -7,6 +7,7 @@ import {
   isFestivePitchSeason,
   reminderTone,
   type BillingProfileInput,
+  type FeatureName,
   type ClassificationLabel,
   type DealDto,
   type DealSuggestion,
@@ -147,6 +148,8 @@ export interface SeedThread {
   subject?: string;
   /** A seeded draft written for this conversation instead of the generic one. */
   draftBody?: string;
+  /** Only in the demo while this preview is on: it shows what the preview does. */
+  preview?: FeatureName;
 }
 
 export const SEED_THREADS: SeedThread[] = [
@@ -273,9 +276,16 @@ export const SEED_THREADS: SeedThread[] = [
     ],
   },
   {
+    // Leave to me: a contract question, so the draft is Diya's holding line.
+    id: "t-tidal", handle: "tidalswim", name: "Tidal Swim", followers: 61_300, verified: true, followsYou: false, preview: "leaveToMe",
+    label: "brand_deal", confidence: 0.92, rationale: "A brand asks you to sign a contract with an exclusivity clause.", min: inr(60_000), max: inr(90_000),
+    state: "open", source: "dm", draft: "reply",
+    messages: [{ inbound: true, ago: 55, text: "Hi Diya! The contract for the swim campaign is attached to our email. Can you sign it by tomorrow? There's a 12-month exclusivity clause in section 4, hope that's okay." }],
+  },
+  {
     id: "t-saffron", handle: "saffronpantry", name: "Saffron Pantry", followers: 128_000, verified: true, followsYou: false,
     label: "brand_deal", confidence: 0.92, rationale: "Spice brand asks for a paid recipe series with clear deliverables.", min: inr(100_000), max: inr(180_000),
-    state: "open", source: "dm", account: "ig-demo-rohan",
+    state: "open", source: "dm", account: "ig-demo-rohan", missingFacts: ["your price for a 3-reel series", "whether you can shoot in the next two weeks"],
     messages: [{ inbound: true, ago: 2 * 60 + 15, text: "Hi Rohan! Saffron Pantry here. We'd love a 3-reel recipe series using our new garam masala. What would that cost? Shoot window is the next two weeks." }],
   },
   {
@@ -287,7 +297,7 @@ export const SEED_THREADS: SeedThread[] = [
   {
     id: "t-baking", handle: "ananya.bakes", name: "Ananya Rao", followers: 760, verified: false, followsYou: true,
     label: "course_inquiry", confidence: 0.83, rationale: "Asks about the price of the weekend cooking class.", min: inr(4_999), max: inr(4_999),
-    state: "open", source: "story", account: "ig-demo-rohan", hinglish: true,
+    state: "open", source: "story", account: "ig-demo-rohan", hinglish: true, missingFacts: ["your next weekend class date"],
     messages: [{ inbound: true, ago: 6 * 60, text: "Weekend cooking class ka next batch kab hai? Fees kitni hai? Mere saath meri sister bhi aayegi" }],
   },
   {
@@ -338,7 +348,7 @@ export const SEED_THREADS: SeedThread[] = [
     label: "brand_deal", confidence: 0.92, rationale: "A brand brief with deliverables, dates and a stated budget.", min: inr(120_000), max: inr(150_000),
     state: "open", source: null, draft: "reply",
     subject: "Winter glow campaign: brief and budget",
-    draftBody: "Hi Anika,\n\nThank you for the brief! The winter barrier serum is a lovely fit. I'm free {date+19}–{date+30} for 2 reels + 3 stories, with 3 months of organic usage, and my rate for that package is ₹1,50,000.\n\nHappy to lock the dates once you confirm.\n\nBest,\nDiya",
+    draftBody: "Hi Anika,\n\nThank you for the brief! The winter barrier serum is a lovely fit. I'm free {date+19}–{date+30} for 2 reels + 3 stories, with 3 months of organic usage, and your budget works for me.\n\nCould you share your payment terms? Then I'll lock the dates.\n\nBest,\nDiya",
     messages: [{
       inbound: true, ago: 95,
       text: "Hi Diya,\n\nWe're launching our winter barrier serum soon and would love you on board. The brief is attached: 2 reels + 3 stories between {day+19} and {day+30}, organic usage for 3 months.\n\nOur budget is ₹1,50,000. Could you confirm your availability?\n\nWarmly,\nAnika Rao\nPartnerships, Lumen Skincare",

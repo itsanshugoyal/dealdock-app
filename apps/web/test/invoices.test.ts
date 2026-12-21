@@ -375,4 +375,50 @@ describe("demo part payments, reasons and reminders", { timeout: 20_000 }, () =>
     const actions = ((await demoStore.loadAudit(500)) ?? []).map((row) => row.action);
     expect(actions).toEqual(expect.arrayContaining(["deal.cancelled", "invoice.reminded"]));
   });
+
+  it("cancels a deal keeping its unpaid invoice open, then takes its payment without reopening the deal", async () => {
+    await demoStore.init();
+    const kept = await demoStore.createDeal({ igAccountId: "ig-demo-diya", counterpartyHandle: "Kept Co", counterpartyName: "Kept Co", title: "One reel", dealType: "brand", amountMinor: 20_000_00, idempotencyKey: "kept-deal-0000001" });
+    const billTo = { name: "Kept Co Pvt Ltd", addressLines: [], city: "Mumbai", state: "27", country: "IN", taxNumber: null };
+    const invoice = await demoStore.createInvoice(kept.id, { kind: "full", billTo, dueAt: iso(Date.now() + DAY) });
+    await expect(demoStore.updateDeal(kept.id, { stage: "cancelled" })).rejects.toMatchObject({ status: 409 });
+    const owedBefore = owedTotals((await demoStore.loadDeals({ status: "all" }))!, Date.now()).owedMinor;
+    const cancelled = await demoStore.updateDeal(kept.id, { stage: "cancelled", keepInvoices: true });
+    expect(cancelled.stage).toBe("cancelled");
+    expect(cancelled.invoices![0]!.status).toBe("issued");
+    expect(owedTotals((await demoStore.loadDeals({ status: "all" }))!, Date.now()).owedMinor).toBe(owedBefore);
+    const paid = await demoStore.markInvoicePaid(invoice.id, { receivedMinor: invoice.totalMinor, tdsMinor: 0, idempotencyKey: "kept-payment-0001" });
+    expect(paid.deal.stage).toBe("cancelled");
+    expect(paid.deal.invoices![0]!.status).toBe("paid");
+  });
+
+  describe("an invoice's private link (invoiceLinks)", () => {
+    const flags = (on: boolean) => vi.stubGlobal("window", { localStorage: { getItem: (key: string) => (key === "dealdock-demo-previews" ? JSON.stringify({ invoiceLinks: on }) : null), setItem: () => {}, removeItem: () => {} }, sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, addEventListener: () => {}, removeEventListener: () => {} });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("makes one link, keeps it, shows only what the brand needs, and ends it when turned off", async () => {
+      await demoStore.init();
+      const open = (await demoStore.loadDeals({ status: "all" }))!.find((item) => item.id === "deal-tealeaf")!.invoices![0]!;
+      flags(true);
+      const linked = await demoStore.setInvoiceLink(open.id, true);
+      expect(linked.linkToken).toMatch(/^[A-Za-z0-9_-]{22,64}$/);
+      expect(linked.sentAt).toBe(open.sentAt);
+      expect((await demoStore.setInvoiceLink(open.id, true)).linkToken).toBe(linked.linkToken);
+      const page = await demoStore.loadPublicInvoice(linked.linkToken!);
+      expect(page).toMatchObject({ number: open.number, status: "issued", dueMinor: open.totalMinor });
+      for (const key of ["id", "dealId", "voidReason", "lastRemindedAt", "remindCount", "sentAt", "payments", "tdsMinor", "linkToken"]) expect(page).not.toHaveProperty(key);
+      await demoStore.setInvoiceLink(open.id, false);
+      expect(await demoStore.loadPublicInvoice(linked.linkToken!)).toBeNull();
+    });
+
+    it("refuses while it's off, and an old link opens nothing", async () => {
+      await demoStore.init();
+      const open = (await demoStore.loadDeals({ status: "all" }))!.find((item) => item.id === "deal-tealeaf")!.invoices![0]!;
+      flags(true);
+      const { linkToken } = await demoStore.setInvoiceLink(open.id, true);
+      flags(false);
+      await expect(demoStore.setInvoiceLink(open.id, false)).rejects.toMatchObject({ status: 404 });
+      expect(await demoStore.loadPublicInvoice(linkToken!)).toBeNull();
+    });
+  });
 });

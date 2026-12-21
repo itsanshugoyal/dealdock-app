@@ -1,25 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarRange, ChevronRight, Gift, Info, X } from "lucide-react";
 import {
   addMonths, fiscalYearLabel, fiscalYearStart, isValidRange, monthsIn, presetOf, presetRange, rangeLabel, REPORT_PRESETS, sharePcts,
-  type ReportPreset, type ReportRange, type RevenueReportDto,
+  type DealType, type ReportPreset, type ReportRange, type RevenueBrandRow, type RevenueInvoiceRow, type RevenueReportDto,
 } from "@dealdock/core";
-import { formatDate } from "../../lib/format";
+import { dealTypeText, formatDate } from "../../lib/format";
 import { daysFrom, weekdayDate } from "../../lib/deal-words";
 import { errorMessage } from "../../lib/snapshot";
 import { appStore, useApp } from "../../lib/use-demo";
 import { Button } from "../ui/button";
 import { cx } from "../ui/cx";
+import { Menu, type MenuItem } from "../ui/menu";
 import { MoneyValue } from "../ui/money-value";
+import { Segmented } from "../ui/selection";
 import { Avatar } from "../ui/sender";
 import { HeroCard } from "../kit";
 import { Skeleton } from "../ui/feedback";
 import { Sub, Tile } from "./figures-band";
 import { MonthChart, TypesCard } from "./month-chart";
+import { LooksPaidPill } from "./owed-table";
 import { CouldNotLoad } from "./revenue-states";
-import { NoMatch, TabFoot, TD, TH } from "./revenue-tabs";
+import { NoMatch, RevenueSearch, SortMenu, TabFoot, TD, TH, TypeFilterChip } from "./revenue-tabs";
 import { TypeDot } from "./sales-table";
 
 /** Loads GET /ledger/report for a range (flag revenueReports), again whenever the account or the data changes. */
@@ -127,16 +130,73 @@ function MonthsPopover({ range, currentMonth, onClose, onRange }: { range: Repor
 
 type YearTab = "brands" | "months" | "invoices";
 
+/** 06 · D2: Earned is the default. Brands with no tracked days go last when sorted by them. */
+const BRAND_SORTS = [
+  { id: "earned", label: "Earned, biggest first" },
+  { id: "name", label: "Name, A to Z" },
+  { id: "sales", label: "Most sales first" },
+  { id: "paid", label: "Paid within, fastest first" },
+] as const;
+
+export function sortBrands(rows: readonly RevenueBrandRow[], by: (typeof BRAND_SORTS)[number]["id"]): RevenueBrandRow[] {
+  const name = (row: RevenueBrandRow) => row.name ?? row.handle;
+  const days = (row: RevenueBrandRow) => row.avgDaysToPay ?? Number.MAX_SAFE_INTEGER;
+  return [...rows].sort((a, b) => {
+    const first = by === "name" ? name(a).localeCompare(name(b)) : by === "sales" ? b.saleCount - a.saleCount : by === "paid" ? days(a) - days(b) : 0;
+    return first || b.earnedMinor - a.earnedMinor || name(a).localeCompare(name(b));
+  });
+}
+
+/** A year table's row on a phone (11 · C): who, one line, the amount, and its status when it has one. */
+function PhoneRow({ lead, title, sub, amount, under, onClick }: { lead?: ReactNode; title: string; sub: string; amount: string; under?: ReactNode; onClick: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+        {lead}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-semibold text-ink">{title}</span>
+          <span className="block text-[12.5px] leading-[17px] text-ink-3">{sub}</span>
+          {under && <span className="mt-1.5 flex flex-wrap gap-1.5">{under}</span>}
+        </span>
+        <span className="text-[15px] font-semibold tabular-nums text-ink">{amount}</span>
+      </button>
+    </li>
+  );
+}
+
+const INVOICE_PILL = "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12.5px] font-semibold";
+
+/** An invoice's status in Owed's words, and Docky's guess beside it, never instead of it (09 · C2). */
+function InvoicePill({ invoice, looksPaid, day, timeZone }: { invoice: RevenueInvoiceRow; looksPaid: boolean; day: (at: string) => string; timeZone: string }) {
+  if (invoice.status === "void") return <span className={cx(INVOICE_PILL, "bg-inset text-ink-3")}>Void</span>;
+  const late = invoice.status === "issued" ? Math.max(0, -daysFrom(invoice.dueAt, Date.now(), timeZone)) : 0;
+  const dot = <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />;
+  return (
+    <>
+      {invoice.status === "paid" ? <span className={cx(INVOICE_PILL, "bg-money-tint text-recovered")}>{dot}Paid{invoice.paidAt ? ` ${day(invoice.paidAt)}` : ""}</span>
+        : late > 0 ? <span className={cx(INVOICE_PILL, "bg-waiting-tint text-waiting")}>{dot}{late} {late === 1 ? "day" : "days"} late</span>
+        : <span className={cx(INVOICE_PILL, "bg-money-tint text-recovered")}>{dot}{invoice.sentAt ? "Sent" : "Issued"} · due {day(invoice.dueAt)}</span>}
+      {looksPaid && invoice.status === "issued" && <LooksPaidPill />}
+    </>
+  );
+}
+
 /**
  * Year and tax (09): what was earned over a financial year, a quarter or any months; what was invoiced, the GST
  * charged and the TDS brands kept; tables by brand, by month and by invoice; gifts listed apart, never added.
  */
-export function YearView({ range, startMonth, account, firstMonth, onOpenMonth, money, short, timeZone, locale }: {
+export function YearView({ range, startMonth, account, firstMonth, onOpenMonth, onOpenBrand, onOpenInvoice, invoiceMenu, looksPaid, money, short, timeZone, locale }: {
   range: ReportRange;
   startMonth: number;
   account: string | undefined;
   firstMonth: string | null;
   onOpenMonth: (month: string) => void;
+  /** A brand or client's sheet (06 · C), with the range's name for its figures. */
+  onOpenBrand: (brand: RevenueBrandRow, sharePct: number, range: string) => void;
+  onOpenInvoice: (invoice: RevenueInvoiceRow) => void;
+  invoiceMenu: (invoice: RevenueInvoiceRow) => MenuItem[];
+  /** Invoices Docky thinks were paid. */
+  looksPaid: ReadonlySet<string>;
   money: (minor: number) => string;
   short: (minor: number) => string;
   timeZone: string;
@@ -146,6 +206,11 @@ export function YearView({ range, startMonth, account, firstMonth, onOpenMonth, 
   const data = report?.data ?? null;
   const [tab, setTab] = useState<YearTab>("brands");
   const [allBrands, setAllBrands] = useState(false);
+  const [type, setType] = useState<DealType | null>(null);
+  const [query, setQuery] = useState("");
+  const [brandSort, setBrandSort] = useState<(typeof BRAND_SORTS)[number]["id"]>("earned");
+  const [monthSort, setMonthSort] = useState<"newest" | "oldest">("newest");
+  const [invoiceSort, setInvoiceSort] = useState<"first" | "last">("first");
   const name = rangeName(range, startMonth, timeZone);
   const label = rangeLabel(range, startMonth);
   const day = (at: string) => weekdayDate(at, locale, timeZone);
@@ -164,92 +229,122 @@ export function YearView({ range, startMonth, account, firstMonth, onOpenMonth, 
   const numbers = invoices.map((item) => item.number).filter(Boolean);
   const brands = data?.byBrand ?? [];
   const shares = sharePcts(brands.map((item) => item.earnedMinor));
+  const shareOf = new Map(brands.map((item, index) => [item.handle, shares[index] ?? 0]));
   const top = brands[0]?.earnedMinor ?? 1;
-  const shownBrands = allBrands ? brands : brands.slice(0, 10);
+  const q = query.trim().toLowerCase();
+  const brandName = (item: { name: string | null; handle: string }) => item.name ?? `@${item.handle}`;
+  const found = sortBrands(brands.filter((item) => (!type || item.dealType === type) && (!q || brandName(item).toLowerCase().includes(q) || item.handle.toLowerCase().includes(q))), brandSort);
+  const shownBrands = allBrands || q ? found : found.slice(0, 10);
+  const shownInvoices = invoiceSort === "first" ? invoices : [...invoices].reverse();
   const withSales = (data?.byMonth ?? []).filter((row) => row.saleCount > 0 || row.invoicedMinor > 0 || row.tdsMinor > 0).reverse();
   const before = firstMonth ? months.filter((key) => key < firstMonth && key <= (lastWithSale ?? key)) : [];
   const ahead = (data?.byMonth ?? []).length ? months.filter((key) => !withSales.some((row) => row.month === key) && !before.includes(key)) : [];
   const firstName = firstMonth ? formatDate(`${firstMonth}-15T12:00:00Z`, locale, timeZone, { month: "long" }) : null;
+  const monthRows = monthSort === "newest" ? withSales : [...withSales].reverse();
+  const yearly = Boolean(label && !label.startsWith("Q"));
+  const channelOf = new Map(brands.map((item) => [item.handle, item.channel]));
+  const tables = [
+    { id: "brands" as const, text: "Brands and clients", small: "Brands", count: brands.length },
+    { id: "months" as const, text: "By month", small: "Months", count: withSales.length },
+    { id: "invoices" as const, text: "Invoices", small: "Invoices", count: invoices.length },
+  ];
   const run = (keys: string[]) => keys.length === 1 ? monthLong(keys[0]!) : `${formatDate(`${keys[0]}-15T12:00:00Z`, locale, timeZone, { month: "long" })} to ${monthLong(keys[keys.length - 1]!)}`;
 
   return (
     <div className="dd-xfade grid gap-4 px-4 md:px-8">
       {!data ? (
-        <HeroCard glow="none" className="grid grid-cols-2 gap-px overflow-hidden xl:grid-cols-4" aria-label="Year figures loading">
+        <HeroCard glow="money" className="grid grid-cols-2 gap-px overflow-hidden xl:grid-cols-4" aria-label="Year figures loading">
           {[0, 1, 2, 3].map((key) => <div key={key} className="p-5"><Skeleton className="h-4 w-28 bg-on-hero/10" /><Skeleton className="mt-3 h-9 w-40 bg-on-hero/10" /><Skeleton className="mt-3 h-4 w-48 bg-on-hero/10" /></div>)}
         </HeroCard>
       ) : (
-        <HeroCard glow="none" aria-label={`${name} figures`} className="grid grid-cols-2 overflow-hidden xl:grid-cols-4 [&>*+*]:border-on-hero/10 max-xl:[&>*:nth-child(odd)]:border-r max-xl:[&>*:nth-child(n+3)]:border-t xl:[&>*+*]:border-l">
+        <HeroCard glow="money" aria-label={`${name} figures`} className="grid grid-cols-2 overflow-hidden xl:grid-cols-[1.3fr_1fr_1fr_1fr] [&>*]:border-on-hero/10 max-xl:[&>*:nth-child(even)]:border-r max-xl:[&>*:nth-child(n+4)]:border-t xl:[&>*:nth-child(n+3)]:border-l">
           <Tile label={`Earned · ${label?.startsWith("Q") ? `${name}, ${run(months).replace(/ \d{4}$/, "")}` : `${name}${months.includes(addMonths(range.to, 0)) && range.to >= (lastWithSale ?? range.to) ? " so far" : ""}`}`} name="Earned: open the brands and clients" onClick={() => setTab("brands")}>
-            <MoneyValue minor={data.earnedMinor} mode="exact" className={cx("text-[30px] font-bold leading-none tracking-[-0.03em] md:text-[34px]", data.earnedMinor > 0 ? "text-hero-money" : "text-on-hero")} />
+            <MoneyValue minor={data.earnedMinor} mode="exact" className={cx("text-[26px] font-bold leading-[30px] tracking-[-0.035em] md:text-[38px] md:leading-none", data.earnedMinor > 0 ? "text-hero-money" : "text-on-hero")} />
             <Sub><b className="font-semibold text-on-hero">{data.saleCount} {data.saleCount === 1 ? "sale" : "sales"}</b> you confirmed{withSales.length ? `, ${run([...withSales].reverse().map((row) => row.month)).replace(/ \d{4}$/, "")}` : ""}</Sub>
           </Tile>
           <Tile label="Invoiced, before tax" name="Invoiced: open the invoices" onClick={() => setTab("invoices")}>
-            <MoneyValue minor={tax?.invoicedMinor ?? 0} mode="exact" className="text-[30px] font-bold leading-none tracking-[-0.03em] text-on-hero md:text-[34px]" />
+            <MoneyValue minor={tax?.invoicedMinor ?? 0} mode="exact" className="text-[23px] font-bold leading-[30px] tracking-[-0.03em] text-on-hero md:text-[30px] md:leading-[38px]" />
             <Sub>{tax?.invoiceCount ? <><b className="font-semibold text-on-hero">{tax.invoiceCount} {tax.invoiceCount === 1 ? "invoice" : "invoices"}</b>{numbers.length ? ` · ${numbers.length === 1 ? numbers[0] : `${numbers[0]} to ${numbers[numbers.length - 1]!.slice(-3)}`}` : ""}</> : "No invoices in this range"}</Sub>
           </Tile>
           <Tile label="GST you charged" name="GST: open the invoices" onClick={() => setTab("invoices")}>
-            <MoneyValue minor={tax?.taxChargedMinor ?? 0} mode="exact" className="text-[30px] font-bold leading-none tracking-[-0.03em] text-on-hero md:text-[34px]" />
+            <MoneyValue minor={tax?.taxChargedMinor ?? 0} mode="exact" className="text-[23px] font-bold leading-[30px] tracking-[-0.03em] text-on-hero md:text-[30px] md:leading-[38px]" />
             <Sub>For the government, not revenue</Sub>
           </Tile>
           <Tile label="TDS brands kept" name="TDS: open by month" onClick={() => setTab("months")}>
-            <MoneyValue minor={tax?.tdsMinor ?? 0} mode="exact" className="text-[30px] font-bold leading-none tracking-[-0.03em] text-on-hero md:text-[34px]" />
+            <MoneyValue minor={tax?.tdsMinor ?? 0} mode="exact" className="text-[23px] font-bold leading-[30px] tracking-[-0.03em] text-on-hero md:text-[30px] md:leading-[38px]" />
             <Sub>{tax?.tdsCount ? `On ${tax.tdsCount} ${tax.tdsCount === 1 ? "payment" : "payments"} · claim it against your tax` : "None recorded in this range"}</Sub>
           </Tile>
         </HeroCard>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+      <div className="grid gap-4 max-md:contents lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <MonthChart bars={data ? bars : null} selected={lastWithSale ?? ""} goal={null} onSelect={onOpenMonth} money={money} short={short} title={label && !label.startsWith("Q") ? `Earned by month · ${run(months).replace(/ \d{4}/g, "")}` : "Earned by month"} hint="Click a month to open it in By month" />
-        <TypesCard monthName={name} byType={data?.byType ?? null} money={money} onType={() => setTab("brands")} />
+        <TypesCard monthName={name} byType={data?.byType ?? null} money={money} active={type} onType={(next) => { setType(next === type ? null : next); setTab("brands"); }} />
       </div>
 
-      <section className="overflow-hidden rounded-card bg-surface shadow-card">
-        <div role="tablist" aria-label="Year tables" className="flex gap-1 border-b border-hairline px-3 pt-1.5">
-          {([
-            { id: "brands", text: "Brands and clients", count: brands.length },
-            { id: "months", text: "By month", count: withSales.length },
-            { id: "invoices", text: "Invoices", count: invoices.length },
-          ] as const).map((item) => (
-            <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}
-              className={cx("relative px-3 py-3 text-[14.5px] font-semibold", tab === item.id ? "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-ink" : "text-ink-2 hover:text-ink")}>
-              {item.text} <span className="ml-1 text-ink-3">{data ? item.count : ""}</span>
-            </button>
-          ))}
+      <section aria-label="Brands, months and invoices" className="min-w-0 rounded-card bg-surface shadow-card">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline px-3 md:px-4">
+          <div role="tablist" aria-label="Year tables" className="flex min-w-0 gap-1 max-md:hidden">
+            {tables.map((item) => (
+              <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}
+                className={cx("dd-press relative inline-flex h-[52px] items-center gap-2 whitespace-nowrap px-3 text-[14.5px] font-semibold", tab === item.id ? "text-ink after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-ink" : "text-ink-2 hover:text-ink")}>
+                {item.text}{data && <span className="font-medium text-ink-3">{item.count}</span>}
+              </button>
+            ))}
+          </div>
+          <Segmented label="Year tables" stretch className="mt-2.5 md:hidden" value={tab} onChange={setTab} options={tables.map((item) => ({ value: item.id, label: <>{item.small} <span className="font-medium text-ink-3">{data ? item.count : ""}</span></> }))} />
+          {data && (
+            <div className="ml-auto flex items-center gap-2 py-2 max-md:ml-0 max-md:w-full max-md:pb-2.5 max-md:pt-0">
+              {tab === "brands" ? (brands.length > 1 && <>{type && <TypeFilterChip type={type} onClear={() => setType(null)} />}<SortMenu value={brandSort} options={BRAND_SORTS} onPick={setBrandSort} /><RevenueSearch query={query} onQuery={setQuery} label="Search brands and clients" /></>)
+                : tab === "months" ? (withSales.length > 1 && <SortMenu value={monthSort} options={[{ id: "newest", label: "Newest first" }, { id: "oldest", label: "Oldest first" }]} onPick={setMonthSort} />)
+                : invoices.length > 1 && <SortMenu value={invoiceSort} options={[{ id: "first", label: "Number, first to last" }, { id: "last", label: "Number, last to first" }]} onPick={setInvoiceSort} />}
+            </div>
+          )}
         </div>
         <div key={tab} className="dd-xfade">
           {!data ? <div className="space-y-2 p-4">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-8 w-full" />)}</div>
-            : tab === "brands" ? (brands.length === 0 ? <NoMatch title="No sales in this range" hint="Each brand or client who paid gets one row." /> : (
+            : tab === "brands" ? (brands.length === 0 ? <NoMatch title="No sales in this range" hint="Each brand or client who paid gets one row." /> : found.length === 0 ? (
+              <NoMatch title={q ? `No brands or clients match "${query.trim()}"` : `No ${dealTypeText(type ?? "other").toLowerCase()} brands or clients`} hint="Search looks at names and handles." action={<button type="button" onClick={() => { setQuery(""); setType(null); }} className="text-[13.5px] font-semibold text-docky-ink hover:underline">Clear {q && type ? "the filter and search" : q ? "search" : "the filter"}</button>} />
+            ) : (
               <>
-                <div className="dd-scroll-x">
+                <div className="dd-scroll-x max-md:hidden" tabIndex={0} role="region" aria-label="Brands and clients, scrolls sideways">
                   <table className="w-full min-w-[860px] border-collapse">
-                    <thead><tr className="border-b border-hairline"><th className={TH}>Brand or client</th><th className={TH}>Type</th><th className={cx(TH, "text-right")}>Sales</th><th className={cx(TH, "text-right")}>Earned</th><th className={TH}>Share of the {label && !label.startsWith("Q") ? "year" : "range"}</th><th className={cx(TH, "text-right")}>Paid within</th></tr></thead>
+                    <thead><tr className="border-b border-hairline"><th className={TH}>Brand or client</th><th className={TH}>Type</th><th className={cx(TH, "text-right")}>Sales</th><th className={cx(TH, "text-right")}>Earned</th><th className={TH}>Share of the {yearly ? "year" : "range"}</th><th className={cx(TH, "text-right")}>Paid within</th><th className={TH}><span className="sr-only">Open</span></th></tr></thead>
                     <tbody>
-                      {shownBrands.map((brand, index) => (
-                        <tr key={brand.handle} className="border-b border-hairline last:border-b-0">
-                          <td className={TD}><span className="flex items-center gap-2.5"><Avatar handle={brand.handle} name={brand.name ?? brand.handle} channel={brand.channel} size={32} /><span className="truncate text-[14.5px] font-semibold text-ink">{brand.name ?? `@${brand.handle}`}</span></span></td>
-                          <td className={TD}><TypeDot type={brand.dealType} /></td>
-                          <td className={cx(TD, "text-right text-[14px] tabular-nums text-ink")}>{brand.saleCount}</td>
-                          <td className={cx(TD, "text-right text-[14.5px] font-semibold tabular-nums text-ink")}>{money(brand.earnedMinor)}</td>
-                          <td className={cx(TD, "w-[240px]")}><span className="flex items-center gap-3"><span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-inset"><span className="dd-grow-x block h-full rounded-full bg-recovered/75" style={{ width: `${Math.max(2, (brand.earnedMinor / top) * 100)}%` }} /></span><span className="w-9 text-right text-[12.5px] tabular-nums text-ink-3">{shares[index]}%</span></span></td>
-                          <td className={cx(TD, "whitespace-nowrap text-right text-[13.5px]")}>{brand.avgDaysToPay === null ? <span className="text-ink-3" title="These sales were recorded as already paid, so there's no date they were agreed or invoiced to count from.">Not tracked</span> : `${Math.round(brand.avgDaysToPay)} ${Math.round(brand.avgDaysToPay) === 1 ? "day" : "days"}${brand.saleCount > 1 ? " on average" : ""}`}</td>
-                        </tr>
-                      ))}
+                      {shownBrands.map((brand) => {
+                        const open = () => onOpenBrand(brand, shareOf.get(brand.handle) ?? 0, name);
+                        return (
+                          <tr key={brand.handle} data-testid="year-brand" onClick={open} className="dd-row-press cursor-pointer border-b border-hairline last:border-b-0 hover:bg-inset/60">
+                            <td className={TD}><button type="button" onClick={(event) => { event.stopPropagation(); open(); }} className="flex min-w-0 items-center gap-2.5 text-left"><Avatar handle={brand.handle} name={brand.name ?? brand.handle} channel={brand.channel} size={32} /><span className="truncate text-[14.5px] font-semibold text-ink">{brandName(brand)}</span></button></td>
+                            <td className={TD}><TypeDot type={brand.dealType} /></td>
+                            <td className={cx(TD, "text-right text-[14px] tabular-nums text-ink")}>{brand.saleCount}</td>
+                            <td className={cx(TD, "text-right text-[14.5px] font-semibold tabular-nums text-ink")}>{money(brand.earnedMinor)}</td>
+                            <td className={cx(TD, "w-[240px]")}><span className="flex items-center gap-3"><span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-inset"><span className="dd-grow-x block h-full rounded-full bg-recovered/75" style={{ width: `${Math.max(2, (brand.earnedMinor / top) * 100)}%` }} /></span><span className="w-9 text-right text-[12.5px] tabular-nums text-ink-3">{shareOf.get(brand.handle)}%</span></span></td>
+                            <td className={cx(TD, "whitespace-nowrap text-right text-[13.5px]")}>{brand.avgDaysToPay === null ? <span className="text-ink-3" title="These sales were recorded as already paid, so there's no date they were agreed or invoiced to count from.">Not tracked</span> : `${Math.round(brand.avgDaysToPay)} ${Math.round(brand.avgDaysToPay) === 1 ? "day" : "days"}${brand.saleCount > 1 ? " on average" : ""}`}</td>
+                            <td className={cx(TD, "w-[1%] text-ink-3")}><ChevronRight aria-hidden size={16} /></td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
+                <ul className="divide-y divide-hairline md:hidden">
+                  {shownBrands.map((brand) => (
+                    <PhoneRow key={brand.handle} onClick={() => onOpenBrand(brand, shareOf.get(brand.handle) ?? 0, name)} lead={<Avatar handle={brand.handle} name={brand.name ?? brand.handle} channel={brand.channel} size={36} />} title={brandName(brand)} sub={`${dealTypeText(brand.dealType)} · ${brand.saleCount} ${brand.saleCount === 1 ? "sale" : "sales"}`} amount={money(brand.earnedMinor)} />
+                  ))}
+                </ul>
                 <TabFoot
-                  left={brands.length > 10 && !allBrands ? <button type="button" onClick={() => setAllBrands(true)} className="font-semibold text-brand hover:underline">Show all {brands.length} brands and clients</button> : <span><b className="font-semibold text-ink">{brands.length} {brands.length === 1 ? "brand or client" : "brands and clients"}</b> · {money(data.earnedMinor)}</span>}
-                  right="Paid within counts from the invoice, or from the deal when there's no invoice"
+                  left={found.length > shownBrands.length ? <button type="button" onClick={() => setAllBrands(true)} className="font-semibold text-docky-ink hover:underline">Show all {found.length} brands and clients</button> : <span><b className="font-semibold text-ink">{found.length} {found.length === 1 ? "brand or client" : "brands and clients"}</b> · {money(found.reduce((sum, item) => sum + item.earnedMinor, 0))}</span>}
+                  right={found.length > shownBrands.length ? `Top ${shownBrands.length} of ${found.length} · ${money(shownBrands.reduce((sum, item) => sum + item.earnedMinor, 0))} of ${money(found.reduce((sum, item) => sum + item.earnedMinor, 0))}` : "Paid within counts from the invoice, or from the deal when there's no invoice"}
                 />
               </>
             )) : tab === "months" ? (
               <>
-                <div className="dd-scroll-x">
+                <div className="dd-scroll-x max-md:hidden" tabIndex={0} role="region" aria-label="Months, scrolls sideways">
                   <table className="w-full min-w-[860px] border-collapse">
                     <thead><tr className="border-b border-hairline"><th className={TH}>Month</th><th className={cx(TH, "text-right")}>Sales</th><th className={cx(TH, "text-right")}>Earned</th><th className={cx(TH, "text-right")}>Invoiced, before tax</th><th className={cx(TH, "text-right")}>GST you charged</th><th className={cx(TH, "text-right")}>TDS brands kept</th><th className={TH}><span className="sr-only">Open</span></th></tr></thead>
                     <tbody>
-                      {withSales.map((row) => (
+                      {monthRows.map((row) => (
                         <tr key={row.month} onClick={() => onOpenMonth(row.month)} className="dd-row-press cursor-pointer border-b border-hairline hover:bg-inset/60">
                           <td className={cx(TD, "text-[14px] text-ink")}><button type="button" className="text-left" onClick={(event) => { event.stopPropagation(); onOpenMonth(row.month); }}>{monthLong(row.month)}</button></td>
                           <td className={cx(TD, "text-right tabular-nums text-ink")}>{row.saleCount}</td>
@@ -260,48 +355,44 @@ export function YearView({ range, startMonth, account, firstMonth, onOpenMonth, 
                       ))}
                       {before.length > 0 && <tr className="border-b border-hairline"><td className={cx(TD, "text-[13.5px] text-ink-3")}>{run(before)}</td><td colSpan={6} className={cx(TD, "text-right text-[13.5px] text-ink-3")}>No sales: before your first sale in {firstName}</td></tr>}
                       {ahead.length > 0 && <tr className="border-b border-hairline"><td className={cx(TD, "text-[13.5px] text-ink-3")}>{run(ahead)}</td><td colSpan={6} className={cx(TD, "text-right text-[13.5px] text-ink-3")}>No sales{ahead[0]! > (lastWithSale ?? "") ? " yet" : ""}</td></tr>}
-                      <tr className="bg-inset/40">
-                        <td className={cx(TD, "text-[14px] font-bold text-ink")}>{name}{label && !label.startsWith("Q") ? " so far" : ""}</td>
+                      <tr className="bg-inset/45">
+                        <td className={cx(TD, "rounded-bl-card text-[14px] font-bold text-ink")}>{name}{yearly ? " so far" : ""}</td>
                         <td className={cx(TD, "text-right font-bold tabular-nums text-ink")}>{data.saleCount}</td>
-                        <td className={cx(TD, "text-right font-bold tabular-nums text-ink")}>{money(data.earnedMinor)}</td>
-                        <td className={cx(TD, "text-right font-bold tabular-nums text-ink")}>{money(data.tax.invoicedMinor)}</td>
-                        <td className={cx(TD, "text-right font-bold tabular-nums text-ink")}>{money(data.tax.taxChargedMinor)}</td>
-                        <td className={cx(TD, "text-right font-bold tabular-nums text-ink")}>{money(data.tax.tdsMinor)}</td>
-                        <td className={TD} />
+                        {[data.earnedMinor, data.tax.invoicedMinor, data.tax.taxChargedMinor, data.tax.tdsMinor].map((minor, index) => <td key={index} className={cx(TD, "text-right font-bold tabular-nums text-ink")}>{money(minor)}</td>)}
+                        <td className={cx(TD, "rounded-br-card")} />
                       </tr>
                     </tbody>
                   </table>
                 </div>
+                <ul className="divide-y divide-hairline md:hidden">
+                  {monthRows.map((row) => <PhoneRow key={row.month} onClick={() => onOpenMonth(row.month)} title={monthLong(row.month)} sub={[`${row.saleCount} ${row.saleCount === 1 ? "sale" : "sales"}`, row.invoicedMinor ? `${money(row.invoicedMinor)} invoiced` : null, row.tdsMinor ? `${money(row.tdsMinor)} TDS` : null].filter(Boolean).join(" · ")} amount={money(row.earnedMinor)} />)}
+                </ul>
+                <div className="md:hidden"><TabFoot left={<span><b className="font-semibold text-ink">{name}{yearly ? " so far" : ""}</b> · {data.saleCount} sales · {money(data.earnedMinor)}</span>} /></div>
               </>
             ) : invoices.length === 0 ? <NoMatch title="No invoices in this range" hint="Invoices you create from a deal are listed here by number." /> : (
               <>
-                <div className="dd-scroll-x">
+                <div className="dd-scroll-x max-md:hidden" tabIndex={0} role="region" aria-label="Invoices, scrolls sideways">
                   <table className="w-full min-w-[860px] border-collapse">
-                    <thead><tr className="border-b border-hairline"><th className={TH}>Invoice</th><th className={TH}>Brand or client</th><th className={TH}>Sent</th><th className={cx(TH, "text-right")}>Fee</th><th className={cx(TH, "text-right")}>GST</th><th className={cx(TH, "text-right")}>Total</th><th className={TH}>Status</th></tr></thead>
+                    <thead><tr className="border-b border-hairline"><th className={TH}>Invoice</th><th className={TH}>Brand or client</th><th className={TH}>Sent</th><th className={cx(TH, "text-right")}>Fee</th><th className={cx(TH, "text-right")}>GST</th><th className={cx(TH, "text-right")}>Total</th><th className={TH}>Status</th><th className={TH}><span className="sr-only">Actions</span></th></tr></thead>
                     <tbody>
-                      {invoices.map((invoice) => {
-                        const late = invoice.status === "issued" && Date.parse(invoice.dueAt) < Date.now();
-                        const daysLate = late ? Math.max(0, -daysFrom(invoice.dueAt, Date.now(), timeZone)) : 0;
-                        return (
-                          <tr key={invoice.id} className="border-b border-hairline last:border-b-0">
-                            <td className={cx(TD, "font-mono text-[12.5px] text-ink-2")}>{invoice.number}</td>
-                            <td className={TD}><span className="flex items-center gap-2.5"><Avatar handle={invoice.handle} name={invoice.name ?? invoice.handle} size={28} /><span className="truncate text-[14px] font-semibold text-ink">{invoice.name ?? `@${invoice.handle}`}</span></span></td>
-                            <td className={cx(TD, "whitespace-nowrap text-[13.5px] text-ink-2")}>{invoice.sentAt ? day(invoice.sentAt) : <span className="text-ink-3">Not sent yet</span>}</td>
-                            <td className={cx(TD, "text-right tabular-nums text-ink")}>{money(invoice.subtotalMinor)}</td>
-                            <td className={cx(TD, "text-right tabular-nums text-ink")}>{money(invoice.taxMinor)}</td>
-                            <td className={cx(TD, "text-right font-semibold tabular-nums text-ink")}>{money(invoice.totalMinor)}</td>
-                            <td className={TD}>
-                              {invoice.status === "paid" ? <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-money-tint px-2.5 text-[12.5px] font-semibold text-recovered"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-recovered" />Paid{invoice.paidAt ? ` ${day(invoice.paidAt)}` : ""}</span>
-                                : late ? <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-waiting-tint px-2.5 text-[12.5px] font-semibold text-waiting"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-waiting" />{daysLate} {daysLate === 1 ? "day" : "days"} late</span>
-                                : invoice.status === "void" ? <span className="text-[13px] text-ink-3">Void</span>
-                                : <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-money-tint px-2.5 text-[12.5px] font-semibold text-recovered"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-recovered" />{invoice.sentAt ? "Sent" : "Issued"} · due {day(invoice.dueAt)}</span>}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                      {shownInvoices.map((invoice) => (
+                        <tr key={invoice.id} data-testid="year-invoice" onClick={() => onOpenInvoice(invoice)} className="dd-row-press cursor-pointer border-b border-hairline last:border-b-0 hover:bg-inset/60">
+                          <td className={cx(TD, "font-mono text-[12.5px] text-ink-2")}>{invoice.number}</td>
+                          <td className={TD}><button type="button" onClick={(event) => { event.stopPropagation(); onOpenInvoice(invoice); }} className="flex min-w-0 items-center gap-2.5 text-left"><Avatar handle={invoice.handle} name={invoice.name ?? invoice.handle} channel={channelOf.get(invoice.handle) ?? null} size={32} /><span className="truncate text-[14.5px] font-semibold text-ink">{brandName(invoice)}</span></button></td>
+                          <td className={cx(TD, "whitespace-nowrap text-[13.5px] text-ink-2")}>{invoice.sentAt ? day(invoice.sentAt) : <span className="text-ink-3">Not sent yet</span>}</td>
+                          <td className={cx(TD, "text-right tabular-nums text-ink")}>{money(invoice.subtotalMinor)}</td>
+                          <td className={cx(TD, "text-right tabular-nums text-ink")}>{money(invoice.taxMinor)}</td>
+                          <td className={cx(TD, "text-right font-semibold tabular-nums text-ink")}>{money(invoice.totalMinor)}</td>
+                          <td className={TD}><span className="flex flex-wrap gap-1.5"><InvoicePill invoice={invoice} looksPaid={looksPaid.has(invoice.id)} day={day} timeZone={timeZone} /></span></td>
+                          <td className={cx(TD, "w-[1%]")} onClick={(event) => event.stopPropagation()}><Menu label={`More for ${invoice.number}`} items={invoiceMenu(invoice)} /></td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
+                <ul className="divide-y divide-hairline md:hidden">
+                  {shownInvoices.map((invoice) => <PhoneRow key={invoice.id} onClick={() => onOpenInvoice(invoice)} lead={<Avatar handle={invoice.handle} name={invoice.name ?? invoice.handle} channel={channelOf.get(invoice.handle) ?? null} size={36} />} title={brandName(invoice)} sub={invoice.number} amount={money(invoice.totalMinor)} under={<InvoicePill invoice={invoice} looksPaid={looksPaid.has(invoice.id)} day={day} timeZone={timeZone} />} />)}
+                </ul>
                 <TabFoot
                   left={<span><b className="font-semibold text-ink">{invoices.length} {invoices.length === 1 ? "invoice" : "invoices"}</b> · {money(invoices.reduce((sum, item) => sum + item.subtotalMinor, 0))} fees + {money(invoices.reduce((sum, item) => sum + item.taxMinor, 0))} GST = <b className="font-semibold text-ink">{money(invoices.reduce((sum, item) => sum + item.totalMinor, 0))}</b></span>}
                   right="Paid invoices count in Earned on the day they were paid"

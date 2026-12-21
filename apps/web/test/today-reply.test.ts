@@ -29,9 +29,8 @@ describe("Reply next's rows", () => {
     expect(none.rows).toEqual([]);
     expect(none.empty).toBe("No follow-ups are due.");
   });
-  it("drops a mark that repeats the next step beside it", () => {
-    const looksAgreed = thread("x", { hasDealSignal: true });
-    expect(statusMark(looksAgreed, NOW, null, false, "record_deal")).toBeNull();
-    expect(statusMark(looksAgreed, NOW, null, false, null)).not.toBeNull();
+  it("shows no mark that the next-step chip already says", () => {
+    expect(statusMark(thread("x", { hasDealSignal: true }), NOW)).toBeNull();
+    expect(statusMark(thread("y", { draftReady: true, unreplied: false }), NOW)).toBeNull();
   });
 });

@@ -10,7 +10,8 @@ import { agoText, formatDate, pluralize, roleText, tierText } from "../../lib/fo
 import { useMinuteClock } from "../../lib/keyboard";
 import { SETTINGS_GROUPS, settingsGroupFor, visibleSettingsSections, type SettingsGroupId } from "../../lib/settings-sections";
 import { errorMessage } from "../../lib/snapshot";
-import { DEMO_PREVIEWS, setAllDemoPreviews, setDemoPreview } from "../../lib/demo-previews";
+import { DEMO_PLANS, DEMO_PREVIEWS, demoStart, setAllDemoPreviews, setDemoPlan, setDemoPreview, setDemoStart, type DemoPlan, type DemoStart } from "../../lib/demo-previews";
+import { useCreatorsPlace } from "../../lib/use-creators-place";
 import { IS_DEMO_MODE, appStore, useApp, useBilling, useFeatures, useCan, useCommentLeads, useDataSummary, useEmailAccounts, useIgnoreList, useMe, useMoneyContext, useNotificationPrefs, useOnboarding, useSeats, useSettings } from "../../lib/use-demo";
 import type { EmailAccountView } from "../../lib/types";
 import { EMAIL_ERRORS } from "../../lib/onboarding-flow";
@@ -97,7 +98,7 @@ export default function SettingsPage() {
   const current = SETTINGS_GROUPS.find((item) => item.id === group)!;
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] pb-16">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-16">
       <LargeTitle title="Settings" subtitle="Manage your workspace, preferences and data." />
       <div className="px-4 md:px-8 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
         <div className="mb-5 flex flex-col gap-4 lg:hidden">
@@ -226,12 +227,16 @@ function Profile() {
 /** Phone hub for the studio screens (desktop has them in the sidebar). */
 function StudioLinks() {
   const settings = useSettings();
-  const roster = settings.data?.tier === "roster";
-  const aboutYou = useFeatures().creatorKnowledge;
+  const creators = useCreatorsPlace();
+  // Off, the old link needs only the Roster plan: its page explains itself.
+  const { creatorPages, creatorKnowledge: aboutYou } = useFeatures();
+  const roster = settings.data?.tier === "roster" && !creatorPages;
   const links: Array<{ href: string; icon: LucideIcon; tile: string; title: string; detail: string }> = [
     { href: "/voice", icon: AudioLines, tile: "bg-brand", title: "Your voice", detail: "How drafts learn to sound like you" },
     { href: "/offers", icon: Tags, tile: "bg-label-course", title: "Offers", detail: "Your rate card for drafts" },
     ...(aboutYou ? [{ href: "/about-you", icon: BookUser, tile: "bg-label-commerce", title: "About you", detail: "Audience, terms and FAQs drafts use" }] : []),
+    ...(creators === "yours" ? [{ href: "/roster", icon: UsersRound, tile: "bg-label-brand", title: "Your page", detail: "Your profile and what brands see" }] : []),
+    ...(creators === "list" ? [{ href: "/roster", icon: UsersRound, tile: "bg-label-brand", title: "Creators", detail: "What each one needs, and who's free" }] : []),
     ...(roster ? [{ href: "/roster", icon: UsersRound, tile: "bg-label-brand", title: "All creators", detail: "Every creator's money at a glance" }] : []),
     { href: "/activity", icon: Activity, tile: "bg-review", title: "Activity", detail: "Who sent what, and when" },
   ];
@@ -945,9 +950,13 @@ function AppearanceSection() {
   );
 }
 
-/** Demo mode only: try features that are still off by default, on the demo's fictional data. */
+const PLAN_WORDS: Record<DemoPlan, string> = { solo: "Solo", studio: "Studio", roster: "Roster" };
+
+/** Demo mode only: try features that are still off by default, on the demo's fictional data, and see it as another plan. */
 function PreviewsSection() {
   const features = useFeatures();
+  const plan = useSettings().data?.tier ?? "roster";
+  const [start, setStart] = useState<DemoStart>(demoStart);
   const allOn = DEMO_PREVIEWS.every((preview) => features[preview.name]);
   return (
     <Group
@@ -957,6 +966,20 @@ function PreviewsSection() {
       action={<Button size="sm" variant="secondary" onClick={() => { setAllDemoPreviews(!allOn); void appStore.refresh(); }}>{allOn ? "Turn all off" : "Turn all on"}</Button>}
     >
       <div className="flex flex-col gap-4 px-4 py-4 md:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-body text-ink">Show the demo as</p>
+            <p className="text-caption text-ink-3">Solo and Studio have one creator, Roster has three.</p>
+          </div>
+          <Segmented<DemoPlan> label="Show the demo as" value={plan} onChange={(value) => { setDemoPlan(value); void appStore.refresh(); }} options={DEMO_PLANS.map((value) => ({ value, label: PLAN_WORDS[value] }))} />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-body text-ink">Start with</p>
+            <p className="text-caption text-ink-3">A new account has nothing connected, for the first-run screens. Each keeps its own data.</p>
+          </div>
+          <Segmented<DemoStart> label="Start with" value={start} onChange={(value) => { setStart(value); setDemoStart(value); void appStore.refresh(); }} options={[{ value: "busy", label: "A busy month" }, { value: "new", label: "A new account" }]} />
+        </div>
         {DEMO_PREVIEWS.map((preview) => (
           <Switch key={preview.name} checked={features[preview.name]} label={preview.label} description={preview.description}
             onChange={(on) => { setDemoPreview(preview.name, on); void appStore.refresh(); }} />

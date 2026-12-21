@@ -1,4 +1,4 @@
-import { dealOwedMinor, isDealOpen, isDealOverdue, daysOverdue, type DealDto } from "@dealdock/core";
+import { dealOwedMinor, isDealOverdue, isMoneyOpen, daysOverdue, type DealDto } from "@dealdock/core";
 import { dealWith } from "./deals";
 import { comingUp, dealEvents, homeFigures } from "./deals-home";
 import { talkingThreads } from "./deals-list";
@@ -100,7 +100,7 @@ export function moneyPipeline(deals: readonly DealDto[], now: number, who: (deal
   const waiting = { minor: 0, count: 0 };
   let late: { days: number; who: string; minor: number } | null = null;
   for (const deal of deals) {
-    if (!isDealOpen(deal)) continue;
+    if (!isMoneyOpen(deal)) continue;
     const owed = dealOwedMinor(deal);
     const billed = deal.stage === "invoiced" || (deal.invoices ?? []).some((invoice) => invoice.status === "issued");
     const overdue = isDealOverdue(deal, now);
@@ -159,7 +159,7 @@ export function stripFigures(input: {
 }): StripFigures {
   const talking = talkingThreads(input.threads, input.deals);
   const figures = homeFigures(input.deals, input.ledger, talking.length, input.now, input.timeZone, input.taxPercent);
-  const open = input.deals.filter((deal) => isDealOpen(deal) && deal.amountMinor > 0);
+  const open = input.deals.filter((deal) => isMoneyOpen(deal) && deal.amountMinor > 0);
   const pipeline = moneyPipeline(open, input.now, (deal) => deal.counterpartyName?.trim() || dealWith(deal));
   const events = dealEvents(open, { now: input.now, timeZone: input.timeZone, money: String, flags: { invoices: true, brandReview: true } });
   const agreedIds = new Set(pipeline.agreed.ids);

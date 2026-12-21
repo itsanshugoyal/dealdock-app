@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  daysOverdue, dealOwedMinor, dealRevenueMinor, defaultReceivedMinor, DISCLOSURE_ITEMS, dueFromPaymentDays, EMPTY_DEAL_TERMS, hasNoMetrics, invoiceProof, invoiceRevenueMinor,
-  isDealOpen, isStoryDeliverable, metricsLine, nextDeliverable, parseMoneyInput, PostUrlSchema,
+  daysOverdue, dealOwedMinor, dealRevenueMinor, DISCLOSURE_ITEMS, dueFromPaymentDays, EMPTY_DEAL_TERMS, hasNoMetrics, invoiceProof,
+  isDealOpen, isStoryDeliverable, metricsLine, nextDeliverable, PostUrlSchema,
   type DealDeliverable, type DealDto, type DeliverableMetrics, type DraftPurpose, type InvoiceDto, type InvoiceKind,
 } from "@dealdock/core";
 import {
-  Ban, BellRing, ChartNoAxesCombined, CheckCheck, ChevronDown, ChevronRight, Circle, Copy, Download, ExternalLink, Eye, FilePlus2, FileText, HandCoins, Link2, MoreHorizontal, Pencil,
-  RefreshCw, ScrollText, Send, Trash2, type LucideIcon,
+  ArrowUpRight, Ban, BellRing, Bookmark, ChartNoAxesCombined, CheckCheck, ChevronDown, ChevronRight, Circle, Copy, Download, ExternalLink, Eye, FilePlus2, FileText, HandCoins, Heart, Link2, MessageCircle, MoreHorizontal, Pencil, Play,
+  RefreshCw, ScrollText, Send, Trash2, UsersRound, type LucideIcon,
 } from "lucide-react";
 import {
   dealNextStep, dealPrimaryAction, dealStage, dealWith, dueWords, endOfDayIso, invoiceKinds, invoiceStatus, liveInvoices, openInvoice, owedAction, resultsText, usageNoteText, usagePriceFor,
@@ -20,15 +20,17 @@ import { dayKey, dealTypeText, formatDate, pluralize } from "../lib/format";
 import { useMinuteClock } from "../lib/keyboard";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, useBillingProfile, useCan, useFeature, useMoneyContext, useOffers, useSettings, type DemoThread } from "../lib/use-demo";
+import { MarkPaidDialog } from "./deal/mark-paid-dialog";
 import { DealSheet } from "./deals-home/record-deal-sheet";
-import { downloadInvoice, InvoicePreviewSheet, InvoiceSheet, VoidInvoiceDialog } from "./invoices";
+import { downloadInvoice, InvoicePreviewSheet, InvoiceSheet } from "./invoices";
+import { VoidDialog } from "./deal/void-dialog";
 import { Tag } from "./kit";
 import { Disclosure, SaveError, useLast } from "./sheet-parts";
 import { Button, IconButton, buttonClasses } from "./ui/button";
 import { cx } from "./ui/cx";
-import { MONEY_INPUT_ERROR, MoneyField, Select, TextArea, TextField, moneyFieldText } from "./ui/field";
+import { TextArea, TextField } from "./ui/field";
 import { Menu, type MenuItem } from "./ui/menu";
-import { formatMoney, MoneyValue } from "./ui/money-value";
+import { MoneyValue } from "./ui/money-value";
 import { Avatar } from "./ui/sender";
 import { ConfirmDialog, Sheet } from "./ui/sheet";
 import { toast, toastAction } from "./ui/toast";
@@ -49,121 +51,11 @@ export { DealSheet };
 
 export interface Paying { deal: DealDto; invoice?: InvoiceDto | null; /** TDS Docky read from the amount that arrived: pre-filled, never assumed. */ tdsMinor?: number | null }
 
-/**
- * What arrived, tax withheld (India) and the day. Revenue records the gross:
- * received plus TDS, less the GST/VAT an invoice collected for the government.
- * With an invoice it settles that invoice; after paid invoices (an advance) it
- * records what they left.
- */
+/** Mark paid from anywhere that only knows the deal: the one Mark paid dialog, with the workspace's money and time zone filled in. */
 export function PaidSheet({ paying, onClose }: { paying: Paying | null; onClose: () => void }) {
   const { money, timezone } = useMoneyContext();
-  const shown = useLast(paying);
-  const deal = shown?.deal ?? null;
-  const invoice = shown?.invoice ?? null;
-  const inr = money.currency === "INR";
-  const today = dayKey(Date.now(), timezone);
-  // What this payment covers: the invoice's total, else the fee less what paid invoices billed.
-  const settledMinor = (deal?.invoices ?? []).filter((item) => item.status === "paid").reduce((sum, item) => sum + item.subtotalMinor, 0);
-  const dueMinor = invoice ? Math.max(0, invoice.totalMinor - invoice.paidGrossMinor) : Math.max(0, (deal?.amountMinor ?? 0) - settledMinor);
-  const taxMinor = invoice?.taxMinor ?? 0;
-  const [form, setForm] = useState({ received: "", tds: "", day: today });
-  const [typedReceived, setTypedReceived] = useState(false);
-  const [tdsOpen, setTdsOpen] = useState(false);
-  const [errors, setErrors] = useState<Partial<Record<"received" | "tds" | "day", string>>>({});
-  const [busy, setBusy] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const idempotency = useRef("");
-  useEffect(() => {
-    if (!paying) return;
-    const seenTds = paying.tdsMinor && paying.tdsMinor > 0 ? paying.tdsMinor : null;
-    setForm({ received: moneyFieldText(defaultReceivedMinor(dueMinor, seenTds)), tds: seenTds === null ? "" : moneyFieldText(seenTds), day: dayKey(Date.now(), timezone) });
-    setTypedReceived(false);
-    setTdsOpen(seenTds !== null);
-    setErrors({});
-    setSaveError(null);
-    idempotency.current = `paid-${paying.invoice?.id ?? paying.deal.id}-${Date.now()}`;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paying]);
-
-  const receivedMinor = form.received ? parseMoneyInput(form.received) : null;
-  const tdsMinor = form.tds ? parseMoneyInput(form.tds) : null;
-  const revenueMinor = invoice ? invoiceRevenueMinor(invoice, { receivedMinor: receivedMinor ?? 0, tdsMinor }) : (receivedMinor ?? 0) + (tdsMinor ?? 0);
-
-  const submit = async () => {
-    if (!paying) return;
-    const next: typeof errors = {};
-    if (receivedMinor === null) next.received = MONEY_INPUT_ERROR;
-    else if (revenueMinor <= 0) next.received = taxMinor > 0 ? `What you received plus TDS has to be more than the ${formatMoney(taxMinor, null, "exact", money)} tax on this invoice.` : "Enter what you received.";
-    if (form.tds && tdsMinor === null) next.tds = MONEY_INPUT_ERROR;
-    if (!form.day || form.day > today) next.day = "Choose today or an earlier day.";
-    setErrors(next);
-    if (next.tds) setTdsOpen(true);
-    if (Object.keys(next).length || receivedMinor === null) return;
-    const request = {
-      receivedMinor,
-      ...(tdsMinor ? { tdsMinor } : {}),
-      // Today means now; an earlier day counts at the end of that day.
-      ...(form.day !== today ? { paidAt: endOfDayIso(form.day, timezone) ?? undefined } : {}),
-      idempotencyKey: idempotency.current,
-    };
-    setBusy(true);
-    setSaveError(null);
-    try {
-      const added = formatMoney(revenueMinor, null, "exact", money);
-      if (paying.invoice) {
-        const result = await appStore.markInvoicePaid(paying.invoice.id, request);
-        toast(result.deal.stage === "paid" ? `Paid in full. ${added} added to your revenue.` : `${added} added to your revenue. Invoice the balance when you're ready.`, { tone: "success" });
-      } else {
-        await appStore.markDealPaid(paying.deal.id, request);
-        toast(`${added} added to your revenue.`, { tone: "success" });
-      }
-      onClose();
-    } catch (failure) {
-      setSaveError(errorMessage(failure, "That didn't save. Try again."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const title = invoice ? "Mark invoice paid" : settledMinor > 0 ? "Mark the rest paid" : "Mark paid";
-  return (
-    <Sheet
-      open={paying !== null}
-      onClose={onClose}
-      title={title}
-      description={deal ? <><bdi>{invoice ? invoice.number : deal.title}</bdi> · <bdi>{dealWith(deal)}</bdi></> : undefined}
-      placement="center"
-      footer={<Button variant="money" size="lg" fullWidth loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>{title}</Button>}
-    >
-      <form className="flex flex-col gap-4" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <MoneyField
-          label="Received"
-          size="lg"
-          value={form.received}
-          error={errors.received}
-          onChange={(text) => { setTypedReceived(true); setForm((current) => ({ ...current, received: text })); }}
-          helper={revenueMinor > 0 ? (
-            <>Adds <MoneyValue minor={revenueMinor} mode="exact" kind="confirmed" className="font-semibold" /> to your revenue.{taxMinor > 0 && <> The <MoneyValue minor={taxMinor} mode="exact" /> {invoice?.taxes[0]?.kind === "vat" ? "VAT" : "GST"} goes to the government, so it isn&apos;t revenue.</>}</>
-          ) : undefined}
-        />
-        {inr && deal && (
-          <Disclosure summary="Received less than this?" open={tdsOpen} onToggle={setTdsOpen}>
-            <MoneyField
-              label="Tax withheld (TDS)"
-              optional
-              value={form.tds}
-              error={errors.tds}
-              helper="What you received goes down by this; your revenue still counts it."
-              // What arrived follows the tax until the creator types it themselves.
-              onChange={(text, minor) => setForm((current) => ({ ...current, tds: text, received: typedReceived ? current.received : moneyFieldText(defaultReceivedMinor(dueMinor, minor)) }))}
-            />
-          </Disclosure>
-        )}
-        <TextField label="Paid on" type="date" max={today} value={form.day} error={errors.day} onChange={(event) => setForm((current) => ({ ...current, day: event.target.value }))} />
-        <SaveError message={saveError} />
-      </form>
-    </Sheet>
-  );
+  const marking = useMemo(() => (paying ? { deal: paying.deal, invoice: paying.invoice ?? null, tdsMinor: paying.tdsMinor ?? null } : null), [paying]);
+  return <MarkPaidDialog paying={marking} ctx={{ now: Date.now(), timeZone: timezone, money, locale: money.locale ?? "en-IN" }} onClose={onClose} />;
 }
 
 /* ── Ask for payment ───────────────────────────────────────────────────── */
@@ -293,7 +185,9 @@ export function DealCards({ deals, thread, now, drafting = null, onDraft, moneyO
     setBusy(true);
     try {
       if (confirm.kind === "cancel") {
-        await appStore.updateDeal(confirm.deal.id, { stage: "cancelled" });
+        // This quick cancel never voids an invoice, so an unpaid one stays owed.
+        const kept = (confirm.deal.invoices ?? []).some((invoice) => invoice.status === "issued");
+        await appStore.updateDeal(confirm.deal.id, { stage: "cancelled", ...(kept ? { keepInvoices: true } : {}) });
         toast("Deal cancelled.");
       } else {
         await appStore.deleteDeal(confirm.deal.id);
@@ -307,12 +201,7 @@ export function DealCards({ deals, thread, now, drafting = null, onDraft, moneyO
     }
   };
 
-  const voidIt = async () => {
-    if (!voiding) return;
-    setBusy(true);
-    if (await toastAction(() => appStore.voidInvoice(voiding.id), { success: `Invoice ${voiding.number} voided. Its number stays used.`, fallback: "The invoice wasn't voided. Try again." })) setVoiding(null);
-    setBusy(false);
-  };
+
 
   const run = (deal: DealDto, action: DealAction) => {
     const open = openInvoice(deal);
@@ -386,7 +275,7 @@ export function DealCards({ deals, thread, now, drafting = null, onDraft, moneyO
         onClose={() => setPreviewing(null)}
       />
       <ProofSheet deal={live(proofing ?? undefined)} onClose={() => setProofing(null)} />
-      <VoidInvoiceDialog invoice={voiding} busy={busy} onClose={() => setVoiding(null)} onConfirm={() => void voidIt()} />
+      <VoidDialog invoice={voiding} brand={voiding?.billTo.name ?? ""} onClose={() => setVoiding(null)} />
       <ConfirmDialog
         open={confirm !== null}
         onClose={() => setConfirm(null)}
@@ -400,7 +289,7 @@ export function DealCards({ deals, thread, now, drafting = null, onDraft, moneyO
       >
         {confirming && (confirming.kind === "delete"
           ? <>DealDock forgets <bdi>{confirming.deal.title}</bdi>. Nothing is sent to <bdi>{dealWith(confirming.deal)}</bdi>.</>
-          : <>It moves to past deals and stops counting as owed. Nothing is sent to <bdi>{dealWith(confirming.deal)}</bdi>.</>)}
+          : <>It moves to past deals{(confirming.deal.invoices ?? []).some((invoice) => invoice.status === "issued") ? "; its unpaid invoice stays owed until you void it" : " and stops counting as owed"}. Nothing is sent to <bdi>{dealWith(confirming.deal)}</bdi>.</>)}
       </ConfirmDialog>
     </>
   );
@@ -641,7 +530,7 @@ export function ProofSheet({ deal, onClose }: { deal: DealDto | null; onClose: (
               {DISCLOSURE_ITEMS.map((item) => (
                 <li key={item.id}>
                   <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px] text-ink">
-                    <input type="checkbox" className="h-5 w-5 shrink-0 accent-brand" checked={ticked.includes(item.id)} disabled={saving} onChange={(event) => void toggle(item.id, event.target.checked)} />
+                    <input type="checkbox" className="dd-check" checked={ticked.includes(item.id)} disabled={saving} onChange={(event) => void toggle(item.id, event.target.checked)} />
                     {item.label}
                   </label>
                 </li>
@@ -654,7 +543,17 @@ export function ProofSheet({ deal, onClose }: { deal: DealDto | null; onClose: (
   );
 }
 
-export function PostRow({ deal, item, insights }: { deal: DealDto; item: DealDeliverable; insights: boolean }) {
+const METRIC_ICON = { views: Play, reach: UsersRound, likes: Heart, comments: MessageCircle, shares: Send, saves: Bookmark } as const;
+
+/** "9.8% of the people reached liked, commented, shared or saved it." Null without a reach to divide by. */
+export function engagementLine(metrics: DeliverableMetrics | null | undefined): string | null {
+  if (!metrics?.reach) return null;
+  const acted = (metrics.likes ?? 0) + (metrics.comments ?? 0) + (metrics.shares ?? 0) + (metrics.saves ?? 0);
+  return acted > 0 ? `${((acted / metrics.reach) * 100).toFixed(1).replace(/\.0$/, "")}% of the people reached liked, commented, shared or saved it.` : null;
+}
+
+/** `panel`: the deal page's Results tab (08 · E5), the post's numbers as tiles; a list row everywhere else. */
+export function PostRow({ deal, item, insights, panel = false }: { deal: DealDto; item: DealDeliverable; insights: boolean; panel?: boolean }) {
   const { locale, timezone } = useMoneyContext();
   const today = dayKey(Date.now(), timezone);
   const [mode, setMode] = useState<"view" | "post" | "results">("view");
@@ -712,18 +611,46 @@ export function PostRow({ deal, item, insights }: { deal: DealDto; item: DealDel
     setMode("results");
   };
 
+  const posted = item.postedAt ? new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: timezone }).format(new Date(item.postedAt)).replace(",", "") : null;
+  const ago = item.postedAt ? Math.max(0, Math.floor((Date.now() - Date.parse(item.postedAt)) / 86_400_000)) : null;
   return (
-    <li className="rounded-2xl bg-inset px-3 py-3">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <li className={panel ? "min-w-0 list-none" : "rounded-2xl bg-inset px-3 py-3"}>
+      {panel && (
+        <>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 text-[13px] leading-5 text-ink-3"><b className="text-[14.5px] font-[650] tracking-[-0.01em] text-ink">{item.label}</b>{posted && ` · posted ${posted}`}{ago !== null && ago > 0 && ` · ${ago} ${ago === 1 ? "day" : "days"} ago`}</p>
+            {item.postUrl && mode !== "post" && <a href={item.postUrl} target="_blank" rel="noopener noreferrer" className="dd-press dd-hit inline-flex items-center gap-1 text-[13px] font-semibold text-brand hover:text-brand-strong">View on Instagram<ArrowUpRight aria-hidden size={13} /></a>}
+          </div>
+          {mode === "view" && (counted ? (
+            <>
+              <dl className="mt-2.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {METRIC_FIELDS.filter(({ key }) => item.metrics?.[key] != null).map(({ key, label }) => {
+                  const Icon = METRIC_ICON[key];
+                  return (
+                    <div key={key} className="rounded-[10px] bg-inset/45 px-2.5 py-2 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
+                      <dt className="flex items-center gap-1.5 text-[11.8px] leading-4 text-ink-3"><Icon aria-hidden size={12} />{label}</dt>
+                      <dd className="mt-0.5 text-[15px] font-bold leading-5 tracking-[-0.02em] text-ink tabular-nums">{new Intl.NumberFormat(locale.startsWith("en") ? "en-US" : locale, { notation: (item.metrics![key] ?? 0) >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(item.metrics![key]!)}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+              <p className="mt-2 text-[12.5px] leading-[18px] text-ink-3">{engagementLine(item.metrics)}{item.metricsAt && ` Numbers from ${short(item.metricsAt)}.`}</p>
+            </>
+          ) : (
+            <p className="mt-1 max-w-[62ch] text-[13px] leading-5 text-ink-2">{item.postUrl ? "No numbers yet. Type them from the post\u2019s insights, and they go into the message below." : "It\u2019s live. Add the post\u2019s link, then its numbers, and they go into the message below."}</p>
+          ))}
+        </>
+      )}
+      {!panel && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 flex-1 break-words text-[15px] font-semibold text-ink">{item.label}</span>
         <Tag tone={counted ? "money" : "neutral"} className="bg-surface">{counted ? "Results added" : item.postUrl ? `Posted ${item.postedAt ? short(item.postedAt) : ""}`.trim() : "Not posted yet"}</Tag>
-      </div>
-      {item.postUrl && mode !== "post" && (
+      </div>}
+      {!panel && item.postUrl && mode !== "post" && (
         <a href={item.postUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex max-w-full items-center gap-1 text-caption font-medium text-ink-2 underline underline-offset-4">
           <span className="truncate">{item.postUrl.replace(/^https:\/\/(www\.)?/, "")}</span><ExternalLink aria-hidden size={13} className="shrink-0" />
         </a>
       )}
-      {counted && mode === "view" && <p className="mt-1 text-[14px] text-ink">{metricsLine(item.metrics, locale)}{item.metricsAt && <span className="text-ink-3"> · {short(item.metricsAt)}</span>}</p>}
+      {!panel && counted && mode === "view" && <p className="mt-1 text-[14px] text-ink">{metricsLine(item.metrics, locale)}{item.metricsAt && <span className="text-ink-3"> · {short(item.metricsAt)}</span>}</p>}
 
       {mode === "post" ? (
         <form className="mt-2 flex flex-col gap-3" noValidate onSubmit={(event) => { event.preventDefault(); savePost(); }}>
@@ -750,7 +677,7 @@ export function PostRow({ deal, item, insights }: { deal: DealDto; item: DealDel
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {!item.postUrl ? (
-            <Button size="sm" variant="secondary" icon={Link2} onClick={editPost}>Mark posted</Button>
+            <Button size="sm" variant="secondary" icon={Link2} onClick={editPost}>{panel ? "Add the link" : "Mark posted"}</Button>
           ) : !counted ? (
             <>
               <Button size="sm" variant="secondary" icon={ChartNoAxesCombined} onClick={editResults}>Add results</Button>

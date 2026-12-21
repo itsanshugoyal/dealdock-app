@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { creatorPricesFor, LABEL_FOR_DEAL_TYPE, OFFER_ADD_ONS, offersForCreator, parseMoneyInput, type DealType, type OfferAddOnKey, type OfferAddOns, type OfferDto, type OfferInput } from "@dealdock/core";
 import { ChevronDown, Copy, ExternalLink, Link2, LockKeyhole, Pencil, Plus, Tags } from "lucide-react";
@@ -51,7 +52,7 @@ export default function OffersPage() {
   const loading = !offers.data && offers.status !== "error";
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] pb-12">
+    <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-12">
       <LargeTitle
         nav={<StudioTabs />}
         eyebrow="Your rate card"
@@ -113,7 +114,9 @@ function RateCardLink({ accounts, roster }: { accounts: Array<{ id: string; hand
   // Media kit (flag instagramProfileSync): the creator's Instagram numbers on the card, only when they turn it on.
   const mediaKit = useFeature("instagramProfileSync");
   const [showingStats, setShowingStats] = useState(false);
-  const [chosen, setChosen] = useState(accounts[0]!.id);
+  // A creator's page links here with ?account=: start on that creator.
+  const asked = useSearchParams()?.get("account");
+  const [chosen, setChosen] = useState(accounts.find((item) => item.id === asked)?.id ?? accounts[0]!.id);
   const [busy, setBusy] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
   const account = accounts.find((item) => item.id === chosen) ?? accounts[0]!;

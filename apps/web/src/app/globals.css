@@ -25,6 +25,8 @@
   --dd-scrim: rgba(10, 10, 16, 0.40);
   --dd-chart-muted: #D6D6DE;
   --dd-glass: rgba(255, 255, 255, 0.92);
+  /* The desk's top bar: the page's own grey, see-through (design guides, frame). */
+  --dd-glass-canvas: rgba(245, 245, 247, 0.86);
   /* Text and primary action */
   --dd-text-1: #0B0B10;
   --dd-text-2: #4A4A55;
@@ -119,6 +121,8 @@
   --dd-tabbar-h: 58px;
   --dd-rail-w: 78px;
   --dd-topbar-h: 56px;
+  /* Every page shares one width, so its left edge lines up with the top bar: 1440 px less the rail. */
+  --dd-page-w: 1362px;
   /* The desk's rail (frame, 16 Dec): near-black in both themes, like the hero cards. Idle items are
      light text at about 58%, the active one white on a lighter tile with its icon in the brand orange
      (the dark theme's, which reads on near-black). In the dark theme the rail sits a step lighter than
@@ -128,8 +132,8 @@
   --dd-on-rail: #FFFFFF;
   --dd-rail-idle: rgba(255, 255, 255, 0.58);
   --dd-rail-hover: rgba(255, 255, 255, 0.07);
-  --dd-rail-active: rgba(255, 255, 255, 0.11);
-  --dd-rail-accent: #FF8A4C;
+  --dd-rail-active: rgba(242, 102, 31, 0.18);
+  --dd-rail-accent: #FF9A5C;
   --dd-rail-focus: #6EA8FF;
 }
 
@@ -166,6 +170,7 @@
     --dd-scrim: rgba(0, 0, 0, 0.64);
     --dd-chart-muted: #33333B;
     --dd-glass: rgba(20, 20, 23, 0.92);
+    --dd-glass-canvas: rgba(9, 9, 11, 0.86);
     --dd-text-1: #F4F4F6;
     --dd-text-2: #ABABB6;
     --dd-text-3: #8C8C98;
@@ -235,6 +240,7 @@
   --dd-scrim: rgba(0, 0, 0, 0.64);
   --dd-chart-muted: #33333B;
   --dd-glass: rgba(20, 20, 23, 0.92);
+    --dd-glass-canvas: rgba(9, 9, 11, 0.86);
   --dd-text-1: #F4F4F6;
   --dd-text-2: #ABABB6;
   --dd-text-3: #8C8C98;
@@ -376,14 +382,14 @@
   --font-mono: var(--font-geist-mono), var(--font-noto-devanagari), ui-monospace, monospace;
   --font-display: var(--font-sans);
 
-  /* v4: crisper corners. Cards (rounded-card) 14, wells and notes inside them 12, controls 8–10.
+  /* v4: crisper corners. Cards (rounded-card) 16, wells and notes inside them 12, controls 8–10.
      Chips, toggles, avatars and dots stay round (rounded-full). */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
   --radius-xl: 12px;
   --radius-2xl: 12px;
-  --radius-card: 14px;
+  --radius-card: 16px;
   --radius-sheet: 20px;
 
   --shadow-card: var(--dd-shadow-1);
@@ -429,6 +435,11 @@
   --text-button--font-weight: 600;
   --text-caption: 12px;
   --text-caption--line-height: 16px;
+  /* The small capitals over a figure, a group or a kicker. Written with `uppercase`. */
+  --text-eyebrow: 11px;
+  --text-eyebrow--line-height: 16px;
+  --text-eyebrow--font-weight: 700;
+  --text-eyebrow--letter-spacing: 0.07em;
   --text-micro: 11px;
   --text-micro--line-height: 14px;
   --text-micro--font-weight: 600;
@@ -485,6 +496,11 @@
   button, [role="button"], a { touch-action: manipulation; }
   button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
   :root:has(dialog[open]:modal) { overflow: hidden; }
+  /* On a phone a comment takes the whole screen, like a conversation: no tab bar under its send button. */
+  @media (max-width: 767.98px) {
+    :root:has([data-whole-screen]) [data-tab-bar] { display: none; }
+    :root:has([data-whole-screen]) [data-tab-room] { padding-bottom: 0; }
+  }
   * { scrollbar-width: thin; scrollbar-color: var(--dd-fill) transparent; }
   ::selection { background: color-mix(in oklab, var(--dd-brand) 26%, transparent); }
 }
@@ -526,6 +542,49 @@
     .dd-glass { background: var(--dd-surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
   }
 
+  .dd-glass-canvas { background: var(--dd-glass-canvas); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+  @media (prefers-reduced-transparency: reduce) { .dd-glass-canvas { background: var(--dd-canvas); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+
+  /* A card's toolbar (Deals guide 01): quiet outlined controls, and a switch whose chosen side is a
+     white segment. They sit on the card, so they never carry a menu's shadow. */
+  .dd-tool {
+    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; border-radius: 9px;
+    background: var(--dd-surface); color: var(--dd-text-2); font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap;
+    box-shadow: inset 0 0 0 1px var(--dd-border);
+  }
+  .dd-tool:hover { background: var(--dd-inset); color: var(--dd-text-1); }
+  .dd-tool[data-on="true"] { background: var(--dd-ink); color: var(--dd-on-ink); box-shadow: none; }
+  /* Docky's open find: a peach card with a hairline of his orange (Deals guide 01 · 3). */
+  .dd-find {
+    background: color-mix(in oklab, var(--dd-docky-tint) 55%, var(--dd-surface));
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--dd-docky) 20%, transparent), 0 6px 14px -10px color-mix(in oklab, var(--dd-docky) 45%, transparent);
+  }
+  /* A page's title: one size on every screen (design guides, foundations). */
+  .dd-page-title { font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -0.035em; }
+  .dd-tool-input:focus-visible { outline: 2px solid var(--dd-info); outline-offset: 1px; }
+  /* Every search field draws its own "Clear search" button, so the browser's blue × would be a second one. */
+  input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+  .dd-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--dd-inset); }
+  .dd-seg > button, .dd-seg > a {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 8px;
+    color: var(--dd-text-2); font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap;
+  }
+  .dd-seg > button:hover, .dd-seg > a:hover { color: var(--dd-text-1); }
+  .dd-seg > [aria-pressed="true"], .dd-seg > [aria-checked="true"], .dd-seg > [aria-current="true"] { background: var(--dd-surface); color: var(--dd-text-1); box-shadow: var(--dd-shadow-1); }
+  /* Ticks and choices: ink when on, never a colour that means something else. `dd-check-round` is for checklists. */
+  .dd-check { appearance: none; display: inline-grid; place-content: center; flex-shrink: 0; width: 18px; height: 18px; margin: 0; border-radius: 5px; background: var(--dd-surface); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--dd-text-3) 72%, transparent); cursor: pointer; transition: background-color var(--dd-dur-fade) var(--ease-dd-standard), box-shadow var(--dd-dur-fade) var(--ease-dd-standard); }
+  .dd-check[type="radio"], .dd-check-round { border-radius: 99px; }
+  .dd-check:hover { box-shadow: inset 0 0 0 1.5px var(--dd-text-3); }
+  .dd-check::before { content: ""; width: 10px; height: 10px; transform: scale(0); background: var(--dd-on-ink); clip-path: polygon(14% 46%, 4% 58%, 39% 90%, 97% 22%, 85% 12%, 37% 67%); transition: transform var(--dd-dur-fade) var(--ease-dd-out); }
+  .dd-check[type="radio"]::before { width: 8px; height: 8px; border-radius: 99px; clip-path: none; }
+  .dd-check:checked { background: var(--dd-ink); box-shadow: none; }
+  .dd-check:checked::before { transform: scale(1); }
+  .dd-check:disabled { opacity: 0.5; cursor: default; }
+  @media (pointer: coarse) { .dd-tool { height: 40px; } .dd-seg > button, .dd-seg > a { height: 36px; } }
+
+  /* A piece's drawn cover: light from the top left, weight at the foot (deal/cover-tile.tsx). */
+  .dd-cover::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 24% 16%, rgba(255, 255, 255, 0.42), transparent 40%), radial-gradient(circle at 82% 88%, rgba(0, 0, 0, 0.30), transparent 48%), linear-gradient(180deg, transparent 45%, rgba(0, 0, 0, 0.36)); }
+
   /* Press feedback: a quick, physical squeeze. */
   .dd-press { transition: transform var(--dd-dur-press) var(--ease-dd-out), background-color var(--dd-dur-fade) var(--ease-dd-standard), color var(--dd-dur-fade) var(--ease-dd-standard), box-shadow var(--dd-dur-fade) var(--ease-dd-standard), opacity var(--dd-dur-fade); }
   .dd-press:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.97); }
@@ -549,15 +608,15 @@
   /* Text inputs, selects, textareas: filled, platform-style. */
   .dd-input {
     width: 100%;
-    min-height: 44px;
+    min-height: 40px;
     border: 1px solid var(--dd-border);
-    border-radius: var(--radius-lg);
+    border-radius: 10px;
     background: var(--dd-surface);
     box-shadow: var(--dd-shadow-control);
     color: var(--dd-text-1);
-    padding: 10px 14px;
+    padding: 8px 12px;
     font: inherit;
-    font-size: var(--dd-fs-body);
+    font-size: 14px;
     line-height: var(--dd-lh-body);
     transition: border-color var(--dd-dur-fade), background-color var(--dd-dur-fade), box-shadow var(--dd-dur-fade);
   }
@@ -566,8 +625,17 @@
   .dd-input:focus-visible { outline: none; background: var(--dd-surface); border-color: var(--dd-focus); box-shadow: 0 0 0 4px color-mix(in oklab, var(--dd-focus) 18%, transparent); }
   .dd-input[aria-invalid="true"] { border-color: var(--dd-danger); }
   .dd-input:disabled { opacity: 0.45; }
-  @media (pointer: coarse) { .dd-input { font-size: 16px; } }
+  @media (pointer: coarse) { .dd-input { min-height: 44px; font-size: 16px; } }
   select.dd-input { appearance: none; padding-right: 36px; }
+
+  /* The way out of a sheet is an outlined button beside the filled one (Deals guide 05, 09): never bare words. */
+  .dd-sheet-foot [data-variant="ghost"] { border-color: var(--dd-border); background: var(--dd-surface); color: var(--dd-text-1); box-shadow: inset 0 0 0 1px var(--dd-border); }
+  .dd-sheet-foot [data-variant="ghost"]:hover { background: var(--dd-inset); }
+  /* A sheet's buttons share the phone's width (Revenue guide 11 · B): big targets, no gap to miss. */
+  @media (max-width: 767.98px) {
+    .dd-sheet-foot > button, .dd-sheet-foot > a, .dd-sheet-foot [data-foot-row] > button, .dd-sheet-foot [data-foot-row] > a:not([data-foot-link]) { flex: 1 1 auto; }
+    .dd-sheet-foot [data-foot-link] { flex: 1 0 100%; justify-content: center; }
+  }
 
   /* Sheets and dialogs: native <dialog> + showModal(). */
   .dd-sheet {

@@ -4,56 +4,38 @@ import { CheckCheck, Handshake, Hourglass, IndianRupee } from "lucide-react";
 import { useMemo, useState } from "react";
 import { approvalSignalFor, isDealOpen, type DealDto, type PaymentHintDto } from "@dealdock/core";
 import { bannerFor } from "../../lib/inbox-rules";
-import { displayName } from "../../lib/format";
-import { appStore, useFeature, usePaymentHints, type DemoThread } from "../../lib/use-demo";
+import { agoText, displayName } from "../../lib/format";
+import { appStore, useFeature, useMoneyContext, usePaymentHints, type DemoThread } from "../../lib/use-demo";
 import { ApprovalSuggestion } from "../brand-review";
 import { PaidSheet, type Paying } from "../deals";
 import { payingFor, useHintDismiss } from "../detection";
 import { PaymentBanner } from "../pipeline";
+import { NoticeBar } from "./notice-bar";
 import { Button } from "../ui/button";
-import { cx } from "../ui/cx";
 import { MoneyValue } from "../ui/money-value";
 import { toastAction } from "../ui/toast";
-
-type Tone = "money" | "waiting" | "review";
-const TONE: Record<Tone, { box: string; icon: string }> = {
-  money: { box: "bg-money-tint", icon: "bg-money text-on-money" },
-  waiting: { box: "bg-waiting-tint", icon: "bg-waiting/15 text-waiting" },
-  review: { box: "bg-review-tint", icon: "bg-review/15 text-review" },
-};
-
-/** One banner row: an icon, what Docky noticed (quoting their words), and its buttons. */
-function Bar({ tone, icon: Icon, title, detail, children, label }: { tone: Tone; icon: typeof CheckCheck; title: React.ReactNode; detail?: React.ReactNode; children?: React.ReactNode; label: string }) {
-  const t = TONE[tone];
-  return (
-    <section aria-label={label} className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-3 py-2.5", t.box)}>
-      <span aria-hidden className={cx("flex h-9 w-9 shrink-0 items-center justify-center rounded-full", t.icon)}><Icon size={18} /></span>
-      <div className="min-w-0 flex-1 basis-56">
-        <p className="text-label font-semibold text-ink">{title}</p>
-        {detail && <p className="truncate text-[13.5px] text-ink-2">{detail}</p>}
-      </div>
-      {children && <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:w-full">{children}</div>}
-    </section>
-  );
-}
 
 /** "Looks paid": the message says money was sent. Mark paid opens Deals' dialog with the hint's amount and TDS. */
 function LooksPaid({ hint, deal, name, now }: { hint: PaymentHintDto; deal: DealDto | null; name: string; now: number }) {
   const { busy, dismiss } = useHintDismiss(hint);
   const [paying, setPaying] = useState<Paying | null>(null);
-  void now;
+  const { locale, timezone } = useMoneyContext();
+  const invoice = hint.invoiceId ? deal?.invoices?.find((item) => item.id === hint.invoiceId) ?? null : null;
+  const at = Date.parse(hint.at);
+  // Where it was said, so a bank's message isn't read as theirs: this conversation is the one in front of you.
+  const from = [hint.sameThread ? null : "from another message", invoice ? `invoice ${invoice.number}` : null, Number.isFinite(at) ? agoText(at, now, locale, timezone) : null].filter(Boolean).join(" · ");
   return (
     <>
-      <Bar
+      <NoticeBar
         tone="money"
         icon={IndianRupee}
         label="Looks paid"
         title={hint.amountMinor !== null ? <><MoneyValue minor={hint.amountMinor} mode="exact" kind="neutral" /> from <bdi>{name}</bdi> looks paid</> : <><bdi>{name}</bdi> says they paid</>}
-        detail={<>&ldquo;{hint.excerpt}&rdquo;</>}
+        detail={<>&ldquo;{hint.excerpt}&rdquo;{from && <> · {from}</>}</>}
       >
         {deal && <Button size="sm" variant="money" icon={CheckCheck} onClick={() => setPaying(payingFor(hint, deal))} aria-label={`Mark paid: ${name}`}>Mark paid</Button>}
         <Button size="sm" variant="ghost" loading={busy} onClick={() => void dismiss()} aria-label={`Not a payment: ${name}`}>Not a payment</Button>
-      </Bar>
+      </NoticeBar>
       <PaidSheet paying={paying} onClose={() => setPaying(null)} />
     </>
   );
@@ -112,19 +94,19 @@ export function ThreadBanner({ view, thread, now, sending, windowClosed, suppres
   if (banner.kind === "sounds_yes" && view.dealSignal) {
     const amount = view.dealSignal.suggestedAmountMinor;
     return (
-      <Bar tone="money" icon={Handshake} label="Sounds like a yes" title="Sounds like a yes" detail={<>&ldquo;{view.dealSignal.phrase}&rdquo;</>}>
+      <NoticeBar tone="money" icon={Handshake} label="Sounds like a yes" title="Sounds like a yes" detail={<>&ldquo;{view.dealSignal.phrase}&rdquo;</>}>
         <Button size="sm" variant="money" icon={Handshake} onClick={onRecord}>Record {amount ? <MoneyValue minor={amount} mode="exact" kind="neutral" className="text-on-money" /> : null} deal</Button>
         <Button size="sm" variant="ghost" onClick={() => setNotYet(yesKey)}>Not yet</Button>
-      </Bar>
+      </NoticeBar>
     );
   }
   if (banner.kind === "approval") return <ApprovalSuggestion deals={deals.filter(isDealOpen)} lastInbound={lastInbound ? { id: lastInbound.id, text: lastInbound.text ?? null } : null} />;
   if (banner.kind === "quiet") {
     const days = view.waitingSince ? Math.max(1, Math.floor((now - view.waitingSince) / 86_400_000)) : 3;
     return (
-      <Bar tone="waiting" icon={Hourglass} label="Quiet for a while" title={`Quiet for ${days} days`} detail={view.draft ? "Docky wrote a follow-up below. It sends only when you approve it." : "A follow-up is due. Docky is writing it."}>
+      <NoticeBar tone="waiting" icon={Hourglass} label="Quiet for a while" title={`Quiet for ${days} days`} detail={view.draft ? "Docky wrote a follow-up below. It sends only when you approve it." : "A follow-up is due. Docky is writing it."}>
         <Button size="sm" variant="ghost" onClick={() => void toastAction(() => appStore.dismissNudge(view.id), { fallback: "Couldn't skip the follow-up. Try again." })}>Skip this follow-up</Button>
-      </Bar>
+      </NoticeBar>
     );
   }
   return null;

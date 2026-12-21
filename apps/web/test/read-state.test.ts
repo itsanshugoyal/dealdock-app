@@ -17,7 +17,7 @@ describe("Docky's read after a reply", () => {
 
   it("folds to how much the reply asked", () => {
     expect(readState(read(), [{ at: 2_000, text: "Could you share your budget and payment terms?" }], READ_AT)).toMatchObject({
-      state: "folded", text: "Your reply asked 2 of 3 · still to ask: usage rights and how long",
+      state: "folded", text: "1 still to ask: usage rights and how long", asked: 2,
     });
     expect(readState(read(), [{ at: 2_000, text: "Budget? Usage rights? Payment terms?" }], READ_AT)).toMatchObject({ text: "Your reply asked all 3" });
   });

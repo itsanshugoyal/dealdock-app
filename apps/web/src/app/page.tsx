@@ -1,26 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { byDealUrgency, isDealOpen, knowledgeSections, owedTotals, taxPercentOf, withInstagramProfile } from "@dealdock/core";
+import { useState } from "react";
+import { byDealUrgency, isDealOpen, knowledgeSections, taxPercentOf, withInstagramProfile } from "@dealdock/core";
 import { Link2, Plus } from "lucide-react";
-import { accountBigOneThreshold, byValueDesc, displayName, followUpDue, formatDate, formatTime, isBigOne, needsYou, pluralize, toCheck, waitingLowMinor } from "../lib/format";
+import { accountBigOneThreshold, byValueDesc, displayName, followUpDue, formatDate, formatTime, isBigOne, needsYou, pluralize, toCheck } from "../lib/format";
 import { dockyBrief, justWon, replyTimer, timeLeftWords, todayLine, todayMood, tonightPlan } from "../lib/docky-brief";
 import { setupChecklist } from "../lib/setup-checklist";
-import { dealWith } from "../lib/deals";
 import { lastVisit, nothingNew, sinceLastVisit } from "../lib/since-last-visit";
 import { nextReply } from "../lib/today-priority";
 import { accountActiveFor, rowNextStep } from "../lib/next-step";
-import { findsTotal, foundMinor as sumFound, looksAgreed, readyFinds, type FindText } from "../lib/today-finds";
-import { daysLeft, monthKey, monthSeries, moneyPipeline, previousMonthKey, stripFigures } from "../lib/today-money";
+import { foundMinor as sumFound } from "../lib/today-finds";
+import { useFinds } from "../lib/use-finds";
+import { daysLeft, monthKey, monthSeries, previousMonthKey, stripFigures } from "../lib/today-money";
 import { weekDays, weekRows } from "../lib/today-week";
 import { dealTodoForTonight, dealWorkSentence, latePayments, remindedLately } from "../lib/today-deals";
 import { nextUpRows } from "../lib/next-up-rows";
 import { setUiPref, useUiPrefs } from "../lib/ui-prefs";
 import { useCommand } from "../lib/commands";
 import { useMinuteClock } from "../lib/keyboard";
-import { appStore, useApp, useBillingProfile, useDeals, type DemoThread, useEmailAccounts, useFeature, useInsights, useKnowledge, useLazy, useMe, usePaymentHints, usePostSuggestions, useRenewals } from "../lib/use-demo";
-import { useOpenCommentLeads } from "../components/comment-leads";
+import { appStore, useApp, useBillingProfile, useDeals, useEmailAccounts, useFeature, useInsights, useKnowledge, useLazy, useMe, usePaymentHints } from "../lib/use-demo";
 import { DealSheet } from "../components/deals";
 import { usePostScan } from "../components/detection";
 import { LineText, SetupCard, TodayHero } from "../components/docky-brief";
@@ -28,28 +27,13 @@ import { TonightCard } from "../components/tonight";
 import { useLiveRefresh } from "../lib/live-refresh";
 import { DockyFinds } from "../components/today-finds";
 import { DealsInProgress, ReplyNext, WeekCard } from "../components/today-lists";
-import { OfflineBar } from "../components/today-states";
-import { useOnline } from "../lib/keyboard";
 import { MoneyCard, MoneyStrip } from "../components/today-money";
 import { GroupLink } from "../components/kit";
+import { ConnectInstagramButton } from "../components/needs-instagram";
 import { Button, buttonClasses } from "../components/ui/button";
 import { formatMoney, MoneyValue } from "../components/ui/money-value";
 import { ErrorState } from "../components/ui/feedback";
-
-/**
- * Looks-agreed finds read what was said (the phrase and the amount) from the
- * conversation, which rows don't carry: their details load here, a few at a time.
- */
-function useSignalDetails(threads: readonly DemoThread[], details: ReturnType<typeof useApp>["details"]): DemoThread[] {
-  const ids = threads.slice(0, 4).map((thread) => thread.id).join(",");
-  useEffect(() => {
-    for (const id of ids.split(",").filter(Boolean)) void appStore.loadThread(id);
-  }, [ids]);
-  return threads.map((thread) => {
-    const signal = details[thread.id]?.data?.dealSignal;
-    return signal ? { ...thread, dealSignal: signal } : thread;
-  });
-}
+import { toast } from "../components/ui/toast";
 
 const hourIn = (now: number, timeZone: string) => Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone }).format(now)) % 24;
 
@@ -67,20 +51,21 @@ function greeting(now: number, timeZone: string): string {
  * sits, then the replies to send beside the week and the first steps.
  */
 export default function Today() {
-  const { threads, ledger, dashboard, money, timezone, state, loadedAt, settings, details } = useApp();
+  const { threads, ledger, dashboard, money, timezone, state, loadedAt, settings } = useApp();
   const insights = useInsights(6);
   // Every deal: open ones for what is owed, paid ones too for usage rights ending and results due.
   const deals = useDeals("all");
-  const renewals = useRenewals();
+  const finds = useFinds();
   const me = useMe();
   const clock = useMinuteClock();
   // Quietly re-reads the dashboard, inbox and ledger every minute while the tab is showing (demo: nothing to read).
   useLiveRefresh(true);
-  const online = useOnline();
   const now = clock || Date.now();
   const locale = money.locale ?? "en-IN";
   const firstLoad = loadedAt === null;
   const accounts = settings.data?.accounts ?? [];
+  // Before Instagram is connected the hero offers just that; with nothing from Gmail or by hand either, the page is a welcome (sheet 02 · A1).
+  const noInstagram = !firstLoad && Boolean(settings.data) && accounts.length === 0;
   const multiCreator = accounts.length > 1;
   const creatorOf = (thread: { igAccountId: string | null }) => (multiCreator ? accounts.find((item) => item.id === thread.igAccountId)?.handle : null);
   // Creator chips on deals are agency wording: Roster plan only.
@@ -91,15 +76,13 @@ export default function Today() {
 
   const waiting = threads.filter(needsYou).sort(byValueDesc);
   const drafts = waiting.filter((thread) => thread.draftReady).length;
-  const closed = useSignalDetails(threads.filter(looksAgreed), details);
   const nudges = threads.filter((thread) => thread.routedTo === "inbox" && followUpDue(thread)).sort(byValueDesc);
   const review = threads.filter(toCheck);
   const recommendation = nextReply(waiting, accounts, now);
   const reconnect = accounts.filter((item) => item.status === "token_expired");
   const allDeals = deals.data ?? [];
   const openDeals = allDeals.filter(isDealOpen).sort(byDealUrgency);
-  const owed = owedTotals(openDeals, now);
-  const pipeline = moneyPipeline(openDeals, now, (deal) => deal.counterpartyName?.trim() || dealWith(deal));
+  const firstRun = noInstagram && Boolean(deals.data) && threads.length === 0 && allDeals.length === 0 && ledger.length === 0;
 
   // Deals workspace: This week replaces the money-only "Deals in progress" (which stays on Revenue).
   const dealsWorkspace = useFeature("dealsWorkspace");
@@ -110,11 +93,9 @@ export default function Today() {
   const invoicesOn = useFeature("invoices");
   const hints = usePaymentHints(paymentOn);
   usePostScan(postOn);
-  const suggestions = usePostSuggestions(postOn);
-  const leads = useOpenCommentLeads();
   const billing = useBillingProfile(undefined, dealsWorkspace || invoicesOn);
   const taxPercent = taxPercentOf(billing.data?.profile ?? null);
-  const dealFlags = { invoices: invoicesOn, brandReview };
+  const dealFlags = { invoices: invoicesOn, brandReview, timeZone: timezone };
 
   // Late payments: the same rule the deal's pill uses. One chased in the last three days waits off the plan (it stays amber in Owed to you).
   const latePlan = latePayments(allDeals, now, { invoices: invoicesOn, timeZone: timezone }).filter((late) => !remindedLately(late, threads, now));
@@ -166,7 +147,6 @@ export default function Today() {
   }
 
   const compact = (minor: number) => formatMoney(minor, null, "compact", money);
-  const exact = (minor: number) => formatMoney(minor, null, "exact", money);
   const monthName = clock ? formatDate(now, locale, timezone, { month: "long" }) : "this month";
   const monthShort = formatDate(now, locale, timezone, { month: "short" });
   const [lastYear, lastMonth] = previousMonthKey(monthKey(now, timezone)).split("-").map(Number) as [number, number];
@@ -176,28 +156,7 @@ export default function Today() {
   const earnedMinor = dashboard ? dashboard.mtdRecoveredMinor : null;
   const goal = insights.data?.goal;
 
-  // Docky's finds: each kind only while its flag allows it.
-  const ready = readyFinds({
-    now,
-    closed,
-    deals: allDeals,
-    hints: paymentOn ? hints.data ?? [] : null,
-    suggestions: postOn ? suggestions.data ?? [] : null,
-    brandReview,
-    readyToInvoice: dealsWorkspace && invoicesOn,
-  });
-  const found = sumFound(ready);
-  const renewalList = renewals.data ?? [];
-  const findsCount = findsTotal({ ready: ready.length, leads: leads.length, renewals: renewalList.length, review: review.length });
-  const findText: FindText = {
-    money: compact,
-    exact,
-    date: (at) => formatDate(at, locale, timezone, { day: "numeric", month: "short" }),
-    month: monthName,
-    earnedMinor: earnedMinor ?? series?.earnedMinor ?? 0,
-    owedMinor: owed.owedMinor,
-    agreedMinor: pipeline.agreed.minor,
-  };
+  const found = sumFound(finds.ready);
 
   // What changed since Today was last opened in this workspace.
   const since = me.data && !firstLoad && deals.data && clock ? lastVisit(me.data.orgId, now) : null;
@@ -216,24 +175,25 @@ export default function Today() {
     earned: earnedMinor ? { text: compact(earnedMinor), month: monthName } : null,
     since: changes,
     plan: { count: planCount, closesIn: timer ? timeLeftWords(timer.msLeft) : null },
-    finds: findsCount,
+    finds: finds.total,
     away: since !== null,
     todo: dealWorkSentence(todo, { timeZone: timezone, locale }),
+    firstRun,
   });
 
   const days = weekDays(now, locale, timezone);
   const rows = dealsWorkspace ? weekRows({ deals: allDeals, followUps: nudges.map((thread) => ({ id: thread.id, name: displayName(thread.participant, thread.handle), drafted: thread.draftReady })), now, timeZone: timezone, locale, money, flags: dealFlags, looksPaid: new Set((paymentOn ? hints.data ?? [] : []).flatMap((hint) => (hint.invoiceId ? [hint.invoiceId] : []))) }) : [];
-  // Deals in progress with something due in the next seven days.
-  const dueDeals = dealsWorkspace ? new Set(rows.filter((row) => row.dealId && pipeline.agreed.ids.includes(row.dealId)).map((row) => row.dealId)).size : null;
   const strip0 = stripFigures({ threads, deals: allDeals, ledger, now, timeZone: timezone, taxPercent });
   const strip = dealsWorkspace ? strip0 : { ...strip0, agreed: { ...strip0.agreed, dueThisWeek: 0 } };
   const showSetup = setup !== null && setup.some((step) => !step.done);
   const showDeals = !dealsWorkspace && openDeals.length > 0;
-  const side = dealsWorkspace || showDeals || showSetup;
+  const showWeek = dealsWorkspace && !firstRun;
+  const side = showWeek || showDeals || showSetup;
+  // The strip says where money is, so it waits until some has been talked about, agreed or paid.
+  const anyMoney = strip.inTalks.count > 0 || allDeals.length > 0 || ledger.length > 0;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 px-4 pb-10 pt-4 md:gap-5 md:px-8 md:pt-6">
-      {!online && <OfflineBar since={loadedAt} locale={locale} timeZone={timezone} onRetry={() => void appStore.refresh()} />}
+    <div className="mx-auto flex w-full max-w-[var(--dd-page-w)] flex-col gap-4 px-4 pb-10 pt-4 md:gap-5 md:px-8 md:pt-6">
       <TodayHero
         eyebrow={clock ? `${formatDate(now, locale, timezone, { weekday: "long", day: "numeric", month: "long" })} · ${formatTime(now, locale, timezone)}` : " "}
         title={clock ? `${greeting(now, timezone)}${me.data?.name ? `, ${me.data.name.split(/\s+/)[0]}` : ""}` : "Today"}
@@ -243,21 +203,23 @@ export default function Today() {
           hour: clock ? hourIn(now, timezone) : 12,
           bigOne: recommendation ? isBigOne(recommendation.thread, accountBigOneThreshold(money.currency, offers.data, recommendation.thread.igAccountId)) : false,
           justWon: clock ? justWon(allDeals, now) : false,
+          firstRun,
         })}
+        welcome={firstRun}
         hopKey={hops}
         loading={firstLoad}
         actions={
           <>
-            <Link href="/offers#rate-card" className={buttonClasses({ variant: "secondary", size: "md", className: "gap-1.5 max-sm:px-3" })}><Link2 aria-hidden size={16} className="shrink-0" /><span className="sm:hidden">Rate card</span><span className="max-sm:hidden">Share rate card</span></Link>
-            {!accounts.length && settings.data && !firstLoad
-              ? <Link href="/settings#instagram" className={buttonClasses({ variant: "primary", size: "md", className: "gap-1.5 max-sm:px-3" })}><Plus aria-hidden size={16} />Connect Instagram</Link>
+            {!noInstagram && <Link href="/offers#rate-card" className={buttonClasses({ variant: "secondary", size: "md", className: "gap-1.5 max-sm:px-3" })}><Link2 aria-hidden size={16} className="shrink-0" /><span className="sm:hidden">Rate card</span><span className="max-sm:hidden">Share rate card</span></Link>}
+            {noInstagram
+              ? <ConnectInstagramButton />
               : <Button variant="primary" size="md" icon={Plus} disabled={!accounts.length} onClick={() => setAdding(true)} className="gap-1.5 max-sm:px-3">Record a deal</Button>}
           </>
         }
       />
 
       <div className="grid gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-stretch">
-        <TonightCard items={plan} deals={allDeals} now={now} ctx={{ now, timeZone: timezone, money, locale }} loading={firstLoad} firstRun={!firstLoad && accounts.length === 0 && Boolean(settings.data)} />
+        <TonightCard items={plan} deals={allDeals} now={now} ctx={{ now, timeZone: timezone, money, locale }} loading={firstLoad} firstRun={firstRun} />
         <MoneyCard
           month={monthName}
           monthShort={monthShort}
@@ -275,18 +237,17 @@ export default function Today() {
       </div>
 
       {!firstLoad && (
-        <DockyFinds ready={ready} deals={allDeals} leads={leads} renewals={renewalList} review={review.length} text={findText} away={since !== null} now={now} creatorOf={dealCreator} note={paymentOn && hints.status === "error" ? "Docky couldn't check for payments just now." : postOn && suggestions.status === "error" ? "Docky couldn't check your posts just now." : null} />
+        <DockyFinds finds={finds} away={since !== null} creatorOf={dealCreator} />
       )}
 
-      <MoneyStrip
+      {(firstLoad || anyMoney) && <MoneyStrip
         figures={strip}
         dealsHref={dealsWorkspace ? "/deals" : "/ledger#owed"}
         owedHref={dealsWorkspace ? "/deals" : "/ledger#owed"}
-        team={multiCreator}
         loading={firstLoad}
         locale={locale}
         timeZone={timezone}
-      />
+      />}
 
       <div className={side ? "grid gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_352px] lg:items-start" : "grid"}>
         <ReplyNext
@@ -296,13 +257,17 @@ export default function Today() {
           creatorOf={creatorOf}
           stepOf={(thread) => rowNextStep(thread, { accountActive: accountActiveFor(thread, accounts, inboxes.data?.accounts), now })}
           loading={firstLoad}
+          none={!firstLoad && threads.length === 0 && allDeals.length === 0 && ledger.length === 0}
           action={draftQueue && drafts > 0 ? <GroupLink href="/drafts">Review {drafts} {pluralize(drafts, "draft")}</GroupLink> : <GroupLink href="/inbox">Open inbox</GroupLink>}
         />
         {side && (
           <div className="flex min-w-0 flex-col gap-4 md:gap-5">
-            {dealsWorkspace && <WeekCard days={days} rows={rows} locale={locale} deals={allDeals} />}
+            {showWeek && <WeekCard days={days} rows={rows} locale={locale} deals={allDeals} />}
             {showDeals && <DealsInProgress deals={openDeals} now={now} creatorOf={dealCreator} />}
-            {showSetup && <SetupCard steps={setup!} onHide={() => setUiPref("setupHidden", true)} bigOne={<MoneyValue minor={accountBigOneThreshold(money.currency, offers.data, null)} mode="compact" kind="neutral" className="text-ink-3" />} />}
+            {showSetup && <SetupCard steps={setup!} nextOnly={firstRun} onHide={() => {
+              setUiPref("setupHidden", true);
+              toast("Setup steps hidden. Settings still has each one.", { action: { label: "Undo", onClick: () => setUiPref("setupHidden", false) } });
+            }} bigOne={<MoneyValue minor={accountBigOneThreshold(money.currency, offers.data, null)} mode="compact" kind="neutral" className="text-ink-3" />} />}
           </div>
         )}
       </div>

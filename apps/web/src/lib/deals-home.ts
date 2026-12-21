@@ -1,6 +1,6 @@
 import {
-  dealMoneyFact, dealPill, isDealOpen, latestReview, nextUp, pieceStage, resultsDueAt, reviewAnswerable,
-  type DealDeliverable, type DealDto, type DealViewFlags, type NextUpItem,
+  dealAskedMinor, dealMoneyFact, dealPill, isDealOpen, isDealOverdue, isMoneyOpen, latestReview, nextUp, pieceStage, resultsDueAt, reviewAnswerable,
+  type DealDeliverable, type DealDto, type DealViewFlags, type InvoiceDto, type NextUpItem,
 } from "@dealdock/core";
 import { dayKey } from "./format";
 import { shortPieceName } from "./deal-words";
@@ -41,11 +41,14 @@ export function homeFigures(
   let lateBrand: string | null = null;
   let worst = 0;
   for (const deal of deals) {
-    if (deal.stage === "cancelled") continue;
+    if (deal.stage === "cancelled" && !isMoneyOpen(deal)) continue;
     const fact = dealMoneyFact(deal, now, taxPercent);
-    owedMinor += fact.owedMinor;
-    lateMinor += fact.lateMinor;
-    if (fact.lateMinor > worst) { worst = fact.lateMinor; lateBrand = deal.counterpartyName?.trim() || dealWith(deal); }
+    // A fee whose own due date passed with no invoice is owed too, as Revenue counts it (core dealAskedMinor).
+    const overdueFee = fact.owedMinor === 0 && isDealOverdue(deal, now) ? dealAskedMinor(deal, now) : 0;
+    const late = fact.lateMinor || overdueFee;
+    owedMinor += fact.owedMinor || overdueFee;
+    lateMinor += late;
+    if (late > worst) { worst = late; lateBrand = deal.counterpartyName?.trim() || dealWith(deal); }
   }
   const month = dayKey(now, timeZone).slice(0, 7);
   const thisMonth = ledger.filter((entry) => dayKey(entry.closedAt, timeZone).slice(0, 7) === month);
@@ -71,10 +74,10 @@ export function homeFigures(
   };
 }
 
-/** Every open deal's next-up rows that need the person (everything but "nothing to do"; the guide lists a results step among them), the most urgent first, then the oldest date. */
+/** Every open deal's next-up rows, and a late invoice kept open on a cancelled one, that need the person (everything but "nothing to do"; the guide lists a results step among them), the most urgent first, then the oldest date. */
 export function needsYou(deals: readonly DealDto[], now: number, flags: DealViewFlags): Array<{ deal: DealDto; item: NextUpItem }> {
   return deals
-    .filter(isDealOpen)
+    .filter(isMoneyOpen)
     .flatMap((deal) => nextUp(deal, now, flags).filter((item) => item.kind !== "nothing").map((item) => ({ deal, item })))
     .sort((a, b) => a.item.rank - b.item.rank || (a.item.at ? Date.parse(a.item.at) : Infinity) - (b.item.at ? Date.parse(b.item.at) : Infinity));
 }
@@ -127,16 +130,27 @@ export function dealEvents(deals: readonly DealDto[], ctx: EventContext): DealEv
   const add = (deal: DealDto, event: Omit<DealEvent, "category" | "brand" | "dealId" | "past" | "id"> & { id: string }) => {
     events.push({ ...event, id: `${deal.id}:${event.id}`, category: CATEGORY[event.kind], dealId: deal.id, brand: deal.counterpartyName?.trim() || dealWith(deal), past: Date.parse(event.at) < ctx.now });
   };
+  const dueEvent = (deal: DealDto, invoice: InvoiceDto) => {
+    const owed = Math.max(0, invoice.totalMinor - invoice.paidGrossMinor);
+    const late = Date.parse(invoice.dueAt) < ctx.now;
+    const hinted = ctx.looksPaid?.has(invoice.id) ?? false;
+    add(deal, { id: `${invoice.id}:due`, kind: "money_due", tone: hinted ? "docky" : late ? "late" : "money", pieceId: null, at: invoice.dueAt, label: hinted ? `${ctx.money(owed)} looks paid?` : `${ctx.money(owed)} due`, looksPaid: hinted });
+  };
   for (const deal of deals) {
-    if (deal.stage === "cancelled") continue;
     const brand = deal.counterpartyName?.trim() || dealWith(deal);
+    if (deal.stage === "cancelled") {
+      // Nothing left to make: only the day an invoice kept open falls due.
+      if (ctx.flags.invoices) for (const invoice of deal.invoices ?? []) if (invoice.status === "issued") dueEvent(deal, invoice);
+      continue;
+    }
     add(deal, { id: "agreed", kind: "agreed", tone: "neutral", pieceId: null, at: deal.agreedAt, label: `${brand} deal agreed` });
     const reviewDeal = { reviews: ctx.flags.brandReview ? deal.reviews : undefined };
     for (const item of deal.terms.deliverables) {
       const name = shortPieceName(item.label);
       const stage = pieceStage(reviewDeal, item);
       const goLive = item.goLiveAt ?? null;
-      if (item.postedAt) add(deal, { id: `${item.id}:posted`, kind: "posted", tone: "ink", pieceId: item.id, at: item.postedAt, label: `${name} went live` });
+      if (item.postedAt && isSession(item)) add(deal, { id: `${item.id}:session`, kind: "done", tone: "neutral", pieceId: item.id, at: item.postedAt, label: `${item.label} · done` });
+      else if (item.postedAt) add(deal, { id: `${item.id}:posted`, kind: "posted", tone: "ink", pieceId: item.id, at: item.postedAt, label: `${name} went live` });
       else if (goLive) {
         if (isSession(item)) add(deal, { id: `${item.id}:session`, kind: stage === "done" ? "done" : "session", tone: "neutral", pieceId: item.id, at: goLive, label: stage === "done" ? `${item.label} · done` : item.label });
         else add(deal, { id: `${item.id}:live`, kind: "live", tone: "ink", pieceId: item.id, at: goLive, label: `${name} goes live`, approved: stage === "ready_to_post" });
@@ -163,12 +177,7 @@ export function dealEvents(deals: readonly DealDto[], ctx: EventContext): DealEv
         for (const payment of invoice.payments ?? []) {
           add(deal, { id: `${payment.id}:paid`, kind: "paid", tone: "money", pieceId: null, at: payment.paidAt, label: `${ctx.money(payment.receivedMinor + (payment.tdsMinor ?? 0))} ${invoice.kind === "advance" ? "advance " : invoice.kind === "balance" ? "balance " : ""}paid` });
         }
-        if (invoice.status === "issued") {
-          const owed = Math.max(0, invoice.totalMinor - invoice.paidGrossMinor);
-          const late = Date.parse(invoice.dueAt) < ctx.now;
-          const hinted = ctx.looksPaid?.has(invoice.id) ?? false;
-          add(deal, { id: `${invoice.id}:due`, kind: "money_due", tone: hinted ? "docky" : late ? "late" : "money", pieceId: null, at: invoice.dueAt, label: hinted ? `${ctx.money(owed)} looks paid?` : `${ctx.money(owed)} due`, looksPaid: hinted });
-        }
+        if (invoice.status === "issued") dueEvent(deal, invoice);
       }
     }
     if (deal.terms.usageEndsAt && !deal.usageHandledAt) add(deal, { id: "rights", kind: "rights_end", tone: "neutral", pieceId: null, at: deal.terms.usageEndsAt, label: `${brand}'s ad rights end` });

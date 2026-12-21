@@ -13,6 +13,7 @@ export const NEXT_STEP_TEXT: Record<NextStep, string> = {
   record_deal: "Record the deal",
   check_label: "Check the label",
   reply_in_instagram: "Reply from Instagram",
+  answer_yourself: "Answer this yourself",
   ask_brief: "Ask for the brief",
   set_price: "Set your price",
   fill_details: "Fill in the details",
@@ -27,9 +28,12 @@ export function nextStepTone(step: NextStep): "danger" | "money" | "review" | "n
   return step === "check_scam" ? "danger" : step === "record_deal" ? "money" : step === "check_label" ? "review" : "neutral";
 }
 
-/** The chip's icon: a pencil where Docky has written the reply or follow-up for you to review (03 · B6, B13), else an arrow. */
+/** Steps that are about something other than a reply: no draft is shown for them (Inbox guide 03 · C, rules 1 to 5). */
+const NO_DRAFT: readonly NextStep[] = ["reconnect", "check_scam", "record_deal", "check_label", "reply_in_instagram"];
+
+/** The chip's icon: a pencil where Docky has written it and it waits for you (03 · C), else an arrow. */
 export function nextStepIcon(step: NextStep, draftReady: boolean): "pencil" | "arrow" {
-  return step === "review_draft" || (step === "follow_up" && draftReady) ? "pencil" : "arrow";
+  return step === "review_draft" || (draftReady && !NO_DRAFT.includes(step)) ? "pencil" : "arrow";
 }
 
 /** The steps only the server can see (rules 1 to 5 come from the row itself). */
@@ -64,10 +68,11 @@ export function rowNextStep(thread: DemoThread, { accountActive = true, now }: {
 /**
  * The composer's header: "Docky suggests: ask for the brief". Null when the
  * step adds nothing to a draft that is already in front of the creator
- * (review it, write a reply), so the header names the draft instead.
+ * (review it, write a reply), so the header names the draft instead. A topic
+ * left to the creator has its own strip in the composer.
  */
 export function suggestionText(step: NextStep | null): string | null {
-  if (!step || step === "review_draft" || step === "write_reply") return null;
+  if (!step || step === "review_draft" || step === "write_reply" || step === "answer_yourself") return null;
   const words = NEXT_STEP_TEXT[step];
   return `Docky suggests: ${words.charAt(0).toLowerCase()}${words.slice(1)}`;
 }

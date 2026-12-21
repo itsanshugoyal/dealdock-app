@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, Clock, MessageCircle, Plus, Settings2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronRight, Clock, PenLine, Plus, Settings2, X } from "lucide-react";
 import { normalizeCommentKeywords, type CommentLeadDto } from "@dealdock/core";
 import { isExpiredLead, isOpenLead, leadsInScope, replyTimeLeft } from "../lib/comment-leads";
 import { atHandle, pluralize, textLang } from "../lib/format";
@@ -12,10 +12,12 @@ import { errorMessage } from "../lib/snapshot";
 import { appStore, useCan, useCommentLeads, useSettings } from "../lib/use-demo";
 import { inboxSearch } from "../lib/inbox-navigation";
 import { leadHref } from "./comment-pane";
+import { Docky } from "./docky";
+import { Marked } from "./inbox-row";
 import { Group } from "./kit";
 import { Button, buttonClasses } from "./ui/button";
 import { cx } from "./ui/cx";
-import { EmptyState, ErrorState, Skeleton } from "./ui/feedback";
+import { ErrorState, Skeleton } from "./ui/feedback";
 import { Select, TextField } from "./ui/field";
 import { Avatar } from "./ui/sender";
 import { toast, toastAction } from "./ui/toast";
@@ -26,12 +28,13 @@ import { toast, toastAction } from "./ui/toast";
  * lead is open at a time; its reply goes only when a person sends it, with
  * the same undo window as every send.
  */
-export function CommentLeadsPanel({ account, query = "" }: { account: string | null; query?: string }) {
+export function CommentLeadsPanel({ account }: { account: string | null }) {
   const slice = useCommentLeads();
   const settings = useSettings();
   const clock = useMinuteClock();
   const now = clock || Date.now();
   const canSend = useCan("send") !== false;
+  const canManage = useCan("manage_settings") !== false;
   const params = useSearchParams();
   const selected = params?.get("lead") ?? null;
   const back = `/inbox${inboxSearch(params ?? new URLSearchParams())}`;
@@ -50,8 +53,7 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
   const accounts = settings.data?.accounts ?? [];
   const roster = settings.data?.tier === "roster" && accounts.length > 1;
   const creatorOf = (lead: CommentLeadDto) => (roster && !account ? accounts.find((item) => item.id === lead.igAccountId)?.handle ?? null : null);
-  const needle = query.toLowerCase();
-  const leads = leadsInScope(view, account).filter((lead) => !needle || [lead.commenterHandle, lead.text].some((field) => field.toLowerCase().includes(needle)));
+  const leads = leadsInScope(view, account);
   const open = leads.filter((lead) => isOpenLead(lead, now)).sort((a, b) => Date.parse(a.replyBy) - Date.parse(b.replyBy));
   const sent = leads.filter((lead) => lead.status === "sent");
   const expired = leads.filter((lead) => isExpiredLead(lead, now));
@@ -64,15 +66,15 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
 
   return (
     <div className="pb-2">
-      <div className="px-4 pt-3 md:px-5">
-        <p className="text-label text-ink-2">
+      <div className="px-4 pt-3">
+        <p className="text-[13px] leading-[19px] text-ink-2">
           Private replies to people who commented {keywordsText(keywords)}. Nothing sends until you approve it.
         </p>
         <details className="group">
-          <summary className="dd-summary inline-flex min-h-11 items-center gap-1 text-label font-semibold text-ink-3 hover:text-ink-2">
-            How private replies work<ChevronDown aria-hidden size={15} className="transition-transform group-open:rotate-180" />
+          <summary className="dd-summary inline-flex min-h-9 items-center gap-1 text-[13px] font-semibold text-brand max-md:min-h-11">
+            How private replies work<ChevronDown aria-hidden size={14} className="transition-transform group-open:rotate-180" />
           </summary>
-          <ul className="list-disc space-y-1 pb-2 pl-5 text-[14px] leading-5 text-ink-2">
+          <ul className="list-disc space-y-1 pb-2 pl-5 text-[13px] leading-[19px] text-ink-2">
             <li>Instagram allows one private reply per comment, within 7 days of it.</li>
             <li>They&apos;ll see it in their messages (or message requests if they don&apos;t follow you). If they reply, the conversation appears in your inbox.</li>
             <li><Link href="/settings#comment-leads" className="font-semibold text-ink underline decoration-separator underline-offset-2">Change your keywords</Link></li>
@@ -80,68 +82,49 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
         </details>
       </div>
 
-      {leads.length === 0 && needle ? (
-        <p className="mx-4 mt-4 text-body text-ink-2 md:mx-5">No comments match &ldquo;{query}&rdquo;.</p>
-      ) : leads.length === 0 ? (
-        <EmptyState
-          icon={MessageCircle}
-          as="h3"
-          title="No keyword comments yet."
-          description={keywords.length ? `When someone comments ${keywordsText(keywords)} on a post, they show up here with a reply drafted.` : "Add a keyword in Settings, like PRICE. DealDock drafts a private reply for each person who comments it."}
-          action={keywords.length ? undefined : <Link href="/settings#comment-leads" className={buttonClasses({ variant: "secondary", size: "sm" })}><Settings2 aria-hidden size={16} />Add keywords</Link>}
-        />
+      {keywords.length === 0 && leads.length === 0 ? (
+        <Quiet title="No keywords yet" body="Add a word people comment, like PRICE. DealDock drafts a private reply to each one for you to approve.">
+          {canManage && <Link href="/settings#comment-leads" className={buttonClasses({ variant: "secondary", size: "sm" })}><Settings2 aria-hidden size={16} />Add keywords</Link>}
+        </Quiet>
       ) : (
         <>
           {open.length > 0 ? (
-            <section aria-label="To answer">
-              <ul className="mx-2 mt-2 overflow-hidden rounded-card bg-surface shadow-card">
-                {open.map((lead, index) => (
-                  <li key={lead.id} className={cx(index > 0 && "border-t border-hairline")}>
-                    <LeadRow lead={lead} now={now} creator={creatorOf(lead)} selected={lead.id === selected} href={leadHref(back, lead.id)} />
-                  </li>
-                ))}
+            <section aria-label="To answer" className="pt-1">
+              <ul className="flex flex-col gap-0.5">
+                {open.map((lead) => <li key={lead.id}><LeadRow lead={lead} now={now} creator={creatorOf(lead)} selected={lead.id === selected} href={leadHref(back, lead.id)} /></li>)}
               </ul>
             </section>
           ) : (
-            <p className="mx-4 mt-3 text-body text-ink-2 md:mx-5">Every comment has its answer.</p>
+            <Quiet wave title="Every comment has its answer" body={`When someone comments ${keywordsText(keywords)} on a post, they show up here with a private reply drafted.`}>
+              {canManage && <Link href="/settings#comment-leads" className="dd-press dd-hit inline-flex min-h-9 items-center gap-0.5 text-label font-semibold text-brand">Change your keywords<ChevronRight aria-hidden size={14} /></Link>}
+            </Quiet>
           )}
 
           {sent.length > 0 && (
-            <details className="group mt-3">
-              <summary className="dd-summary mx-4 flex min-h-11 items-center justify-between text-micro uppercase text-ink-3 md:mx-5">
+            <details className="group mt-2">
+              <summary className="dd-summary mx-4 flex min-h-11 items-center justify-between text-micro uppercase text-ink-3">
                 <span>Sent <span className="normal-case tracking-normal">{sent.length}</span></span>
                 <ChevronDown aria-hidden size={15} className="transition-transform group-open:rotate-180" />
               </summary>
-              <ul className="mx-2 overflow-hidden rounded-card bg-surface shadow-card">
-                {sent.map((lead, index) => (
-                  <li key={lead.id} className={cx("px-4 py-3", index > 0 && "border-t border-hairline")}>
-                    <LeadSummary lead={lead} creator={creatorOf(lead)} trailing={<span className="inline-flex shrink-0 items-center gap-1 text-caption font-semibold text-ink-2"><Check aria-hidden size={14} />Sent</span>} />
-                    {lead.draftBody && <p lang={textLang(lead.draftBody)} className="mt-2 rounded-2xl bg-inset px-3 py-2 text-[14px] leading-5 text-ink-2">{lead.draftBody}</p>}
-                  </li>
-                ))}
+              <ul className="flex flex-col gap-0.5">
+                {sent.map((lead) => <li key={lead.id}><LeadRow lead={lead} now={now} creator={creatorOf(lead)} selected={lead.id === selected} href={leadHref(back, lead.id)} /></li>)}
               </ul>
-              <p className="mx-4 mt-2 text-caption text-ink-3 md:mx-5">If they reply, the conversation appears in your inbox.</p>
             </details>
           )}
 
           {expired.length > 0 && (
-            <section aria-labelledby="comments-too-late" className="mt-3">
-              <div className="mx-2 flex min-h-11 items-center gap-2 rounded-card bg-inset px-3">
-                <Clock aria-hidden size={15} className="shrink-0 text-ink-3" />
+            <section aria-labelledby="comments-too-late" className="mt-2">
+              <div className="mx-2 flex min-h-10 items-center gap-1 rounded-xl bg-inset pl-3 pr-1">
+                <Clock aria-hidden size={15} className="mr-1 shrink-0 text-ink-3" />
                 <h3 id="comments-too-late" className="min-w-0 flex-1 truncate text-caption font-normal text-ink-2">{expired.length} {pluralize(expired.length, "comment")} past 7 days</h3>
-                <Button variant="ghost" size="sm" aria-expanded={showLate} onClick={() => setShowLate((value) => !value)}>{showLate ? "Hide" : "Show"}</Button>
-                {canSend && <Button variant="ghost" size="sm" loading={clearing} loadingLabel="Clearing…" onClick={() => void clear()}>Clear</Button>}
+                {showLate && canSend && <Button variant="ghost" size="sm" loading={clearing} loadingLabel="Clearing…" onClick={() => void clear()}>Clear</Button>}
+                <Button variant="ghost" size="sm" className="!text-brand" aria-expanded={showLate} onClick={() => setShowLate((value) => !value)}>{showLate ? "Hide" : "Show"}</Button>
               </div>
               {showLate && (
                 <>
-                  <p className="mx-4 mt-2 text-caption text-ink-3 md:mx-5">Too late to reply privately: Instagram takes one only within 7 days.</p>
-                  {/* Greyed as a flat well with grey faces; the text keeps its AA contrast. */}
-                  <ul className="mx-2 mt-1 overflow-hidden rounded-card bg-inset">
-                    {expired.map((lead, index) => (
-                      <li key={lead.id} className={cx("[&_[aria-hidden]]:grayscale", index > 0 && "border-t border-hairline")}>
-                        <LeadRow lead={lead} now={now} creator={creatorOf(lead)} selected={lead.id === selected} href={leadHref(back, lead.id)} />
-                      </li>
-                    ))}
+                  <p className="mx-4 mt-2 text-caption text-ink-3">Too late to reply privately: Instagram takes one only within 7 days.</p>
+                  <ul className="mt-1 flex flex-col gap-0.5">
+                    {expired.map((lead) => <li key={lead.id}><LeadRow lead={lead} now={now} creator={creatorOf(lead)} selected={lead.id === selected} href={leadHref(back, lead.id)} /></li>)}
                   </ul>
                 </>
               )}
@@ -149,6 +132,18 @@ export function CommentLeadsPanel({ account, query = "" }: { account: string | n
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** Comments with nothing to list (09 · A4, A5). */
+function Quiet({ title, body, wave = false, children }: { title: string; body: string; wave?: boolean; children?: ReactNode }) {
+  return (
+    <div className="mx-auto flex max-w-xs flex-col items-center px-6 py-10 text-center">
+      <Docky mood={wave ? "wink" : "happy"} size={84} className="mb-3" />
+      <h3 className="text-heading text-ink">{title}</h3>
+      <p className="mt-1 text-[13.5px] leading-5 text-ink-2">{body}</p>
+      {children && <div className="mt-3">{children}</div>}
     </div>
   );
 }
@@ -260,33 +255,43 @@ function keywordsText(keywords: string[]): string {
   return keywords.length === 1 ? keywords[0]! : `${keywords.slice(0, -1).join(", ")} or ${keywords.at(-1)}`;
 }
 
-function LeadSummary({ lead, creator, trailing }: { lead: CommentLeadDto; creator: string | null; trailing: ReactNode }) {
-  // Spans only: it also sits inside the row's button.
-  return (
-    <span className="flex items-start gap-3">
-      <Avatar handle={lead.commenterHandle} size={40} />
-      <span className="block min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className="truncate text-[15px] font-semibold text-ink">{atHandle(lead.commenterHandle)}</span>
-          {trailing}
-        </span>
-        <span lang={textLang(lead.text)} className="line-clamp-2 break-words text-[14px] leading-5 text-ink-2">&ldquo;{lead.text}&rdquo;</span>
-        {creator && <span className="block text-caption text-ink-3">On @{creator}&apos;s post</span>}
-      </span>
-    </span>
-  );
-}
-
-function LeadRow({ lead, now, creator, selected, href }: { lead: CommentLeadDto; now: number; creator: string | null; selected: boolean; href: string }) {
+/**
+ * One keyword comment, drawn like a conversation's row: who, what they wrote and where, then the step on the left and how
+ * long Instagram still takes a private reply on the right. `query` marks a search's words and names the view.
+ */
+export function LeadRow({ lead, now, creator, selected, href, query = "" }: { lead: CommentLeadDto; now: number; creator: string | null; selected: boolean; href: string; query?: string }) {
   const left = replyTimeLeft(lead, now);
+  const sent = lead.status === "sent";
+  const late = isExpiredLead(lead, now);
   return (
     <Link
       href={href}
       aria-current={selected ? "true" : undefined}
       data-comment-lead={lead.id}
-      className={cx("dd-row-press block w-full px-4 py-3 text-left hover:bg-[color-mix(in_oklab,var(--dd-inset)_60%,transparent)]", selected && "bg-[color-mix(in_oklab,var(--dd-inset)_70%,transparent)] shadow-[inset_3px_0_0_var(--dd-brand)]")}
+      className={cx(
+        "dd-row-press group relative mx-2 flex min-w-0 items-start gap-3 rounded-xl border px-3 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus",
+        selected ? "border-hairline bg-surface shadow-card" : "border-transparent hover:bg-[color-mix(in_oklab,var(--dd-inset)_70%,transparent)]",
+      )}
     >
-      <LeadSummary lead={lead} creator={creator} trailing={<span className={cx("shrink-0 text-caption", left.tone === "danger" ? "font-semibold text-danger" : left.tone === "strong" ? "font-semibold text-docky-ink" : "text-ink-3")}>{lead.status === "new" && left.text === "Too late to reply privately" ? "Past 7 days" : left.text}</span>} />
+      {selected && <span aria-hidden className="absolute -left-2 inset-y-1.5 w-[3px] rounded-r-full bg-brand" />}
+      <Avatar handle={lead.commenterHandle} size={40} channel="instagram" className={cx("mt-0.5", late && "grayscale")} />
+      <span className="block min-w-0 flex-1">
+        <span className={cx("block truncate text-[14.5px] leading-5 tracking-[-0.01em] text-ink", sent || late ? "font-medium" : "font-semibold")}><Marked text={atHandle(lead.commenterHandle)} query={query} /></span>
+        <span lang={textLang(lead.text)} className={cx("mt-0.5 block truncate text-[13.5px] leading-5", sent || late ? "text-ink-3" : "text-ink-2")}>&ldquo;<Marked text={lead.text} query={query} />&rdquo;{creator && <span className="text-ink-3"> · on @{creator}&apos;s post</span>}</span>
+        <span className="mt-1.5 flex min-h-6 min-w-0 items-center gap-2">
+          {sent || late ? (
+            <span className="inline-flex h-6 items-center gap-1 text-[12.5px] font-medium text-ink-3">{sent && <Check aria-hidden size={13} />}{sent ? "Replied privately" : "Past 7 days"}</span>
+          ) : (
+            <span className={cx("inline-flex h-6 min-w-0 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium", selected ? "bg-brand-tint text-brand" : "bg-inset text-ink-2")}>{lead.draftBody ? <PenLine aria-hidden size={13} /> : <ArrowRight aria-hidden size={13} />}Reply privately</span>
+          )}
+          <span className="ml-auto flex shrink-0 items-center gap-2 text-caption">
+            {query ? <span className="text-ink-3">Comments</span> : !sent && !late && (
+              <span className={cx("inline-flex items-center gap-1 tabular-nums", left.tone === "danger" ? "font-semibold text-danger" : left.tone === "strong" ? "font-semibold text-docky-ink" : "text-ink-3")}>{left.tone !== "muted" && <Clock aria-hidden size={12} />}{left.text}</span>
+            )}
+            {creator && <Avatar handle={creator} size={18} />}
+          </span>
+        </span>
+      </span>
     </Link>
   );
 }

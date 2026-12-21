@@ -8,6 +8,7 @@ import { dealWith } from "../lib/deals";
 import { crumbsFor, inboxSearchHref, searchesInbox, type Crumb } from "../lib/frame";
 import { useMediaQuery } from "../lib/keyboard";
 import { useApp } from "../lib/use-demo";
+import { useCreatorsPlace } from "../lib/use-creators-place";
 import { openCommandPalette } from "./command-palette";
 import { cx } from "./ui/cx";
 import { Kbd } from "./ui/kbd";
@@ -19,18 +20,24 @@ import { Kbd } from "./ui/kbd";
  * list's `?q=`); everywhere else it opens the command palette. Nothing else: no "+", no avatar.
  */
 export function TopBar({ pathname }: { pathname: string }) {
-  const { deals } = useApp();
+  const { deals, settings } = useApp();
+  const creators = useCreatorsPlace();
   // A deal page names its deal once the deals are loaded (the page loads them).
   const dealId = pathname.startsWith("/deals/") ? decodeURIComponent(pathname.split("/")[2] ?? "") : null;
   const deal = dealId ? deals.data?.find((item) => item.id === dealId) : undefined;
-  const crumbs = crumbsFor(pathname, { dealName: deal ? dealWith(deal) : null });
+  const creatorId = pathname.startsWith("/roster/") ? decodeURIComponent(pathname.split("/")[2] ?? "") : null;
+  const creator = creatorId ? settings.data?.accounts.find((item) => item.id === creatorId) : undefined;
+  const crumbs = crumbsFor(pathname, { dealName: deal ? dealWith(deal) : null, creatorName: creator ? `@${creator.handle}` : null, creators });
   return (
-    <header className="dd-glass sticky top-0 z-30 hidden h-[var(--dd-topbar-h)] shrink-0 items-center gap-6 border-b border-hairline px-8 md:flex">
+    <header className="dd-glass-canvas sticky top-0 z-30 hidden h-[var(--dd-topbar-h)] shrink-0 border-b border-hairline md:block">
+      {/* The bar's words start where the page below them starts; the Inbox fills the window, so there it does too. */}
+      <div className={cx("mx-auto flex h-full w-full items-center gap-6 px-8", !searchesInbox(pathname) && "max-w-[var(--dd-page-w)]")}>
       <Crumbs crumbs={crumbs} />
       <div className="ml-auto w-full max-w-[380px] min-w-[220px] flex-1">
         {searchesInbox(pathname)
           ? <Suspense fallback={<PaletteField />}><InboxSearch pathname={pathname} /></Suspense>
           : <PaletteField />}
+      </div>
       </div>
     </header>
   );
@@ -72,7 +79,7 @@ function PaletteField() {
       aria-keyshortcuts="Control+K Meta+K"
       onClick={() => openCommandPalette()}
       onKeyDown={(event) => { if (printable(event)) { event.preventDefault(); openCommandPalette(event.key); } }}
-      className="flex h-10 w-full items-center gap-2.5 rounded-lg border border-edge bg-surface px-3 text-left text-[14px] text-ink-3 shadow-control transition-colors hover:border-control hover:text-ink-2"
+      className="flex h-[38px] w-full items-center gap-2.5 rounded-lg border border-edge bg-surface px-3 text-left text-[14px] text-ink-3 shadow-control transition-colors hover:border-control hover:text-ink-2"
     >
       <Search aria-hidden size={17} className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">Search conversations, deals, brands…</span>
@@ -122,7 +129,7 @@ function InboxSearch({ pathname }: { pathname: string }) {
         autoComplete="off"
         spellCheck={false}
         aria-keyshortcuts="/"
-        className="dd-input h-10 min-h-10 py-0 pl-10 pr-16 [&::-webkit-search-cancel-button]:appearance-none"
+        className="dd-input h-[38px] min-h-[38px] py-0 pl-10 pr-16 [&::-webkit-search-cancel-button]:appearance-none"
       />
       {text ? (
         <button type="button" onClick={() => { update(""); input.current?.focus(); }} aria-label="Clear search" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 hover:bg-inset hover:text-ink">

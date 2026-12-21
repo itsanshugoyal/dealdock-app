@@ -51,14 +51,13 @@ export type GoalEditor = ReturnType<typeof useGoalEditor>;
 export function GoalField({ editor, size, className }: { editor: GoalEditor; size?: "md" | "lg"; className?: string }) {
   return (
     <MoneyField
-      label="Goal"
+      label="Goal for each month"
       size={size}
       value={editor.text}
       onChange={(text) => editor.setText(text)}
       error={editor.error}
       placeholder="500000"
-      helper="Only confirmed sales count toward it."
-      preview={(amount) => <>That&apos;s {amount} a month.</>}
+      helper="For the whole workspace: all creators together."
       className={className}
     />
   );
@@ -84,12 +83,12 @@ export function GoalSheet({ open, onClose, current }: { open: boolean; onClose: 
       footer={
         <div className="flex w-full items-center gap-3 max-md:flex-col-reverse max-md:items-stretch">
           {current ? <button type="button" disabled={editor.busy} onClick={remove} className="mr-auto text-[14px] font-semibold text-danger hover:underline disabled:opacity-50 max-md:mx-auto">Remove goal</button> : <span className="mr-auto" />}
-          <Button variant="primary" size="lg" loading={editor.busy} loadingLabel="Saving…" disabled={!editor.text.trim()} onClick={() => void save()} className="max-md:w-full">Save goal</Button>
+          <Button variant="primary" loading={editor.busy} loadingLabel="Saving…" disabled={!editor.text.trim()} onClick={() => void save()} className="max-md:w-full">Save goal</Button>
         </div>
       }
     >
       <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <GoalField editor={editor} size="lg" />
+        <GoalField editor={editor} />
       </form>
     </Sheet>
   );

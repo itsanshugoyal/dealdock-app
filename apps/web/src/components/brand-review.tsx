@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Check, Copy, ExternalLink, Link2, MessageSquareText, RefreshCw } from "lucide-react";
+import { Check, Copy, ExternalLink, Eye, Link2, MessageSquareText, RefreshCw } from "lucide-react";
 import {
-  approvalSignal, deliverableStatus, extraRevisionNote, isContentDeliverable, isDelivered, reviewMessage, reviewState,
+  approvalSignal, deliverableStatus, reviewMessage, reviewState,
   type DealDeliverable, type DealDto, type PublicReviewDto, type ReviewLinkDto,
 } from "@dealdock/core";
+import { contactNameOf, reviewRound, weekdayDate } from "../lib/deal-words";
 import { dealWith, deliverableName } from "../lib/deals";
-import { agoText, formatDate, pluralize } from "../lib/format";
+import { formatDate, pluralize } from "../lib/format";
 import { errorMessage } from "../lib/snapshot";
 import { appStore, IS_DEMO_MODE, useFeature, useMoneyContext } from "../lib/use-demo";
-import { HeroCard, Logo, Tag } from "./kit";
+import { HeroCard, Logo } from "./kit";
+import { NoticeBar } from "./thread/notice-bar";
 import { Button, buttonClasses } from "./ui/button";
 import { Skeleton } from "./ui/feedback";
 import { TextArea, TextField } from "./ui/field";
@@ -53,64 +55,6 @@ export function openReviewFor(deals: DealDto[], now: number): { deal: DealDto; i
 export async function copyText(text: string, done: string) {
   if (!navigator.clipboard) { toast("Couldn't copy it. Select the text and copy it yourself.", { tone: "error" }); return; }
   await navigator.clipboard.writeText(text).then(() => toast(done, { tone: "success" }), () => toast("Couldn't copy it. Select the text and copy it yourself.", { tone: "error" }));
-}
-
-/** The deal page: where a deliverable's approval link stands, with what to do next. */
-export function ReviewLine({ deal, item, now }: { deal: DealDto; item: DealDeliverable; now: number }) {
-  const on = useFeature("brandReview");
-  const { locale, timezone } = useMoneyContext();
-  const [sheet, setSheet] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // Only content goes to the brand for approval: a session or an event doesn't.
-  if (!on || isDelivered(item) || !isContentDeliverable(item)) return null;
-  const link = latestReview(deal, item.id);
-  const brand = dealWith(deal);
-  const name = deliverableName(item.label);
-  const ago = (at: string) => agoText(Date.parse(at), now, locale, timezone);
-  const turnOff = async () => {
-    if (!link) return;
-    setBusy(true);
-    await toastAction(() => appStore.revokeReviewLink(deal.id, link.id), { success: "Link turned off.", fallback: "That didn't save. Try again." });
-    setBusy(false);
-  };
-  const state = link ? reviewState(link, now) : null;
-  const action = state === "changes" ? "Send the new draft" : state === "expired" ? "Make a new link" : "Get approval";
-  // A change request past the revisions the deal includes: a polite note about extra rounds, to copy.
-  const included = deal.terms.revisionsIncluded;
-  const used = item.revisionsUsed ?? 0;
-  const overLimit = state === "changes" && included !== null && used > included;
-
-  return (
-    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-hairline pt-3">
-      <p className="min-w-0 flex-1 text-caption text-ink-2 max-sm:basis-full">
-        {state === "open" ? (
-          <>Approval link sent {ago(link!.createdAt)}{link!.round > 1 ? ` · draft ${link!.round}` : ""}. Waiting on <bdi>{brand}</bdi>.</>
-        ) : state === "approved" ? (
-          <><Tag tone="info">Approved</Tag> <bdi>{link!.decidedBy ?? brand}</bdi> approved draft {link!.round} {ago(link!.decidedAt!)}{link!.decisionNote ? <>: “{link!.decisionNote}”</> : "."}</>
-        ) : state === "changes" ? (
-          <><Tag tone="waiting">Changes asked</Tag> “{link!.decisionNote}”{link!.decidedBy ? <> · <bdi>{link!.decidedBy}</bdi></> : null}{overLimit ? <> · revision {used} of {included} included</> : null}</>
-        ) : state === "expired" ? (
-          <>The approval link expired without an answer.</>
-        ) : (
-          <>When the draft&apos;s ready, get <bdi>{brand}</bdi>&apos;s sign-off with a private link. No login for them.</>
-        )}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {state === "open" ? (
-          <>
-            <Button size="sm" variant="secondary" icon={Copy} onClick={() => void copyText(reviewMessage(name, reviewUrl(link!.token), link!.round), "Message copied. Paste it in your reply.")}>Copy message</Button>
-            <Button size="sm" variant="danger-ghost" loading={busy} onClick={() => void turnOff()}>Turn off</Button>
-          </>
-        ) : state !== "approved" ? (
-          <>
-            {overLimit && <Button size="sm" variant="ghost" icon={Copy} onClick={() => void copyText(extraRevisionNote(name, used, included!), "Note copied. Paste it in your reply.")}>Copy note on extra revisions</Button>}
-            <Button size="sm" variant="secondary" icon={Link2} onClick={() => setSheet(true)} aria-label={`${action}: ${name}, ${brand}`}>{action}</Button>
-          </>
-        ) : null}
-      </div>
-      {sheet && <ReviewSheet deal={deal} item={item} round={(link?.status === "changes" ? link.round : 0) + 1} onClose={() => setSheet(false)} />}
-    </div>
-  );
 }
 
 /** Make the link: where the draft is, and a note for the brand. Then the words to send with it. */
@@ -188,6 +132,7 @@ export function ReviewSheet({ deal, item, round, onClose }: { deal: DealDto; ite
  */
 export function ApprovalSuggestion({ deals, lastInbound }: { deals: DealDto[]; lastInbound: { id: string; text: string | null } | null }) {
   const on = useFeature("brandReview");
+  const { locale, timezone } = useMoneyContext();
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!on || !lastInbound || dismissed === lastInbound.id) return null;
@@ -197,6 +142,8 @@ export function ApprovalSuggestion({ deals, lastInbound }: { deals: DealDto[]; l
   if (!found) return null;
   const { deal, item } = found;
   const name = deliverableName(item.label);
+  const who = contactNameOf(deal) ?? dealWith(deal);
+  const link = latestReview(deal, item.id);
   const record = async () => {
     setBusy(true);
     const used = (item.revisionsUsed ?? 0) + 1;
@@ -207,17 +154,16 @@ export function ApprovalSuggestion({ deals, lastInbound }: { deals: DealDto[]; l
     setBusy(false);
   };
   return (
-    <section aria-label="Draft approval" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-review-tint px-4 py-3">
-      <p className="min-w-0 flex-1 text-caption text-ink">
-        {signal === "approved"
-          ? <>This reads like <bdi>{dealWith(deal)}</bdi> approved the {name}.</>
-          : <>This reads like <bdi>{dealWith(deal)}</bdi> wants changes to the {name}.</>}
-      </p>
-      <div className="flex items-center gap-2">
-        <Button size="sm" variant="secondary" icon={Check} loading={busy} onClick={() => void record()}>{signal === "approved" ? "Mark approved" : "Count a revision"}</Button>
-        <Button size="sm" variant="ghost" onClick={() => setDismissed(lastInbound.id)}>Not now</Button>
-      </div>
-    </section>
+    <NoticeBar
+      tone="review"
+      icon={Eye}
+      label="Draft approval"
+      title={signal === "approved" ? <>This reads like <bdi>{who}</bdi> approved {name}</> : <>This reads like <bdi>{who}</bdi> wants changes to {name}</>}
+      detail={link ? <>Round {Math.max(1, reviewRound(deal, item.id))}, shared {weekdayDate(link.createdAt, locale, timezone)}</> : "You haven't shared it on a link"}
+    >
+      <Button size="sm" variant="secondary" icon={Check} loading={busy} onClick={() => void record()}>{signal === "approved" ? "Mark approved" : "Count a revision"}</Button>
+      <Button size="sm" variant="ghost" onClick={() => setDismissed(lastInbound.id)}>Not now</Button>
+    </NoticeBar>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, CheckCheck, ChevronLeft, ChevronRight, ExternalLink, IndianRupee } from "lucide-react";
+import { CheckCheck, ChevronRight, CircleCheck, ExternalLink, IndianRupee } from "lucide-react";
 import { formatMoneyExact, matchReasonText, type DealDeliverable, type DealDto, type PaymentHintDto, type PostSuggestionDto } from "@dealdock/core";
 import { dealWith, deliverableName } from "../../lib/deals";
 import { agoText } from "../../lib/format";
@@ -10,6 +10,7 @@ import { runUndoable } from "../../lib/undo";
 import { useMediaQuery } from "../../lib/keyboard";
 import { appStore, useFeature, usePaymentHints, usePostSuggestions } from "../../lib/use-demo";
 import { Docky } from "../docky";
+import { DockyHead, FindingCard, FindingNav, FindingQuote, FindingWhy } from "../docky-finding";
 import { ChannelMark } from "../ui/channel-mark";
 import { usePopover } from "../ui/popover";
 import { Sheet } from "../ui/sheet";
@@ -17,7 +18,7 @@ import { toast, toastAction } from "../ui/toast";
 import { payingFor, tickedText, usePostScan } from "../detection";
 import { PaidSheet, type Paying } from "../deals";
 import { cx } from "../ui/cx";
-import { Button, IconButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { buttonClasses } from "../ui/button-classes";
 import type { MoneyWordsContext } from "../../lib/deal-words";
 import type { MarkPaid } from "./mark-paid-dialog";
@@ -58,21 +59,8 @@ export function DockyNoticed({ deal, now, ctx, onMarkPaid }: { deal: DealDto; no
 
   const found = current && (
     <>
-      <div className="flex items-center gap-3">
-        <Docky mood="curious" size={40} />
-        <div className="min-w-0 flex-1">
-          <h2 id={wide ? "docky-heading" : undefined} className="flex items-center gap-2 text-[17px] font-semibold text-ink">Docky noticed <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-docky-tint px-1.5 text-label font-semibold text-docky-ink">{count}</span></h2>
-          <p className="text-caption text-ink-3">Nothing changes until you say so</p>
-        </div>
-        {count > 1 && (
-          <div className="flex items-center gap-1.5">
-            <span className="text-label text-ink-2">{Math.min(index, count - 1) + 1} of {count}</span>
-            <IconButton label="Previous finding" icon={ChevronLeft} variant="secondary" size="sm" disabled={index <= 0} onClick={() => setIndex((value) => Math.max(0, value - 1))} />
-            <IconButton label="Next finding" icon={ChevronRight} variant="secondary" size="sm" disabled={index >= count - 1} onClick={() => setIndex((value) => Math.min(count - 1, value + 1))} />
-          </div>
-        )}
-      </div>
-      <div className="mt-3" key={current.key}>
+      <DockyHead id={wide ? "docky-heading" : undefined} count={count} mood="curious" nav={<FindingNav at={Math.min(index, count - 1)} count={count} onStep={(by) => setIndex(Math.max(0, Math.min(count - 1, Math.min(index, count - 1) + by)))} />} />
+      <div className="mt-2.5" key={current.key}>
         {current.kind === "payment"
           ? <PaymentFinding hint={current.hint} deal={deal} now={now} ctx={ctx} onMarkPaid={pay} onPayDeal={payDeal} />
           : <PostFinding suggestion={current.suggestion} deal={deal} now={now} ctx={ctx} />}
@@ -105,7 +93,7 @@ export function DockyNoticed({ deal, now, ctx, onMarkPaid }: { deal: DealDto; no
   }
 
   return (
-    <section aria-labelledby="docky-heading" data-testid="docky-noticed" className="rounded-card bg-surface p-4 shadow-card">
+    <section aria-labelledby="docky-heading" data-testid="docky-noticed" className="rounded-card bg-surface px-3.5 pb-3.5 pt-3.5 shadow-card">
       {!current ? (
         <div className="flex flex-col items-center gap-2 px-2 py-3 text-center">
           <Docky mood="happy" size={72} />
@@ -118,7 +106,7 @@ export function DockyNoticed({ deal, now, ctx, onMarkPaid }: { deal: DealDto; no
   );
 }
 
-export function PaymentFinding({ hint, deal, now, ctx, onMarkPaid, onPayDeal }: { hint: PaymentHintDto; deal: DealDto; now: number; ctx: MoneyWordsContext; onMarkPaid: (paying: MarkPaid) => void; onPayDeal: (paying: Paying) => void }) {
+export function PaymentFinding({ hint, deal, now, ctx, onMarkPaid, onPayDeal, deep }: { deep?: boolean; hint: PaymentHintDto; deal: DealDto; now: number; ctx: MoneyWordsContext; onMarkPaid: (paying: MarkPaid) => void; onPayDeal: (paying: Paying) => void }) {
   const [busy, setBusy] = useState(false);
   const popover = usePopover("start");
   const invoice = hintInvoice(hint, deal);
@@ -142,17 +130,12 @@ export function PaymentFinding({ hint, deal, now, ctx, onMarkPaid, onPayDeal }: 
     else onPayDeal(payingFor(hint, deal));
   };
   return (
-    <div className="rounded-2xl bg-docky-tint p-3">
-      <div className="flex items-start gap-3">
-        <span aria-hidden className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface text-recovered"><IndianRupee size={16} /></span>
-        <div className="min-w-0">
-          <p className="text-[16px] font-semibold text-ink">{hint.amountMinor !== null ? `${money(hint.amountMinor)} looks paid` : `${dealWith(deal)} says they paid`}</p>
-          <p className="text-[13px] text-ink-2">{dealWith(deal)} · {hint.sameThread ? "in your conversation" : "in your messages"}, {when}</p>
-        </div>
-      </div>
-      <p className="mt-2 rounded-xl bg-surface px-3 py-2 text-[13px] text-ink-2">“{hint.excerpt}”</p>
-      {match && <p className="mt-2 flex items-start gap-2 text-[13px] text-ink-2"><Check aria-hidden size={14} className="mt-0.5 shrink-0 text-ink-3" />{match}</p>}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+    <FindingCard deep={deep} tone="money" icon={<IndianRupee size={16} />}
+      title={hint.amountMinor !== null ? `${money(hint.amountMinor)} looks paid` : `${dealWith(deal)} says they paid`}
+      detail={<>{dealWith(deal)} · {hint.sameThread ? "in your conversation" : "in your messages"}, {when}</>}>
+      <FindingQuote>“{hint.excerpt}”</FindingQuote>
+      {match && <FindingWhy icon={<CircleCheck size={13} />}>{match}</FindingWhy>}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <Button size="sm" variant="money" icon={CheckCheck} onClick={open} aria-label={`Mark paid: ${dealWith(deal)}`}>Mark paid</Button>
         <button type="button" {...popover.triggerProps} aria-haspopup="dialog" className={buttonClasses({ variant: "ghost", size: "sm" })} aria-label={`Not a payment: ${dealWith(deal)}`}>Not a payment</button>
       </div>
@@ -164,11 +147,11 @@ export function PaymentFinding({ hint, deal, now, ctx, onMarkPaid, onPayDeal }: 
           <Button size="sm" variant="primary" loading={busy} onClick={() => void notPayment()}>Not a payment</Button>
         </div>
       </div>
-    </div>
+    </FindingCard>
   );
 }
 
-export function PostFinding({ suggestion, deal, now, ctx }: { suggestion: PostSuggestionDto; deal: DealDto; now: number; ctx: MoneyWordsContext }) {
+export function PostFinding({ suggestion, deal, now, ctx, deep }: { deep?: boolean; suggestion: PostSuggestionDto; deal: DealDto; now: number; ctx: MoneyWordsContext }) {
   const item: DealDeliverable | undefined = deal.terms.deliverables.find((entry) => entry.id === suggestion.deliverableId);
   const [busy, setBusy] = useState<"yes" | "no" | null>(null);
   const name = item ? deliverableName(item.label) : "the post";
@@ -187,20 +170,14 @@ export function PostFinding({ suggestion, deal, now, ctx }: { suggestion: PostSu
     setBusy(null);
   };
   return (
-    <div className="rounded-2xl bg-docky-tint p-3">
-      <div className="flex items-start gap-3">
-        <span aria-hidden className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface text-docky-ink"><ChannelMark channel="instagram" size={20} /></span>
-        <div className="min-w-0">
-          <p className="text-[16px] font-semibold text-ink">A post looks like {name}</p>
-          <p className="text-[13px] text-ink-2">{suggestion.postedAt ? `Posted ${agoText(Date.parse(suggestion.postedAt), now, ctx.locale ?? "en-IN", ctx.timeZone)} · ` : ""}<a href={suggestion.permalink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium underline underline-offset-2">View post<ExternalLink aria-hidden size={11} /></a></p>
-        </div>
-      </div>
-      {suggestion.caption && <p className="mt-2 line-clamp-3 rounded-xl bg-surface px-3 py-2 text-[13px] text-ink-2">“{suggestion.caption}”</p>}
-      <p className="mt-2 flex items-start gap-2 text-[13px] text-ink-2"><Check aria-hidden size={14} className="mt-0.5 shrink-0 text-ink-3" />{matchReasonText(suggestion.reasons)}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="primary" icon={Check} loading={busy === "yes"} disabled={busy !== null} onClick={() => void answer(true)} aria-label={`Yes, it's live: ${name}, ${dealWith(deal)}`}>Yes, it&apos;s live</Button>
+    <FindingCard deep={deep} tone="plain" icon={<ChannelMark channel="instagram" size={19} />} title={`A post looks like ${name}`}
+      detail={<>{suggestion.postedAt ? `Posted ${agoText(Date.parse(suggestion.postedAt), now, ctx.locale ?? "en-IN", ctx.timeZone)} · ` : ""}<a href={suggestion.permalink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium underline underline-offset-2">View post<ExternalLink aria-hidden size={11} /></a></>}>
+      {suggestion.caption && <FindingQuote>“{suggestion.caption}”</FindingQuote>}
+      <FindingWhy icon={<CircleCheck size={13} />}>{matchReasonText(suggestion.reasons)}</FindingWhy>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <Button size="sm" variant="primary" icon={CheckCheck} loading={busy === "yes"} disabled={busy !== null} onClick={() => void answer(true)} aria-label={`Yes, it's live: ${name}, ${dealWith(deal)}`}>Yes, it&apos;s live</Button>
         <Button size="sm" variant="ghost" loading={busy === "no"} disabled={busy !== null} onClick={() => void answer(false)} aria-label={`Not this post: ${name}, ${dealWith(deal)}`}>Not this</Button>
       </div>
-    </div>
+    </FindingCard>
   );
 }

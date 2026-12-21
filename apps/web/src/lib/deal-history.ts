@@ -28,7 +28,7 @@ export function demoDealHistory(input: { deal: DealDto; notes: readonly DemoDeal
   for (const item of deal.terms.deliverables) {
     if (item.approvedAt && item.approvedVia && item.approvedVia !== "link") add(`approved:${item.id}`, item.approvedAt, "piece.status", { label: item.label, status: "approved", approvedVia: item.approvedVia });
     add(`posted:${item.id}`, item.postedAt, "piece.posted", { label: item.label, status: "posted" });
-    if (item.metrics && item.metricsAt) add(`results:${item.id}`, item.metricsAt, "piece.results", { label: item.label, status: "results" });
+    if (item.metrics && item.metricsAt && (!item.status || item.status === "results")) add(`results:${item.id}`, item.metricsAt, "piece.results", { label: item.label, status: "results" });
   }
   if (features.invoices) {
     for (const invoice of deal.invoices ?? []) {
@@ -99,6 +99,17 @@ const VIA_WORDS: Record<string, string> = { chat: "In chat", call: "On a call", 
 const STATUS_WORDS: Record<string, string> = { drafting: "being made", approval: "with the brand", approved: "approved", posted: "live", results: "done" };
 
 /** One History entry in the guide's words (10 · D, 06 · 9): a title that starts with who, and one quiet line under it. */
+/** When it happened, short enough for the edge of a row (10 · D): "now", "4h ago", then the day. */
+export function historyWhen(at: string, now: number, ctx: { timeZone: string; locale?: string }): string {
+  const locale = ctx.locale ?? "en-IN";
+  const minutes = Math.floor((now - Date.parse(at)) / 60_000);
+  if (minutes < 1) return "now";
+  const day = (value: number) => new Intl.DateTimeFormat("en-CA", { timeZone: ctx.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
+  const days = Math.round((Date.parse(day(now)) - Date.parse(day(Date.parse(at)))) / 86_400_000);
+  if (days <= 0) return minutes < 60 ? `${minutes}m ago` : `${Math.floor(minutes / 60)}h ago`;
+  return new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", ...(days >= 14 ? { month: "short" as const } : {}), timeZone: ctx.timeZone }).format(new Date(at)).replace(",", "");
+}
+
 export function historyWords(entry: DealHistoryEntry, ctx: HistoryWordsContext): { title: string; detail: string | null } {
   const { data } = entry;
   const who = entry.actor === "you" ? "You" : entry.actor === "docky" ? "Docky" : entry.actor === "brand" ? (entry.actorName ?? ctx.contactName ?? "The brand") : (entry.actorName ?? "A teammate");

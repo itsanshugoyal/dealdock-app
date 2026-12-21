@@ -10,6 +10,7 @@ import { shouldRedirectToSetup } from "../lib/onboarding-flow";
 import { cancelPendingActions, flushPendingActions } from "../lib/undo";
 import { DEMO_PREVIEWS, setAllDemoPreviews } from "../lib/demo-previews";
 import { appStore, IS_DEMO_MODE, useApp, useFeature, useFeatures, type DemoThread } from "../lib/use-demo";
+import { useCreatorsPlace } from "../lib/use-creators-place";
 import { CommandPalette } from "./command-palette";
 import { CountBadge, needsYouText, usePendingNav } from "./nav-parts";
 import { Rail } from "./rail";
@@ -24,10 +25,10 @@ interface NavItem { href: string; label: string; icon: LucideIcon; match: (path:
 
 /** The phone's tab bar (Today · Inbox · Revenue · You; Deals after Inbox while dealsWorkspace is on). Desks use the rail. */
 const TABS: NavItem[] = [
-  { href: "/", label: "Today", icon: House, match: (path) => path === "/" },
+  { href: "/", label: "Today", icon: House, match: (path) => path === "/" || path.startsWith("/docky") },
   { href: "/inbox", label: "Inbox", icon: MessagesSquare, match: (path) => path.startsWith("/inbox") || path.startsWith("/thread") || path.startsWith("/review") },
   { href: "/ledger", label: "Revenue", icon: ChartNoAxesCombined, match: (path) => path.startsWith("/ledger") },
-  { href: "/settings", label: "You", icon: CircleUser, match: (path) => ["/settings", "/voice", "/offers", "/about-you", "/activity", "/roster"].some((prefix) => path.startsWith(prefix)) },
+  { href: "/settings", label: "You", icon: CircleUser, match: (path) => ["/settings", "/voice", "/offers", "/about-you", "/activity", "/roster", "/shortlist"].some((prefix) => path.startsWith(prefix)) },
 ];
 const DEALS_TAB: NavItem = { href: "/deals", label: "Deals", icon: Handshake, match: (path) => path.startsWith("/deals") };
 const withDeals = (items: NavItem[], on: boolean) => (on ? [items[0]!, items[1]!, DEALS_TAB, ...items.slice(2)] : items);
@@ -35,13 +36,13 @@ const withDeals = (items: NavItem[], on: boolean) => (on ? [items[0]!, items[1]!
 /** Routes rendered without chrome. */
 const CHROMELESS = ["/onboarding", "/sign-in", "/sign-up"];
 /** Public pages, open without a session: rendered bare (proxy.ts lists the same routes). */
-const PUBLIC = ["/rates/", "/approve/"];
+const PUBLIC = ["/rates/", "/approve/", "/s/", "/invoice/"];
 /** Paddle's payment link, for payers who may be signed out (proxy.ts makes it public too). */
 const PUBLIC_EXACT = ["/pay"];
 /** Focused routes hide the phone tab bar (the conversation owns the bottom edge). */
 const NO_TABS = ["/thread", "/review"];
 /** The desk layout's routes: list and conversation panes that fill the window on large screens. */
-const DESK = ["/inbox", "/thread"];
+const DESK = ["/inbox", "/thread", "/review"];
 
 /** The Inbox badge: conversations that need a reply plus messages to check (the inbox's own view filters). */
 function needsYouCount(threads: DemoThread[]): number {
@@ -53,7 +54,7 @@ function needsYouCount(threads: DemoThread[]): number {
  * with the page's name and search (TopBar). Phones keep the tab bar (Today · Inbox · Revenue · You).
  * Both keep the skip link to <main id="main-content">, the demo, offline and error banners, the ⌘K
  * palette, the keyboard layer and toasts. Screens render inside <main> and never render their own.
- * A public page (a creator's rate-card link, the payment link) is no workspace: it renders bare,
+ * A public page (a creator's rate-card link, a brand's shortlist, the payment link) is no workspace: it renders bare,
  * with no navigation, palette or workspace data.
  */
 export function Shell({ children }: { children: ReactNode }) {
@@ -117,7 +118,7 @@ function AppShell({ children }: { children: ReactNode }) {
         <Suspense fallback={<div className="sticky top-0 hidden h-dvh w-[var(--dd-rail-w)] shrink-0 border-r border-rail-edge bg-rail md:block" />}>
           <Rail pathname={pathname} badge={badge} />
         </Suspense>
-        <div className={cx("flex min-w-0 flex-1 flex-col", desk && "lg:h-dvh", showTabs && "pb-[calc(var(--dd-tabbar-h)+env(safe-area-inset-bottom))] md:pb-0")}>
+        <div data-tab-room={showTabs || undefined} className={cx("flex min-w-0 flex-1 flex-col", desk && "lg:h-dvh", showTabs && "pb-[calc(var(--dd-tabbar-h)+env(safe-area-inset-bottom))] md:pb-0")}>
           {demoNotice}
           <TopBar pathname={pathname} />
           <OfflineBanner className="md:px-8" />
@@ -130,7 +131,7 @@ function AppShell({ children }: { children: ReactNode }) {
                 : <Button size="sm" variant="primary" onClick={() => void appStore.refresh()}>Try again</Button>}
             </div>
           )}
-          <main id="main-content" tabIndex={-1} className={cx("min-w-0 flex-1 outline-none", desk && "lg:min-h-0")}>
+          <main id="main-content" tabIndex={-1} className={cx("min-w-0 flex-1 outline-none", desk && "max-lg:flex max-lg:flex-col lg:min-h-0")}>
             {setupNeeded ? (
               <EmptyState
                 as="h1"
@@ -194,11 +195,14 @@ function useShellEffects(pathname: string, workspaceName: string | null) {
 
 function TabBar({ pathname, badge }: { pathname: string; badge: number }) {
   const deals = useFeature("dealsWorkspace");
+  // On Solo and Studio, You opens your own page; Settings is a link on it.
+  const yours = useCreatorsPlace() === "yours";
   const pending = usePendingNav(pathname);
   return (
-    <nav aria-label="Main" className="dd-glass fixed inset-x-0 bottom-0 z-40 border-t border-hairline pb-[env(safe-area-inset-bottom)] md:hidden">
+    <nav data-tab-bar aria-label="Main" className="dd-glass fixed inset-x-0 bottom-0 z-40 border-t border-hairline pb-[env(safe-area-inset-bottom)] md:hidden">
       <ul className="mx-auto flex h-[var(--dd-tabbar-h)] max-w-lg items-stretch px-2">
-        {withDeals(TABS, deals).map((tab) => {
+        {withDeals(TABS, deals).map((item) => {
+          const tab = yours && item.href === "/settings" ? { ...item, href: "/roster" } : item;
           const active = pending.href ? pending.href === tab.href : tab.match(pathname);
           const count = tab.href === "/inbox" ? badge : 0;
           return (

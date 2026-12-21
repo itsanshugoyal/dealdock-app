@@ -38,7 +38,7 @@ describe("tab labels", () => {
     return pieceTabLabels(base, base.terms.deliverables.find((item) => item.id === pieceId)!, { now: NOW, timeZone: TZ }, brandReview).map((tab) => `${tab.label}|${tab.pill?.text}|${tab.pill?.tone}`);
   };
   it("carry each tab's state, amber when something needs you", () => {
-    expect(labels("reel2")).toEqual(["Brand review|waiting|waiting", "Before you post|0/4|neutral", "Results|after Sat 19|neutral"]);
+    expect(labels("reel2")).toEqual(["Brand review|waiting|review", "Before you post|0/4|neutral", "Results|after Sat 19|neutral"]);
   });
   it("say approved and due once a reel is live", () => {
     expect(labels("reel1")).toEqual(["Brand review|approved|neutral", "Before you post|0/4|neutral", "Results|due Fri|neutral"]);
@@ -47,7 +47,7 @@ describe("tab labels", () => {
     expect(labels("session")).toEqual(["Before you post|0/4|neutral"]);
   });
   it("have no Brand review tab with brandReview off: a piece with the brand keeps a plain Approval tab", () => {
-    expect(labels("reel2", false)).toEqual(["Approval|waiting|waiting", "Before you post|0/4|neutral", "Results|after Sat 19|neutral"]);
+    expect(labels("reel2", false)).toEqual(["Approval|waiting|review", "Before you post|0/4|neutral", "Results|after Sat 19|neutral"]);
     expect(labels("reel2", false).some((tab) => tab.startsWith("Brand review"))).toBe(false);
   });
 });

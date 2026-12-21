@@ -5,14 +5,16 @@ import { usePathname, useRouter } from "next/navigation";
 import { Command } from "cmdk";
 import {
   AudioLines, Banknote, BookUser, CircleHelp, Command as CommandIcon, Download, HandCoins, Hourglass, Inbox, Keyboard, Monitor, Moon, Pause,
-  Handshake, Link2, RefreshCw, Search, Settings, Sun, Tag, Target, UserPlus, Users, type LucideIcon,
+  Handshake, Link2, RefreshCw, Search, Settings, Sparkles, Sun, Tag, Target, UserPlus, Users, type LucideIcon,
 } from "lucide-react";
 import { dispatchCommand } from "../lib/commands";
+import { DOCKY_HREF, type CreatorsPlace } from "../lib/frame";
 import { paletteFilter } from "../lib/palette-filter";
 import { accountBigOneThreshold, atHandle, byValueDesc, isBigOne, needsYou, toCheck } from "../lib/format";
 import { visibleSettingsSections, type SettingsSectionId } from "../lib/settings-sections";
 import { setUiPref, useUiPrefs } from "../lib/ui-prefs";
 import { IS_DEMO_MODE, appStore, useApp, useFeatures, useSettings, type DemoThread } from "../lib/use-demo";
+import { useCreatorsPlace } from "../lib/use-creators-place";
 import { Kbd } from "./ui/kbd";
 import { LabelChip } from "./ui/label-chip";
 import { MoneyValue } from "./ui/money-value";
@@ -28,6 +30,20 @@ function Item({ icon: Icon, value, keywords, kbd, onSelect, children }: { icon?:
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {kbd && <Kbd keys={kbd} />}
     </Command.Item>
+  );
+}
+
+/** Creators as this person has them: the list and each creator's page, Your page, or the old All creators. */
+function CreatorsItems({ place, roster, pages, shortlist, accounts, go }: { place: CreatorsPlace; roster: boolean; pages: boolean; shortlist: boolean; accounts: ReadonlyArray<{ id: string; handle: string }>; go: (href: string) => void }) {
+  if (!pages) return roster ? <Item icon={Users} value="All creators roster" onSelect={() => go("/roster")}>All creators</Item> : null;
+  if (place === "yours") return <Item icon={Users} value="Your page" keywords={["profile", "brands", "rate card"]} onSelect={() => go("/roster")}>Your page</Item>;
+  if (place !== "list") return null;
+  return (
+    <>
+      <Item icon={Users} value="Creators roster" keywords={["all creators", "who's free"]} onSelect={() => go("/roster")}>Creators</Item>
+      {accounts.map((account) => <Item key={account.id} icon={Users} value={`Creators ${account.handle}`} onSelect={() => go(`/roster/${encodeURIComponent(account.id)}`)}>Creators › <bdi>@{account.handle}</bdi></Item>)}
+      {shortlist && <Item icon={Users} value="Shortlist for a brand" onSelect={() => go("/shortlist")}>Shortlist for a brand</Item>}
+    </>
   );
 }
 
@@ -59,6 +75,9 @@ export default function PaletteContent({ onClose, initialSearch = "" }: { onClos
   const threadId = pathname.startsWith("/thread/") ? decodeURIComponent(pathname.split("/")[2] ?? "") : null;
   const current = threadId ? threads.find((thread) => thread.id === threadId) ?? null : null;
   const roster = settings.data?.tier === "roster";
+  // Nobody to record a deal for until Instagram is connected.
+  const noCreator = settings.data?.accounts.length === 0;
+  const creatorsAs = useCreatorsPlace();
 
   const go = (href: string) => {
     onClose();
@@ -104,9 +123,10 @@ export default function PaletteContent({ onClose, initialSearch = "" }: { onClos
               <Item icon={AudioLines} value="Your voice" kbd="g v" onSelect={() => go("/voice")}>Your voice</Item>
               <Item icon={Tag} value="Offers" kbd="g o" onSelect={() => go("/offers")}>Offers</Item>
               {features.creatorKnowledge && <Item icon={BookUser} value="About you audience terms FAQs" onSelect={() => go("/about-you")}>About you</Item>}
+              {features.dockyPage && <Item icon={Sparkles} value="Docky finds" keywords={["finds", "teach", "drafted", "watching"]} kbd="g d" onSelect={() => go(DOCKY_HREF)}>Docky</Item>}
               <Item icon={Settings} value="Settings" kbd="g s" onSelect={() => go("/settings")}>Settings</Item>
               <Item icon={CommandIcon} value="Activity audit" onSelect={() => go("/activity")}>Activity</Item>
-              {roster && <Item icon={Users} value="All creators roster" onSelect={() => go("/roster")}>All creators</Item>}
+              <CreatorsItems place={creatorsAs} roster={roster} pages={features.creatorPages} shortlist={features.brandShortlist} accounts={settings.data?.accounts ?? []} go={go} />
               {visibleSettingsSections(features, sectionAvailability, IS_DEMO_MODE).map((section) => (
                 <Item key={section.id} icon={Settings} value={`Settings ${section.label}`} keywords={SECTION_KEYWORDS[section.id]} onSelect={() => go(`/settings#${section.id}`)}>Settings › {section.label}</Item>
               ))}
@@ -128,7 +148,7 @@ export default function PaletteContent({ onClose, initialSearch = "" }: { onClos
             </Command.Group>
             <Command.Group heading="Actions">
               {nextBigOne && <Item icon={HandCoins} value="Go to the next big one" onSelect={() => go(`/thread/${encodeURIComponent(nextBigOne.id)}`)}>Go to the next big one · <bdi>@{nextBigOne.handle}</bdi></Item>}
-              {reviewCount > 0 && <Item icon={CircleHelp} value="Check these review" onSelect={() => go("/review")}>Check these ({reviewCount})</Item>}
+              {reviewCount > 0 && <Item icon={CircleHelp} value="Check review sort" onSelect={() => go("/review")}>Check, {reviewCount} to sort</Item>}
               {threadId && (
                 <>
                   <Item icon={Handshake} value="Record a deal" kbd="c" onSelect={() => run(() => dispatchCommand("record-sale", threadId))}>Record a deal…</Item>
@@ -140,7 +160,7 @@ export default function PaletteContent({ onClose, initialSearch = "" }: { onClos
               )}
               <Item icon={Download} value="Export all revenue CSV" onSelect={() => run(() => void toastAction(() => appStore.download("/ledger/export.csv", "dealdock-revenue.csv"), { fallback: "Couldn't export your revenue." }))}>Export all revenue (CSV)</Item>
               {/* Away from a conversation: Today and Revenue open their own Record a deal sheet; elsewhere Revenue opens with it. */}
-              {!threadId && <Item icon={Handshake} value="Record a deal" keywords={["sale", "deal", "add"]} onSelect={() => (pathname === "/" || pathname.startsWith("/ledger") ? run(() => dispatchCommand("record-sale")) : go("/ledger?record=1"))}>Record a deal…</Item>}
+              {!threadId && !noCreator && <Item icon={Handshake} value="Record a deal" keywords={["sale", "deal", "add"]} onSelect={() => (pathname === "/" || pathname.startsWith("/ledger") ? run(() => dispatchCommand("record-sale")) : go("/ledger?record=1"))}>Record a deal…</Item>}
               <Item icon={Target} value="Set monthly goal" onSelect={() => go("/settings#goal")}>Set monthly goal…</Item>
               <Item icon={Link2} value="Share your rate card" keywords={["share rate card", "rates", "link"]} onSelect={() => go("/offers#rate-card")}>Share your rate card…</Item>
               <Item icon={Tag} value="Add an offer" onSelect={() => go("/offers#new")}>Add an offer…</Item>
@@ -154,7 +174,7 @@ export default function PaletteContent({ onClose, initialSearch = "" }: { onClos
           <>
             <Command.Group heading="Actions">
               {nextBigOne && <Item icon={HandCoins} value="Go to the next big one" onSelect={() => go(`/thread/${encodeURIComponent(nextBigOne.id)}`)}>Go to the next big one · <bdi>@{nextBigOne.handle}</bdi></Item>}
-              {reviewCount > 0 && <Item icon={CircleHelp} value="Check these review" onSelect={() => go("/review")}>Check these ({reviewCount})</Item>}
+              {reviewCount > 0 && <Item icon={CircleHelp} value="Check review sort" onSelect={() => go("/review")}>Check, {reviewCount} to sort</Item>}
               {threadId && (
                 <>
                   <Item icon={Handshake} value="Record a deal" kbd="c" onSelect={() => run(() => dispatchCommand("record-sale", threadId))}>Record a deal…</Item>
@@ -166,7 +186,7 @@ export default function PaletteContent({ onClose, initialSearch = "" }: { onClos
               )}
               <Item icon={Download} value="Export all revenue CSV" onSelect={() => run(() => void toastAction(() => appStore.download("/ledger/export.csv", "dealdock-revenue.csv"), { fallback: "Couldn't export your revenue." }))}>Export all revenue (CSV)</Item>
               {/* Away from a conversation: Today and Revenue open their own Record a deal sheet; elsewhere Revenue opens with it. */}
-              {!threadId && <Item icon={Handshake} value="Record a deal" keywords={["sale", "deal", "add"]} onSelect={() => (pathname === "/" || pathname.startsWith("/ledger") ? run(() => dispatchCommand("record-sale")) : go("/ledger?record=1"))}>Record a deal…</Item>}
+              {!threadId && !noCreator && <Item icon={Handshake} value="Record a deal" keywords={["sale", "deal", "add"]} onSelect={() => (pathname === "/" || pathname.startsWith("/ledger") ? run(() => dispatchCommand("record-sale")) : go("/ledger?record=1"))}>Record a deal…</Item>}
               <Item icon={Target} value="Set monthly goal" onSelect={() => go("/settings#goal")}>Set monthly goal…</Item>
               <Item icon={Link2} value="Share your rate card" keywords={["share rate card", "rates", "link"]} onSelect={() => go("/offers#rate-card")}>Share your rate card…</Item>
               <Item icon={Tag} value="Add an offer" onSelect={() => go("/offers#new")}>Add an offer…</Item>
@@ -183,9 +203,10 @@ export default function PaletteContent({ onClose, initialSearch = "" }: { onClos
               <Item icon={AudioLines} value="Your voice" kbd="g v" onSelect={() => go("/voice")}>Your voice</Item>
               <Item icon={Tag} value="Offers" kbd="g o" onSelect={() => go("/offers")}>Offers</Item>
               {features.creatorKnowledge && <Item icon={BookUser} value="About you audience terms FAQs" onSelect={() => go("/about-you")}>About you</Item>}
+              {features.dockyPage && <Item icon={Sparkles} value="Docky finds" keywords={["finds", "teach", "drafted", "watching"]} kbd="g d" onSelect={() => go(DOCKY_HREF)}>Docky</Item>}
               <Item icon={Settings} value="Settings" kbd="g s" onSelect={() => go("/settings")}>Settings</Item>
               <Item icon={CommandIcon} value="Activity audit" onSelect={() => go("/activity")}>Activity</Item>
-              {roster && <Item icon={Users} value="All creators roster" onSelect={() => go("/roster")}>All creators</Item>}
+              <CreatorsItems place={creatorsAs} roster={roster} pages={features.creatorPages} shortlist={features.brandShortlist} accounts={settings.data?.accounts ?? []} go={go} />
               {visibleSettingsSections(features, sectionAvailability, IS_DEMO_MODE).map((section) => (
                 <Item key={section.id} icon={Settings} value={`Settings ${section.label}`} keywords={SECTION_KEYWORDS[section.id]} onSelect={() => go(`/settings#${section.id}`)}>Settings › {section.label}</Item>
               ))}

@@ -8,7 +8,7 @@ export function CountBadge({ count, tone = "danger", className }: { count: numbe
   if (count <= 0) return null;
   return (
     <span aria-hidden className={cx(
-      "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums",
+      "inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums",
       tone === "brand" ? "bg-brand text-on-brand" : "bg-danger text-on-danger",
       className,
     )}>

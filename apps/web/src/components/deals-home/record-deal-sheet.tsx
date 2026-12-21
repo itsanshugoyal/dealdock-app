@@ -104,9 +104,19 @@ const piecesFromText = (text: string): PieceRow[] => splitPieces(text).map((piec
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-4">
-      <h3 className="flex items-center gap-3 text-eyebrow uppercase tracking-[0.08em] text-ink-3">{title}<span aria-hidden className="h-px flex-1 bg-hairline" /></h3>
+      <h3 className="flex items-center gap-3 text-eyebrow uppercase text-ink-3">{title}<span aria-hidden className="h-px flex-1 bg-hairline" /></h3>
       {children}
     </section>
+  );
+}
+
+/** One of a piece's three dates: its word over a date field; the piece is in the name a screen reader hears. */
+function PieceDate({ piece, word, value, onChange }: { piece: number; word: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1 block text-[11.8px] leading-4 text-ink-3"><span className="sr-only">{`Piece ${piece}: `}</span>{word}</span>
+      <input type="date" aria-label={`Piece ${piece}: ${word.toLowerCase()}`} value={value} onChange={(event) => onChange(event.target.value)} className="dd-input !min-h-9 !px-2.5 !text-[13px]" />
+    </label>
   );
 }
 
@@ -114,10 +124,10 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function Choice({ label, hint, value, options, onChange, orange }: { label: string; hint?: string; value: string; options: ReadonlyArray<{ id: string; label: string }>; onChange: (id: string) => void; orange?: boolean }) {
   return (
     <div className="grid items-center gap-2 sm:grid-cols-[132px_minmax(0,1fr)]">
-      <div><p className="text-label text-ink">{label}</p>{hint && <p className="text-caption text-ink-3">{hint}</p>}</div>
-      <div role="radiogroup" aria-label={label} className={cx("flex flex-wrap gap-1 rounded-xl p-1", orange ? "bg-docky-tint" : "bg-inset")}>
+      <div><p className="text-[13px] font-semibold leading-[18px] text-ink-2">{label}</p>{hint && <p className="text-[12px] leading-4 text-ink-3">{hint}</p>}</div>
+      <div role="radiogroup" aria-label={label} className={cx("dd-seg !flex flex-wrap", orange && "!bg-docky-tint")}>
         {options.map((option) => (
-          <button key={option.id} type="button" role="radio" aria-checked={value === option.id} onClick={() => onChange(option.id)} className={cx("dd-press min-h-8 rounded-lg px-3 text-[14px] font-semibold", value === option.id ? "bg-surface text-ink shadow-raised" : "text-ink-2 hover:text-ink")}>{option.label}</button>
+          <button key={option.id} type="button" role="radio" aria-checked={value === option.id} onClick={() => onChange(option.id)}>{option.label}</button>
         ))}
       </div>
     </div>
@@ -132,7 +142,7 @@ function FromChat({ show }: { show: boolean }) {
 
 /** The sums worked out under the fee: each cell is a figure and its name. */
 function SumCell({ label, value, tone }: { label: string; value: string; tone?: "money" }) {
-  return <div className="min-w-0 px-3.5 py-3"><p className="text-caption text-ink-3">{label}</p><p className={cx("mt-0.5 text-[17px] font-bold tracking-[-0.01em]", tone === "money" ? "text-recovered" : "text-ink")}>{value}</p></div>;
+  return <div className="min-w-0 px-3.5 py-3"><p className="text-caption text-ink-3">{label}</p><p className={cx("mt-0.5 text-[14.5px] font-bold leading-5 tracking-[-0.015em]", tone === "money" ? "text-recovered" : "text-ink")}>{value}</p></div>;
 }
 
 /**
@@ -425,19 +435,19 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
               <FromChat show={filled("pieces")} />
               {form.pieces.length === 0 && <p className="rounded-2xl bg-inset px-4 py-3 text-[14px] text-ink-2">Type what it is above, like “2 reels + 1 story”, and each piece gets a row. Or add them one at a time.</p>}
               {form.pieces.map((row, index) => (
-                <div key={row.id} className="rounded-2xl bg-surface p-3 ring-1 ring-hairline" data-testid="piece-row">
-                  <div className="flex items-center gap-3">
-                    <CoverTile item={{ label: row.label, format: row.format }} index={index} size={36} />
+                <div key={row.id} className="rounded-xl bg-surface p-3 shadow-[inset_0_0_0_1px_var(--dd-border)]" data-testid="piece-row">
+                  <div className="flex items-center gap-2.5">
+                    <CoverTile item={{ label: row.label, format: row.format }} index={index} seed={editing?.id ?? "new"} size={30} height={42} />
                     <TextField label={`Piece ${index + 1}`} hideLabel value={row.label} maxLength={120} placeholder="Reel 1" className="min-w-0 flex-1" onChange={(event) => setPiece(row.id, { label: event.target.value })} />
                     <Menu label={`More for piece ${index + 1}`} align="end" items={[
                       { label: "Duplicate", icon: Copy, onSelect: () => { setAuto(false); setForm((current) => { const at = current.pieces.findIndex((item) => item.id === row.id); const copy = { ...row, id: rowId(), done: false }; return { ...current, pieces: [...current.pieces.slice(0, at + 1), copy, ...current.pieces.slice(at + 1)] }; }); } },
                       { label: "Remove", icon: Trash2, destructive: true, onSelect: () => { setAuto(false); set("pieces", form.pieces.filter((item) => item.id !== row.id)); } },
                     ]} />
                   </div>
-                  <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
-                    <TextField label={`Piece ${index + 1}: draft by`} type="date" value={row.draft} className="[&_label]:text-caption [&_label]:text-ink-3" onChange={(event) => setPiece(row.id, { draft: event.target.value })} />
-                    <TextField label={`Piece ${index + 1}: goes live`} type="date" value={row.live} className="[&_label]:text-caption [&_label]:text-ink-3" onChange={(event) => setPiece(row.id, { live: event.target.value })} />
-                    <TextField label={`Piece ${index + 1}: deadline`} type="date" value={row.due} className="[&_label]:text-caption [&_label]:text-ink-3" onChange={(event) => setPiece(row.id, { due: event.target.value })} />
+                  <div className="mt-2.5 grid gap-2 min-[420px]:grid-cols-3">
+                    <PieceDate piece={index + 1} word="Draft by" value={row.draft} onChange={(draft) => setPiece(row.id, { draft })} />
+                    <PieceDate piece={index + 1} word="Goes live" value={row.live} onChange={(live) => setPiece(row.id, { live })} />
+                    <PieceDate piece={index + 1} word="Deadline" value={row.due} onChange={(due) => setPiece(row.id, { due })} />
                   </div>
                   {errors.pieces?.[row.id] && <p role="alert" tabIndex={-1} data-invalid="true" className="mt-2 text-caption text-danger">{errors.pieces[row.id]}</p>}
                 </div>
@@ -451,7 +461,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
         <Group title="Money">
           <div className={dockyField(filled("amount"))}>
             <FromChat show={filled("amount")} />
-            <MoneyField label="Amount" size="lg" value={form.amount} disabled={amountLocked} onChange={(text) => set("amount", text)} error={errors.amount} placeholder="80000" helper={settled ? "A paid or cancelled deal keeps its amount." : amountLocked ? "Its invoices bill this amount. Void them to change it." : "The fee, without GST."} />
+            <MoneyField label="Amount" value={form.amount} disabled={amountLocked} onChange={(text) => set("amount", text)} error={errors.amount} placeholder="80000" helper={settled ? "A paid or cancelled deal keeps its amount." : amountLocked ? "Its invoices bill this amount. Void them to change it." : "The fee, without GST."} />
           </div>
           {!editing && (
             <Switch checked={form.paid} onChange={(paid) => setForm((current) => ({ ...current, paid, ...(paid ? { pieces: [] } : auto ? { pieces: piecesFromText(current.title) } : {}) }))} label="Already paid?" description={form.paid ? "It goes into your revenue now." : "DealDock keeps track of it until you're paid."} />
@@ -470,7 +480,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
                 {inr && <Switch checked={tds} onChange={setTds} label="They hold TDS" description={`10% of the fee, for the sums below only`} />}
               </div>
               {feeMinor > 0 && (
-                <div role="group" aria-label="Sums worked out from the fee" className="grid divide-hairline overflow-hidden rounded-2xl bg-surface ring-1 ring-hairline sm:grid-cols-3 sm:divide-x">
+                <div role="group" aria-label="Sums worked out from the fee" className="grid divide-hairline overflow-hidden rounded-xl bg-inset/40 shadow-[inset_0_0_0_1px_var(--dd-hairline)] sm:grid-cols-3 sm:divide-x">
                   <SumCell label={taxPercent > 0 ? `Total with GST ${taxPercent}%` : "Total"} value={show(sums.totalMinor)} />
                   <SumCell label={sums.advanceMinor > 0 ? "Advance · balance" : "Balance"} value={sums.advanceMinor > 0 ? `${show(sums.advanceMinor)} · ${show(sums.balanceMinor)}` : show(sums.balanceMinor)} />
                   <SumCell label="Reaches you" value={show(sums.reachesMinor)} tone="money" />

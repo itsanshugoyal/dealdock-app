@@ -23,6 +23,15 @@ export function replyTimeLeft(lead: Pick<CommentLeadDto, "replyBy">, now: number
   return { text, urgent: ms < 6 * 3_600_000, tone: ms < 3_600_000 ? "danger" : ms <= 6 * 3_600_000 ? "strong" : "muted" };
 }
 
+/** The keyword comments on the same post that still take a private reply ("4 PRICE comments to answer"). Null when only this one is left. */
+export function samePostWords(leads: readonly CommentLeadDto[], lead: CommentLeadDto, now: number): string | null {
+  if (!lead.mediaUrl) return null;
+  const open = leads.filter((item) => item.mediaUrl === lead.mediaUrl && item.igAccountId === lead.igAccountId && isOpenLead(item, now));
+  if (open.length < 2) return null;
+  const keywords = new Set(open.map((item) => item.keyword.toLowerCase()));
+  return `${open.length} ${keywords.size === 1 ? `${open[0]!.keyword} ` : ""}comments to answer`;
+}
+
 /** The leads one creator scope shows (every creator's without one). */
 export function leadsInScope(view: CommentLeadsView | null, account: string | null): CommentLeadDto[] {
   return (view?.leads ?? []).filter((lead) => !account || lead.igAccountId === account);
