@@ -10,7 +10,7 @@
     "start": "next start"
   },
   "dependencies": {
-    "@clerk/nextjs": "^6.12.0",
+    "@clerk/nextjs": "^6.39.12",
     "@dealdock/core": "*",
     "@sentry/nextjs": "11.12.0",
     "cmdk": "^1.1.1",
