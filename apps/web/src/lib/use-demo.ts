@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { can, FEATURE_NAMES, type FeatureFlags, type FeatureName, type MoneyContext, type PermissionAction } from "@dealdock/core";
+import { can, FEATURE_NAMES, featureFlags, type FeatureFlags, type FeatureName, type MoneyContext, type PermissionAction } from "@dealdock/core";
 import { demoStore } from "./demo-store";
 import { apiStore } from "./api-store";
 import { emptySnapshot, IDLE, isFresh, loading } from "./snapshot";
@@ -18,7 +18,8 @@ export const IS_DEMO_MODE =
  */
 export const appStore: AppStoreApi = IS_DEMO_MODE ? demoStore : apiStore;
 
-const SERVER_SNAPSHOT: AppSnapshot = { ...emptySnapshot("idle"), onboarded: true };
+// The server render must match the store's first snapshot: demo starts on the registry defaults, the API with every flag off.
+const SERVER_SNAPSHOT: AppSnapshot = { ...emptySnapshot("idle"), onboarded: true, ...(IS_DEMO_MODE ? { features: featureFlags({}) } : {}) };
 
 /** The whole app snapshot (core data + lazy slices). Re-renders on every store change. */
 export function useApp(): AppSnapshot {
