@@ -39,7 +39,7 @@ What Revenue does today (`/ledger` in the demo, every preview on), and what chan
 | Gifted deals | Nomad Loop sat in Owed at ₹0 with Create invoice | A deal with no fee never shows in Owed. Year and tax lists gifts apart (04 · D, 09 · D) |
 | Owed total | One number mixing totals with GST and fees without it | Every amount says "with GST" or "fee"; the totals line splits invoiced and agreed (04 · E, 03 · C) |
 | Opening a row | The name opened the conversation | The whole row opens its side sheet. Open deal and Open conversation are in the sheet and in ⋯ (07) |
-| Off-topic parts | This week (reply speed) and Coaching and courses (lead stages) | Moved to Inbox and Deals. Revenue keeps money only (01 · B) |
+| Off-topic parts | This week (reply speed) and Coaching and courses (lead stages) | Both moved to the Inbox (decision 1). Revenue keeps money only (01 · B) |
 | Month | Month pills and a 6-month chart both chose the month | One stepper. The chart's bars also open a month (02 · B, 03 · E, 10 · C) |
 | Goal | A ring showing 81% with no label | "81% of ₹4,00,000", a bar and the pace (03 · B) |
 | Exports | Export CSV and Export for your accountant, unnamed | One export, named for what's on screen: Export December CSV, Export FY 2026–27 CSV (08 · G) |
@@ -172,7 +172,7 @@ The Deals build's Mark paid dialog and the Inbox composer's reminder draft come 
 
 Taken as recommended on 18 December. The sheets draw them; any can be overruled.
 
-1. **This week and Coaching and courses** move off Revenue: reply speed to Inbox, lead stages to Deals.
+1. **This week and Coaching and courses** move off Revenue, both to the Inbox (settled 20 Dec 2026): reply speed is one line under "All caught up", and lead stages are a row in the Inbox's filter, "Coaching and courses". Stages were first meant for Deals, but they belong to conversations, every stage opens the Inbox, and Deals can be switched off.
 2. **The figures band is dark,** like Today's money card. Green there means money that arrived.
 3. **Record a deal is an outline button** in the header. It's emerald only inside its sheet, when the money already arrived.
 4. **`counterpartyName`** joins ledger rows and the year report, as part of the build.

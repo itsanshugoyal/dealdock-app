@@ -1,6 +1,6 @@
 # Studio: audit and three directions (19 December 2026)
 
-**Status:** three directions are drawn for review. Nothing is built, and no design guide exists yet. Once you choose a direction, the full guide follows, made with the `screen-design-guide` process as for Deals, Today, Inbox and Revenue. All three directions sit inside the app frame: the dark labelled rail and the slim top bar.
+**Status:** three directions are drawn for review; B · Preview with the Workbench is chosen. Only Leave to me is built (section 9), and no design guide exists yet. The full guide comes before the rest is built, made with the `screen-design-guide` process as for Deals, Today, Inbox and Revenue. All three directions sit inside the app frame: the dark labelled rail and the slim top bar.
 
 **Files:** the images are in [`2026-12-19-studio/`](2026-12-19-studio/).
 - Today's screens are the `00-current-*.png` files: Voice, Offers and About you on desk, with every preview on, plus Voice on the phone.
@@ -178,3 +178,26 @@ The user picked B with C's queue as Docky's card, and asked for more research on
 
 4. **Which Preview option?** 1 Workbench (recommended), 2 Checks or 3 Live phone. Parts can move between them: the Checks list can live in option 1's picker, and the interview can open from option 1's "Answer all 4".
 5. **Leave to me:** ship it with this redesign behind a flag, or later?
+
+**Decided on 20 December:** decision 4 is **1 Workbench**. Decision 5 (Leave to me) was settled later the same day: built first, behind its flag (section 9).
+
+## 9. What "Leave to me" does
+
+Some messages shouldn't get a full answer from Docky, because only the creator can decide. Leave to me is a short list of those topics in Studio, each with a switch.
+
+**The topics in the mockup** (option 3, phone) are contracts and agreements, payment disputes, legal notices, and health and injury advice, all switched on. Discount requests is there too, switched off. You can add your own.
+
+**Example.** A follower writes: "My knee hurts when I squat. What should I do?"
+- *Without it,* Docky drafts an answer. Advice about an injury in the creator's name is a real risk.
+- *With "Health and injury advice" switched on,* Docky drafts only the holding line, "Heyy, let me check this properly and get back to you by tomorrow. – D", and marks the conversation for the creator in the Inbox.
+
+Nothing is sent in either case. A person still reads and approves every reply.
+
+**What it costs to build:** Docky has to recognise these topics reliably. A missed one gets a normal draft, and a wrong match gets a holding line where an answer was wanted. That needs its own test messages.
+
+**Built on 20 December**, before the Workbench, behind `leaveToMe` (off by default). It's a section in Studio's Voice tab as that page is today; the Workbench redesign will move it.
+
+- Five topics: contracts and agreements, payment disputes, legal notices, health and injury advice (all on) and discount requests (off), plus up to 5 of your own with the words to look for.
+- A list of words decides first, with no model call. When it misses, the model can still name one of your topics while drafting. "Try a message" uses the list only and shows what would happen to a message you paste.
+- The conversation says the topic is yours, and the Inbox row says "Answer this yourself". The draft is only the holding line. "Draft an answer anyway", or typing what to say, writes a real one.
+- A likely scam never gets the holding line.
