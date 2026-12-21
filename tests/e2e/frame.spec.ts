@@ -173,8 +173,10 @@ test.describe("the app frame", () => {
       await expect(search).toBeFocused();
       await search.fill("saffron");
       await expect(page).toHaveURL(/[?&]q=saffron/);
-      await expect(rows).toHaveCount(1);
-      await expect(rows.first()).toHaveAttribute("href", /^\/thread\/t-saffron/);
+      // A search looks through every view, closed ones too, and lists what it found as Results (Inbox guide 01).
+      const results = page.locator('section[aria-label="Results"] a[href^="/thread/"]');
+      await expect(results).toHaveCount(1);
+      await expect(results.first()).toHaveAttribute("href", /^\/thread\/t-saffron/);
 
       // Ctrl K still opens the palette from inside it.
       await search.press("ControlOrMeta+k");
@@ -192,7 +194,7 @@ test.describe("the app frame", () => {
       // The address leads: an inbox link with a search fills the field.
       await page.goto("/inbox?view=followups&q=urban");
       await expect(search).toHaveValue("urban");
-      await expect(page.getByRole("region", { name: "Follow-ups" }).locator('a[href^="/thread/"]').first()).toHaveAttribute("href", /^\/thread\/t-urbanloom/);
+      await expect(page.getByRole("region", { name: "Results" }).locator('a[href^="/thread/"]').first()).toHaveAttribute("href", /^\/thread\/t-urbanloom/);
     });
 
     test.describe("in the dark theme", () => {

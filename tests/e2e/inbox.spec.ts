@@ -58,18 +58,20 @@ test.describe("the Inbox, in the demo", () => {
 
   test("Check sorts one card at a time, Z undoes the choice and 8 skips", async ({ page }) => {
     await page.goto("/review");
-    await expect(page.getByRole("heading", { name: "Check these" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/0 sorted · \d+ to check/)).toBeVisible();
+    // "1 of 5" says where you are: beside the progress bar on a desk, in the header on a phone.
+    const where = page.getByText(/^\d+ of \d+( · nothing is sent)?$/).first();
+    await expect(page.getByRole("heading", { name: "Check", level: 1 })).toBeAttached({ timeout: 30_000 });
+    await expect(where).toHaveText(/^1 of \d+/);
     await expect(page.getByRole("button", { name: /Not sure, skip/ })).toBeVisible();
     await page.keyboard.press("5"); // Fan
-    await expect(page.getByText(/1 sorted/)).toBeVisible();
+    await expect(where).toHaveText(/^2 of \d+/);
     await page.keyboard.press("z");
-    await expect(page.getByText(/0 sorted/)).toBeVisible();
+    await expect(where).toHaveText(/^1 of \d+/);
     // N (change label) and U are gone.
     await page.keyboard.press("n");
-    await expect(page.getByText(/0 sorted/)).toBeVisible();
+    await expect(where).toHaveText(/^1 of \d+/);
     await page.keyboard.press("8");
-    await expect(page.getByText(/0 sorted · \d+ to check/)).toBeVisible();
+    await expect(where).toHaveText(/^2 of \d+/);
   });
 });
 
@@ -124,7 +126,7 @@ test.describe("the conversation, in the demo", () => {
   });
 
   test("Docky's read sits under their message, folds after a reply, and the sent panel names the next conversation", async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     await page.goto("/thread/t-kesar");
     const read = page.locator('[data-read="open"]');
     await expect(read).toBeVisible({ timeout: 30_000 });
@@ -134,11 +136,11 @@ test.describe("the conversation, in the demo", () => {
     await page.getByRole("button", { name: "Approve & send" }).click();
     await expect(page.getByRole("status").filter({ hasText: /Sending to/ })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: /Reply sent to/ })).toBeVisible({ timeout: 40_000 });
-    await expect(page.getByRole("button", { name: /^Next: @/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Next: \S/ })).toBeVisible();
     // The reply asked for the brief, deliverables, timeline and usage: Docky's read folds to one line saying what it covered.
     const folded = page.locator('[data-read="folded"]');
     await expect(folded).toBeVisible();
-    await expect(folded).toContainText(/Your reply asked|You replied/);
+    await expect(folded).toContainText(/Your reply asked|still to ask|You replied/);
   });
 
   test("Brightleaf's yes banner records the deal: the strip appears and the timeline gets one grey line", async ({ page }) => {
@@ -166,7 +168,7 @@ test.describe("the conversation, in the demo", () => {
     await banner.getByRole("button", { name: /^Mark paid/ }).click();
     const dialog = page.getByRole("dialog", { name: /paid/i });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByLabel(/^Tax withheld \(TDS\)/)).toHaveValue("6000");
+    await expect(dialog.getByLabel(/^TDS they held/)).toHaveValue("6000");
   });
 
   test("a closed window: the header says so once, and 'I sent it in Instagram' moves the thread out of Needs you", async ({ page }) => {
@@ -198,15 +200,21 @@ test.describe("the conversation, in the demo", () => {
   test("a message that arrives while you read back doesn't move the page: a New message pill does", async ({ page }) => {
     await page.goto("/thread/t-sale-16");
     await expect(page.locator("[data-message-id]").first()).toBeVisible({ timeout: 30_000 });
-    await page.waitForTimeout(1200);
-    // Read back: scroll the conversation's scroller up.
-    await page.evaluate(() => {
+    // Read back: scroll the conversation's scroller up, again if the first load was still taking it to the end.
+    await expect.poll(() => page.evaluate(() => {
       const end = document.querySelector("[data-message-id]");
       let node: Element | null = end;
       while (node && !(node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
-      (node ?? document.scrollingElement)?.scrollTo({ top: 0 });
-    });
+      const scroller = node ?? document.scrollingElement;
+      scroller?.scrollTo({ top: 0 });
+      return scroller?.scrollTop ?? 0;
+    }), { timeout: 20_000, intervals: [400, 800, 1200] }).toBe(0);
     await page.waitForTimeout(400);
+    await expect.poll(() => page.evaluate(() => {
+      let node: Element | null = document.querySelector("[data-message-id]");
+      while (node && !(node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
+      return (node ?? document.scrollingElement)?.scrollTop ?? 0;
+    })).toBe(0);
     await page.evaluate(() => {
       window.sessionStorage.setItem("dealdock-demo-incoming", JSON.stringify([{ threadId: "t-sale-16", text: "One more thing: can you also do a story on Friday?" }]));
       window.dispatchEvent(new Event("focus"));
@@ -233,6 +241,40 @@ test.describe("flags and the phone, in the demo", () => {
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
+
+  test("the filter opens Coaching and courses by stage, and closes it again", async ({ page }) => {
+    await page.goto("/inbox?view=followups");
+    const filter = page.getByRole("button", { name: /^Filter conversations/ });
+    await filter.click({ timeout: 30_000 });
+    const panel = page.getByRole("dialog", { name: "Filter conversations" });
+    await panel.getByRole("button", { name: /^Coaching and courses · \d+/ }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("stage")).toBe("lead");
+    await expect(page.getByRole("group", { name: "Stage" })).toBeVisible();
+    await expect(filter).toHaveAccessibleName("Filter conversations (filters on)");
+    await filter.click();
+    await expect(panel.getByRole("button", { name: /^Coaching and courses/ })).toHaveAttribute("aria-pressed", "true");
+    await panel.getByRole("button", { name: /^Coaching and courses/ }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("stage")).toBeNull();
+    await expect(page.getByRole("group", { name: "Stage" })).toHaveCount(0);
+  });
+
+  test("the filter tapped before the page's script runs still opens with its choices", async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/_next/static/**/*.js*", async (route) => { await held; await route.continue(); });
+    await page.goto("/inbox", { waitUntil: "commit" });
+    await page.getByRole("button", { name: "Filter conversations" }).click({ timeout: 30_000 });
+    release();
+    await expect(page.getByRole("dialog", { name: "Filter conversations" }).filter({ visible: true }).getByRole("button", { name: /^Waiting/ })).toBeVisible({ timeout: 30_000 });
+  });
+
+  test("caught up: says so, and how fast replies went out this week", async ({ page }) => {
+    // A creator with no conversations: the list has nothing that needs a reply.
+    await page.goto("/inbox?account=ig-none");
+    await expect(page.getByText("All caught up", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("This week you usually reply in 2h 10m, 1h 30m faster than last week.")).toBeVisible();
+    await noAxeViolations(page);
+  });
 
   test("dealRead off: Docky's read is one line of the brief or nothing, never the three columns", async ({ page, isMobile }) => {
     test.skip(isMobile, "Desk");

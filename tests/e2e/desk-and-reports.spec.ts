@@ -124,8 +124,12 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
     expect(from).toMatch(/^\d{4}-10$/);
     expect(to).toMatch(/^\d{4}-12$/);
 
+    // The phone folds Export into the header's menu.
+    const menu = page.getByRole("button", { name: "More Revenue actions" });
+    const folded = await menu.isVisible();
+    if (folded) await menu.click();
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export Q3 CSV" }).click();
+    await page.getByRole(folded ? "menuitem" : "button", { name: "Export Q3 CSV" }).click();
     const download = await downloadPromise;
     const year = Number(from.slice(0, 4));
     expect(download.suggestedFilename()).toBe(`dealdock-revenue-q3-${year}-${String((year + 1) % 100).padStart(2, "0")}.csv`);
@@ -155,7 +159,7 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
     await page.goto("/deals");
     await expect(page.getByRole("heading", { name: "Deals", level: 1 })).toBeVisible({ timeout: 30_000 });
     // Money conversations with no deal recorded yet are a line under the list, pointing at the Inbox.
-    await expect(page.getByText(/conversations? could become deals?\./)).toBeVisible();
+    await expect(page.getByText(/conversations? could become deals?/).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Open the Inbox" })).toBeVisible();
     await expect(page.getByTestId("figure-owed")).toContainText("₹");
     await noOverflow(page);
@@ -166,7 +170,7 @@ test.describe("ready drafts, year and tax, deals search, a creator's own price a
     await expect(page.getByTestId("deal-row")).toHaveCount(1);
     await expect(page.getByTestId("deal-row")).toContainText(/tealeaf/i);
     await search.fill("no such brand");
-    await expect(page.getByText("No deals match", { exact: false })).toBeVisible();
+    await expect(page.getByText("No deal matches", { exact: false })).toBeVisible();
     await search.fill("");
     await expect(page.getByTestId("deal-row").first()).toBeVisible();
   });

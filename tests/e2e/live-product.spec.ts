@@ -63,8 +63,11 @@ test.describe("live product critical path", () => {
     await expect(page.getByTestId("mtd-recovered")).toHaveText(formatMoneyExact(dashboard.mtdRecoveredMinor, { currency: "INR", locale: "en-IN" }));
     await page.goto("/ledger");
     await expect(page.getByRole("heading", { name: "Revenue", exact: true })).toBeVisible();
-    await expect(page.getByText(`@e2e.${testInfo.project.name}`, { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: `Edit sale for e2e.${testInfo.project.name}` }).click();
+    // A table row on a desk, a card on a phone: either opens the sale, and Edit sale is there.
+    const sale = page.getByTestId("sale-row").or(page.getByTestId("sale-card")).filter({ visible: true, hasText: `e2e.${testInfo.project.name}` });
+    await expect(sale).toContainText("₹1,200.50");
+    await sale.click();
+    await page.getByRole("button", { name: "Edit sale", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Edit sale" });
     await expect(editor.getByLabel("Amount")).toHaveValue("1200.50");
     const note = `Browser note ${testInfo.project.name}`;

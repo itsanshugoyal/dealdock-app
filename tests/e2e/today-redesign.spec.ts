@@ -31,7 +31,8 @@ test.describe("Today redesign in the demo", () => {
     await expect(strip).toContainText("late · TeaLeaf");
     await expect(strip.getByText("Paid this month")).toHaveCount(0);
     const week = page.getByRole("region", { name: "This week" });
-    await expect(week).toContainText("Session");
+    // The outline is a day late on any day; the session itself is on a Saturday, so early in the week it can sit under "more this week on Deals".
+    await expect(week).toContainText("Send the session outline");
     await expect(week).not.toContainText("1:14 am");
     await expect(page.getByRole("heading", { name: "Reply next" })).toBeVisible();
     await expect(page.getByRole("link", { name: /\d+ more in your inbox/ })).toBeVisible();
@@ -51,16 +52,22 @@ test.describe("Today redesign in the demo", () => {
     expect(await page.locator("#money-title").evaluate((title) => title.closest("section")?.querySelectorAll("[stroke-dasharray]:not(circle)").length ?? 0)).toBe(0);
   });
 
-  test("Docky's finds: one open with the card's only filled button; arrows move between them", async ({ page }) => {
+  test("Docky's finds: one open with the card's only filled button; another opens from its line", async ({ page }) => {
     await previews(page, ALL);
     await page.goto("/");
     const finds = page.locator("#finds");
     await expect(finds.getByRole("heading", { name: /things? I found/ })).toBeVisible({ timeout: 30_000 });
-    await expect(finds.getByRole("button", { name: "Next find" })).toBeVisible();
-    await expect(finds.locator("li[data-find]").first().getByRole("link", { name: /^Record / })).toBeVisible();
-    await finds.getByRole("button", { name: "Next find" }).click();
-    await expect(finds.getByRole("button", { name: /^Mark paid: / })).toBeVisible();
-    await expect(finds.getByRole("link", { name: /^Record / })).toHaveCount(0);
+    // One find is open (guide 06 · A); the others are lines that carry no actions of their own.
+    const open = finds.locator("article[data-open]");
+    await expect(open).toHaveCount(1);
+    const line = finds.locator("li[data-find]").first();
+    await expect(line.getByRole("link")).toHaveCount(0);
+    const next = line.getByRole("button", { name: /^Open: / });
+    const title = ((await next.getAttribute("aria-label")) ?? "").replace(/^Open: /, "");
+    await next.click();
+    // Opening a line closes the one that was open, so there's still one, and it's this one.
+    await expect(open).toHaveCount(1);
+    await expect(finds.getByRole("article", { name: title })).toBeVisible();
   });
 
   test("Remind on an overdue payment drafts it and never sends by itself", async ({ page }) => {
@@ -72,15 +79,16 @@ test.describe("Today redesign in the demo", () => {
     await expect(page.getByRole("status").filter({ hasText: /Sending to/ })).toHaveCount(0);
   });
 
-  test("offline: a bar says what's kept and that nothing is queued", async ({ page, context }) => {
+  test("offline: the app's one strip says what's kept and that nothing is queued", async ({ page, context }) => {
     await previews(page, ALL);
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Reply next" })).toBeVisible({ timeout: 30_000 });
     await context.setOffline(true);
+    // One strip for the whole app (21 Dec): Today no longer adds its own bar under it.
+    await expect(page.getByRole("status").filter({ hasText: "You're offline" })).toHaveCount(1);
     await expect(page.getByRole("status").filter({ hasText: "You're offline" })).toContainText("nothing is queued");
-    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
     await context.setOffline(false);
-    await expect(page.getByText("You're offline")).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "You're offline" })).toHaveCount(0, { timeout: 20_000 });
   });
 
   test("with every optional flag off the page is whole", async ({ page }) => {
@@ -125,5 +133,45 @@ test.describe("Today redesign in the demo", () => {
     await expect(sat).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Enter");
     await expect(sat).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("a new account's first day: one thing to do, nothing disabled, and the page fills once Instagram is connected (02 · A1)", async ({ page }) => {
+    test.setTimeout(150_000);
+    await previews(page, ALL);
+    await page.goto("/settings#previews");
+    await page.getByRole("radiogroup", { name: "Start with" }).getByRole("radio", { name: "A new account" }).click();
+    await page.goto("/");
+    await expect(page.getByText("Welcome to DealDock. Connect Instagram and I'll find the DMs that could pay, and draft your replies in your voice.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Once Instagram is connected, I'll plan your evenings." })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Connect Instagram", exact: true })).toHaveCount(1);
+    await expect(page.getByText("No payments yet this month")).toBeVisible();
+    await expect(page.getByText("Your first payment starts the line")).toBeVisible();
+    await expect(page.getByText("No money DMs yet.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Finish setting up" })).toBeVisible();
+    // What can't work yet is absent, not disabled.
+    for (const name of ["Record a deal", "Share rate card"]) await expect(page.getByRole("main").getByRole(name === "Record a deal" ? "button" : "link", { name })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Where the money is" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "This week" })).toHaveCount(0);
+    await noOverflow(page);
+    await noAxeViolations(page);
+    // Pages that need an account say so, and point at the same step.
+    for (const path of ["/voice", "/about-you", "/deals", "/ledger"]) {
+      await page.goto(path);
+      await expect(page.getByRole("main").getByRole("link", { name: "Connect Instagram" })).toBeVisible({ timeout: 30_000 });
+    }
+
+    await page.goto("/settings#instagram");
+    await page.getByRole("button", { name: "Connect an Instagram account" }).click();
+    await page.waitForURL(/\/onboarding/);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Reply to Tiffin Theory" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/^Welcome to DealDock/)).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Where the money is" })).toBeVisible();
+
+    // The busy month is as it was.
+    await page.goto("/settings#previews");
+    await page.getByRole("radiogroup", { name: "Start with" }).getByRole("radio", { name: "A busy month" }).click();
+    await page.goto("/");
+    await expect(page.getByRole("region", { name: "Where the money is" })).toContainText("late · TeaLeaf", { timeout: 30_000 });
   });
 });

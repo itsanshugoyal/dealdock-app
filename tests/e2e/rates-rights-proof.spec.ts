@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { owedConversation } from "./revenue-rows";
 
 // Fictional demo data only: offers, links, deals and results live in the browser, never against the real API.
 test.describe("rates, rights and proof in the demo", () => {
@@ -20,19 +21,23 @@ test.describe("rates, rights and proof in the demo", () => {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
   /** One of Docky's finds on Today, by its title; See all shows any past the first three. */
-  async function usageFind(page: Page, title: string | RegExp) {
+  /** Today's finds show one open at a time (guide 06 · A): this opens the usage find from its line when another is open. */
+  async function usageFind(page: Page, title: string) {
     const finds = page.locator("#finds");
     await expect(finds.getByRole("heading", { name: /things? I found/ })).toBeVisible({ timeout: 30_000 });
-    const seeAll = finds.getByRole("button", { name: "See all" });
-    if (await seeAll.count()) await seeAll.click();
-    return finds.getByRole("article", { name: title });
+    const open = finds.getByRole("article", { name: title });
+    if (!(await open.count())) {
+      const seeAll = finds.getByRole("button", { name: /^See all/ });
+      if ((await seeAll.count()) && (await seeAll.getAttribute("aria-expanded")) === "false") await seeAll.click();
+      await finds.getByRole("button", { name: `Open: ${title}` }).click();
+    }
+    await expect(open).toBeVisible();
+    return open;
   }
   /** TeaLeaf's conversation: an invoiced deal for 1 reel + 2 stories, both delivered. */
   async function openTeaLeaf(page: Page) {
     await page.goto("/ledger");
-    // Revenue's owed row opens the conversation from its ⋯.
-    await page.getByTestId("owed-row").filter({ hasText: "TeaLeaf" }).getByRole("button", { name: "More for TeaLeaf" }).click();
-    await page.getByRole("menuitem", { name: "Open conversation" }).click();
+    await owedConversation(page, "TeaLeaf");
     await expect(page.getByRole("heading", { level: 1, name: /TeaLeaf/ })).toBeVisible({ timeout: 30_000 });
     return page.getByRole("article", { name: "Winter blend reel + 2 stories" });
   }
@@ -115,8 +120,7 @@ test.describe("rates, rights and proof in the demo", () => {
     await expect(rights.getByRole("heading", { name: reminder })).toBeVisible();
     await noOverflow(page);
     await noAxeViolations(page);
-    // One find is open at a time; its details open this one, and its button is the card's only one for it.
-    await rights.getByRole("button", { name: `Details: ${reminder}` }).click();
+    // One find is open at a time, and its button is the card's only one for it.
     await rights.getByRole("link", { name: `Draft renewal: ${reminder}` }).click();
     // A first visit to the conversation route can still be compiling on a development server.
     await page.waitForURL(/\/thread\//, { timeout: 60_000 });
@@ -131,9 +135,8 @@ test.describe("rates, rights and proof in the demo", () => {
     await expect(page).not.toHaveURL(/usage=/);
 
     await page.goto("/");
-    // Done sits with the details, beside the evidence, and comes with Undo.
+    // Done sits beside Draft renewal, and comes with Undo.
     const done = await usageFind(page, reminder);
-    await done.getByRole("button", { name: `Details: ${reminder}` }).click();
     await done.getByRole("button", { name: `Done: ${reminder}` }).click();
     await expect(page.getByRole("status").filter({ hasText: "Today won't remind you about these usage rights again." }).getByRole("button", { name: "Undo" })).toBeVisible();
     // GlowTonic's ad rights also end soon in the demo, so only TeaLeaf's reminder must be gone.
@@ -151,7 +154,8 @@ test.describe("rates, rights and proof in the demo", () => {
     await page.goto("/thread/t-kesar");
     await expect(page.getByRole("heading", { level: 1, name: /Kesar/ })).toBeVisible({ timeout: 30_000 });
     const warning = page.getByRole("note").filter({ hasText: "You agreed to exclusivity" });
-    await expect(warning).toHaveText(`You agreed to exclusivity with @tealeaf.co until ${dayText(20)}: ‘No other tea brands’. Check this brand doesn't compete.`);
+    // What to do first, then why (Inbox guide 08): the bold line leads.
+    await expect(warning).toHaveText(`Check this brand doesn't compete. You agreed to exclusivity with @tealeaf.co until ${dayText(20)}: ‘No other tea brands’.`);
     await noOverflow(page);
     await noAxeViolations(page);
 
@@ -183,8 +187,7 @@ test.describe("rates, rights and proof in the demo", () => {
 
     // A week after posting, Today asks for the numbers and opens the deal's posts.
     await page.goto("/");
-    const results = await usageFind(page, /Add results for 1 reel for TeaLeaf/);
-    await results.getByRole("button", { name: /^Details: Add results for 1 reel for TeaLeaf/ }).click();
+    const results = await usageFind(page, "Add results for 1 reel for TeaLeaf");
     const due = results.getByRole("button", { name: "Add results for 1 reel for TeaLeaf", exact: true });
     await expect(due).toBeVisible();
     await due.click();

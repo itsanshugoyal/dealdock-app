@@ -40,7 +40,8 @@ test.describe("redesign v2 in the demo", () => {
     const text = (word: string) => card.getByText(word, { exact: true }).locator("visible=true");
     await expect(text("They want")).toBeVisible();
     await expect(text("Your reply asks")).toBeVisible();
-    await expect(card.getByText("Closest on your rate card")).toBeVisible();
+    // A phone says it in one line ("Closest · …"); a desk has the column.
+    await expect(text(testInfo.project.name === "mobile" ? "Closest" : "Closest on your rate card")).toBeVisible();
     // Kesar & Clay hasn't had a reply yet and the pinned rule says never to quote first: the draft keeps the rule, and the card offers to quote anyway.
     if (testInfo.project.name !== "mobile") await expect(page.getByText(/^Kept your rule: never quote prices/)).toHaveCount(1);
     await expect(card.getByRole("button", { name: "Quote anyway" })).toBeVisible();
@@ -95,7 +96,8 @@ test.describe("redesign v2 in the demo", () => {
     await page.getByRole("button", { name: "Edit draft" }).click();
     await expect(composer).toBeFocused();
     await expect(page.getByRole("group", { name: "Steer the draft" }).getByRole("button", { name: /send/i })).toHaveCount(0);
-    await expect(page.getByText(/^Nothing sends without you/)).toBeVisible();
+    // The hint follows focus; a busy development server can take a while to show it.
+    await expect(page.getByText(/^Nothing sends without you/)).toBeVisible({ timeout: 20_000 });
     // Ctrl+Enter runs the approval: the undo window starts, and Undo keeps the draft.
     await page.keyboard.press("Control+Enter");
     const sending = page.getByRole("status").filter({ hasText: "Sending to @kesarandclay" });

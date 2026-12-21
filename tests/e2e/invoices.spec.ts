@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { openRevenueList, owedConversation, owedMenuItem, owedRow, saleRow } from "./revenue-rows";
 
 // Fictional demo data only: billing details, invoices and payments live in the browser, never against the real API.
 test.describe("invoices in the demo", () => {
@@ -110,15 +111,15 @@ test.describe("invoices in the demo", () => {
 
     // Sent: the next step is the payment.
     await card.getByRole("button", { name: "Mark invoice paid" }).click();
-    const paid = page.getByRole("dialog", { name: "Mark invoice paid" });
-    const received = paid.getByLabel("Received (₹)");
+    // The one Mark paid dialog (Revenue guide 08 · A): what reached the bank, the TDS they held, and the sum worked out.
+    const paid = page.getByRole("dialog", { name: /^Mark ₹29,500 paid\?/ });
+    const received = paid.getByLabel(/^Reached your bank/);
     await expect(received).toHaveValue("29500");
-    await paid.getByText("Received less than this?").click();
-    await paid.getByLabel(/^Tax withheld \(TDS\)/).fill("2500");
+    await paid.getByLabel(/^TDS they held/).fill("2500");
     await expect(received).toHaveValue("27000");
     // GST collected for the government isn't revenue: ₹27,000 + ₹2,500 TDS − ₹4,500 GST.
-    await expect(paid.getByText(/Adds ₹25,000 to your revenue\./)).toBeVisible();
-    await paid.getByRole("button", { name: "Mark invoice paid" }).click();
+    await expect(paid.getByRole("status")).toContainText(/₹25,000 goes into \w+'s revenue\./);
+    await paid.getByRole("button", { name: "Mark paid", exact: true }).click();
     await expect(paid).toBeHidden();
     await expect(advance).toContainText("Paid");
 
@@ -133,11 +134,12 @@ test.describe("invoices in the demo", () => {
     await expect(card.getByRole("button", { name: "Send with a note" })).toBeVisible();
 
     await page.goto("/ledger");
-    const owed = page.getByTestId("owed-row").filter({ hasText: "Founder fitness session" });
-    await expect(owed).toContainText("₹25,000");
+    const owed = owedRow(page, "Founder fitness session");
+    // What the brand owes, GST included: the one amount both the row and the phone card show.
+    await expect(owed).toContainText("₹29,500");
     await expect(owed.getByRole("button", { name: /: The Founders Circle$/ })).toBeVisible();
-    await page.getByRole("tab", { name: /^Sales/ }).click();
-    const sale = page.getByTestId("sale-row").filter({ hasText: number });
+    await openRevenueList(page, /^Sales/);
+    const sale = saleRow(page, number);
     await expect(sale).toContainText("₹25,000");
     await expect(sale).toContainText("The Founders Circle");
     await noOverflow(page);
@@ -157,7 +159,7 @@ test.describe("invoices in the demo", () => {
     await sheet.getByRole("button", { name: "Save deal" }).click();
     await expect(sheet).toBeHidden();
 
-    const row = page.getByTestId("owed-row").filter({ hasText: "Zenith Sports" });
+    const row = owedRow(page, "Zenith Sports");
     await expect(row).toContainText("₹40,000");
     // No conversation to link to; the row opens Revenue's side sheet, whose next step is Create invoice.
     await expect(row.getByRole("link")).toHaveCount(0);
@@ -170,11 +172,13 @@ test.describe("invoices in the demo", () => {
     await create.getByRole("button", { name: "Create invoice" }).click();
     await expect(create).toBeHidden();
     await expect(row).toContainText(/DM-\d{4}-\d{2}-\d{3}/);
-    // Its PDF is the creator's to share.
+    // Its PDF is the creator's to share: Preview invoice shows it, with Download PDF.
+    await owedMenuItem(page, "Zenith Sports", "Preview invoice");
+    const preview = page.getByRole("dialog", { name: /DM-\d{4}-\d{2}-\d{3}/ });
     const download = page.waitForEvent("download");
-    await row.getByRole("button", { name: "More for Zenith Sports" }).click();
-    await page.getByRole("menuitem", { name: "Preview invoice" }).click();
+    await preview.getByRole("button", { name: "Download PDF" }).click();
     expect((await download).suggestedFilename()).toMatch(/^DM-\d{4}-\d{2}-\d{3}\.pdf$/);
+    await page.keyboard.press("Escape");
     await noOverflow(page);
     await noAxeViolations(page);
 
@@ -188,10 +192,9 @@ test.describe("invoices in the demo", () => {
   test("seeded invoices preview like their PDF, and voiding asks first", async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/ledger");
-    await expect(page.getByTestId("owed-row").filter({ hasText: "Winter blend reel + 2 stories" })).toContainText(/\d+ days? late/);
-    // Expo has a conversation; its row's ⋯ opens it, where the deal's card lists its invoices.
-    await page.getByTestId("owed-row").filter({ hasText: "Pune Run Expo" }).first().getByRole("button", { name: "More for Pune Run Expo" }).click();
-    await page.getByRole("menuitem", { name: "Open conversation" }).click();
+    await expect(owedRow(page, "Winter blend reel + 2 stories")).toContainText(/\d+ days? late/);
+    // Expo has a conversation; its row opens it, where the deal's card lists its invoices.
+    await owedConversation(page, "Pune Run Expo");
     await expect(page).toHaveURL(/\/thread\/t-expo/);
     const card = page.getByRole("article", { name: "Expo stage session + 2 reels" });
     const invoices = card.getByRole("list", { name: "Invoices" }).getByRole("button");
@@ -207,7 +210,8 @@ test.describe("invoices in the demo", () => {
     await noOverflow(page);
     await noAxeViolations(page);
     await preview.getByRole("button", { name: "Void invoice" }).click();
-    const confirm = page.getByRole("dialog", { name: "Void this invoice?" });
+    const confirm = page.getByRole("dialog", { name: /^Void invoice DM-\d{4}-\d{2}-\d{3}\?$/ });
+    await expect(confirm).toContainText("The number stays used, because invoice numbers are never reused.");
     await expect(confirm.getByRole("button", { name: "Keep it" })).toBeFocused();
     await confirm.getByRole("button", { name: "Keep it" }).click();
     await expect(confirm).toBeHidden();

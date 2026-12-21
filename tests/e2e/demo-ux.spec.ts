@@ -75,7 +75,7 @@ test.describe("demo product UI regressions", () => {
     await expect(page.getByRole("heading", { name: "Teach DealDock how @diya.moves writes" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Turn on voice learning" })).toBeVisible();
     await page.goto("/thread/t-monsoon");
-    await expect(page.getByText("Writing-style permission is off for @diya.moves.")).toBeVisible();
+    await expect(page.getByText("Writing-style permission is off for @diya.moves")).toBeVisible();
     await expect(page.getByRole("link", { name: "Review writing permissions" })).toHaveAttribute("href", "/voice?account=ig-demo-diya");
     await expect(page.getByRole("button", { name: "Generate draft" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Approve & send" })).toHaveCount(0);
@@ -208,6 +208,9 @@ test.describe("demo product UI regressions", () => {
     if (testInfo.project.name === "mobile") {
       await back.click();
       await expect(page.getByLabel("Search conversations")).toHaveValue("urban");
+      // A search looks through every view (Inbox guide 01); the view comes back once it's cleared.
+      await expect(page).toHaveURL(/[?&]view=followups/);
+      await page.getByLabel("Search conversations").fill("");
       await expect(page.getByRole("tab", { name: /Follow-ups/ })).toHaveAttribute("aria-selected", "true");
       await expect(page.getByRole("button", { name: "Creator: @diya.moves" })).toBeVisible();
     }
@@ -250,7 +253,7 @@ test.describe("demo product UI regressions", () => {
 
   test("Today prioritizes an actionable closing window", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("In talks, your creators' DMs")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Where the money is" })).toContainText("In talks");
     // Tonight: the closing reply in focus, its draft inline, a calm clock. A count beside the title, no carousel dots.
     const tonight = page.getByRole("region", { name: /^Tonight/ });
     await expect(tonight.getByRole("heading", { name: "Reply to Tiffin Theory" })).toBeVisible();
@@ -272,7 +275,7 @@ test.describe("demo product UI regressions", () => {
     await expect(tonight.getByText("Which date, and in person or online?", { exact: false })).toBeVisible();
   });
 
-  test("Docky briefs Today, rests on an empty list and asks for help on Check these", async ({ page }) => {
+  test("Docky briefs Today, rests on an empty list and asks for help on Check", async ({ page }) => {
     await page.goto("/");
     // At most three things, most urgent first, each done right there; the broken connection waits under Up next.
     const tonight = page.getByRole("region", { name: /^Tonight/ });
@@ -294,8 +297,10 @@ test.describe("demo product UI regressions", () => {
     await page.goto("/ledger");
     await expect(page.getByText(/sales? you confirmed/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "This week" })).toHaveCount(0);
+    // Check (Inbox guide 09 · B): one message at a time, Docky's guess first, and nothing is sent from there.
     await page.goto("/review");
-    await expect(page.getByText("I'm not sure about these. Your answer teaches me.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Yes, / }).or(page.getByText("What is it?"))).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/Nothing is sent|nothing is sent/).first()).toBeAttached();
   });
 
   test("a disconnected creator's thread asks for reconnection before replying", async ({ page }) => {
@@ -320,34 +325,39 @@ test.describe("demo product UI regressions", () => {
     // The table on a desk, one card per creator on a phone: only the one on screen has a role.
     await page.getByRole("link", { name: "Revenue for @diya.moves" }).click();
     await expect(page).toHaveURL(/account=ig-demo-diya/);
-    const creator = page.getByLabel("Revenue for");
-    await expect(creator).toHaveValue("ig-demo-diya");
-    const tabs = page.getByRole("tablist", { name: "Month" }).getByRole("tab");
-    await expect(tabs.first()).toBeVisible();
-    await tabs.first().click();
-    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+    const creator = page.getByRole("button", { name: /^Revenue for:/ });
+    await expect(creator).toHaveAccessibleName("Revenue for: @diya.moves");
+    await page.getByRole("button", { name: "Previous month" }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get("month")).toMatch(/^\d{4}-\d{2}$/);
     const scopedUrl = new URL(page.url());
     expect(scopedUrl.searchParams.get("account")).toBe("ig-demo-diya");
     const month = scopedUrl.searchParams.get("month")!;
     await page.reload();
-    await expect(creator).toHaveValue("ig-demo-diya");
-    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
-    const sales = page.locator("#sales li a[href^='/thread/']");
+    await expect(creator).toHaveAccessibleName("Revenue for: @diya.moves");
+    // A past month opens on its sales: a table on a desk, cards on a phone.
+    const sales = page.getByTestId("sale-row").or(page.getByTestId("sale-card")).filter({ visible: true });
     await expect(sales.first()).toBeVisible();
-    const displayed = (await sales.allTextContents()).sort();
+    const rupees = (text: string) => Number(/₹([\d,]+)/.exec(text)![1]!.replaceAll(",", ""));
+    const displayed = (await sales.allInnerTexts()).map(rupees).sort((a, b) => a - b);
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export CSV" }).click();
+    const exportButton = page.getByRole("button", { name: /^Export \w+ CSV$/ });
+    if (!(await exportButton.isVisible())) {
+      await page.getByRole("button", { name: "More Revenue actions" }).click();
+      await page.getByRole("menuitem", { name: /^Export \w+ CSV$/ }).click();
+    } else await exportButton.click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("dealdock-revenue.csv");
+    expect(download.suggestedFilename()).toBe(`dealdock-revenue-${month}.csv`);
     const csv = await readFile((await download.path())!, "utf8");
     const lines = csv.trim().split(/\r?\n/);
-    expect(lines[0]).toBe("date,handle,deal_type,amount_minor,currency,note");
-    const rows = lines.slice(1).map((line) => line.split(","));
-    // CSV protects spreadsheet users from formula-like values such as @handles.
-    expect(rows.map((row) => row[1]).sort()).toEqual(displayed.map((handle) => `'${handle}`).sort());
-    for (const row of rows) expect(row[0]).toMatch(new RegExp(`^${month}-`));
-    await creator.selectOption("");
+    expect(lines[0]).toBe("date,brand_or_client,creator,type,for,invoice,fee_inr,tds_inr");
+    const rows = lines.slice(1).map((line) => [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((cell) => cell[1] ?? cell[2]!));
+    expect(rows.map((row) => Number(row[6])).sort((a, b) => a - b)).toEqual(displayed);
+    for (const row of rows) {
+      expect(row[0]).toMatch(new RegExp(`^${month}-`));
+      expect(row[2]).toBe("diya.moves");
+    }
+    await creator.click();
+    await page.getByRole("menuitemradio", { name: "All creators" }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get("account")).toBeNull();
     expect(new URL(page.url()).searchParams.get("month")).toBe(month);
   });
@@ -370,37 +380,39 @@ test.describe("demo product UI regressions", () => {
     }
   });
 
+  // Check says where you are as "1 of 5" (Inbox guide 09 · B): on a desk beside its progress bar, on a phone in its header.
+  const where = (page: import("@playwright/test").Page) => page.getByText(/^\d+ of \d+( · nothing is sent)?$/).first();
+
   test("skipping review cards preserves the queue and advances focus", async ({ page }) => {
     await page.goto("/review");
-    const status = page.getByRole("status").filter({ hasText: "to check" });
-    await expect(status).toHaveText("0 sorted · 5 to check");
     const heading = page.locator("article h2");
+    await expect(heading).toBeVisible({ timeout: 30_000 });
+    await expect(where(page)).toHaveText(/^1 of \d+/);
+    const total = Number((await where(page).innerText()).match(/of (\d+)/)![1]);
     const first = await heading.innerText();
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < total; i++) {
       await page.getByRole("button", { name: "Not sure, skip" }).click();
-      await expect(status).toHaveText("0 sorted · 5 to check");
-      if (i < 4) await expect(heading).toBeFocused();
+      if (i < total - 1) await expect(heading).toBeFocused();
     }
-    await expect(page.getByRole("heading", { name: "Left for later." })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Left for later." })).toBeFocused();
-    await expect(page.getByText("5 skipped messages still need a decision.", { exact: false })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "All sorted." })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Left for later" })).toBeFocused();
+    await expect(page.getByText(`${total} skipped messages still need a decision.`, { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "All sorted" })).toHaveCount(0);
     await page.getByRole("button", { name: "Review skipped" }).click();
     await expect(heading).toHaveText(first);
     await expect(heading).toBeFocused();
-    await expect(status).toHaveText("0 sorted · 5 to check");
+    await expect(where(page)).toHaveText(/^1 of \d+/);
   });
 
   test("undo restores a review decision to the queue", async ({ page }) => {
     await page.goto("/review");
-    const status = page.getByRole("status").filter({ hasText: "to check" });
-    await expect(status).toHaveText("0 sorted · 5 to check");
     const heading = page.locator("article h2");
+    await expect(heading).toBeVisible({ timeout: 30_000 });
+    await expect(where(page)).toHaveText(/^1 of \d+/);
     const first = await heading.innerText();
     await page.getByRole("button", { name: /^Yes, / }).click();
-    await expect(status).toHaveText("1 sorted · 4 to check");
+    await expect(where(page)).toHaveText(/^2 of \d+/);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect(status).toHaveText("0 sorted · 5 to check");
+    await expect(where(page)).toHaveText(/^1 of \d+/);
     await expect(heading).toHaveText(first);
     await expect(heading).toBeFocused();
   });

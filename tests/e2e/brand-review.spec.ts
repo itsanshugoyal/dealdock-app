@@ -93,10 +93,11 @@ test.describe("brand review in the demo", () => {
     await expect(finds.getByRole("heading", { name: /things? I found/ })).toBeVisible({ timeout: 30_000 });
     const seeAll = finds.getByRole("button", { name: "See all" });
     if (await seeAll.count()) await seeAll.click();
+    // One find is open at a time (guide 06 · A); the answer opens from its line when another one is open.
     const answer = finds.getByRole("article", { name: /Meera approved Reel 2/ });
+    if (!(await answer.count())) await finds.getByRole("button", { name: /^Open: Meera approved Reel 2/ }).click();
     await expect(answer).toContainText("Ready to post");
-    await answer.getByRole("button", { name: /^Details: Meera approved Reel 2/ }).click();
-    await expect(answer.getByRole("link", { name: /^Open deal: Meera approved Reel 2/ })).toHaveAttribute("href", "/deals/deal-expo");
+    await expect(answer.getByRole("link", { name: "Open the deal with Pune Run Expo" })).toHaveAttribute("href", "/deals/deal-expo");
     await noOverflow(page);
     await noAxeViolations(page);
   });

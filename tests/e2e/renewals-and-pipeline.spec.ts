@@ -84,7 +84,7 @@ test.describe("renewals and the coach pipeline in the demo", () => {
     await page.goto("/thread/t-sana");
     await afterNavigation(page.getByText("Paid ₹24,000 through Razorpay")).toBeVisible();
     await expect(page.getByRole("button", { name: "Stage: Paid" })).toBeVisible();
-    await page.getByRole("button", { name: "Record the sale" }).click();
+    await page.getByRole("button", { name: "Record ₹24,000 sale" }).click();
     const sheet = page.getByRole("dialog", { name: "Record a deal" });
     await expect(sheet.getByText("Paid ₹24,000 through Razorpay by Sana Qureshi. Check it, then save to add it to your revenue.")).toBeVisible();
     await expect(sheet.getByLabel("Amount (₹)")).toHaveValue("24000");

@@ -55,12 +55,17 @@ test.describe("comment leads in the demo", () => {
     await expect(seeAll).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
     await seeAll.click();
     await expect(finds.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+    // One row per comment reply (Today guide 06 · C), each opening its own lead in Comments.
     const drafted = finds.getByRole("list", { name: "Drafted for you" });
-    await expect(drafted).toContainText("4 PRICE comment replies");
-    await expect(drafted).toContainText("Each waits for your send.");
+    await expect(drafted.locator('[data-drafted="comment"]')).toHaveCount(4);
+    await expect(drafted).toContainText("commented PRICE");
+    await expect(drafted).toContainText("private reply drafted");
     await noAxeViolations(page);
-    await drafted.getByRole("link", { name: "Review 4 PRICE comment replies" }).click();
-    await expect(page).toHaveURL(/\/inbox\?view=comments/);
+    const first = drafted.getByRole("link", { name: /^Review the reply to @/ }).first();
+    await expect(first).toHaveAttribute("href", /^\/inbox\?view=comments&lead=/);
+    await first.click();
+    await expect(page).toHaveURL(/\/inbox\?view=comments&lead=/);
+    await page.goto("/inbox?view=comments");
 
     const tab = page.getByRole("tab", { name: "Comments 4" });
     await expect(tab).toHaveAttribute("aria-selected", "true");
@@ -76,7 +81,8 @@ test.describe("comment leads in the demo", () => {
     await expect(page).toHaveURL(/lead=cl-sana/);
     await expect(sana).toHaveAttribute("aria-current", "true");
     const pane = page.getByRole("article", { name: "Comment from @sana.runs" });
-    await expect(pane.getByText(/to reply privately/)).toBeVisible();
+    // A phone has room for the short form under the name ("3 hours left"); a desk shows the chip.
+    await expect(pane.getByText(isMobile ? /hours? left/ : /to reply privately/)).toBeVisible();
     await expect(pane.getByRole("link", { name: /Open post/ })).toHaveAttribute("href", /^https:\/\/www\.instagram\.com\//);
     const reply = page.getByRole("textbox", { name: "Private reply to @sana.runs" });
     await expect(reply).toHaveValue(/Strength Basics cohort is ₹7,999/);
@@ -95,7 +101,8 @@ test.describe("comment leads in the demo", () => {
     await page.getByRole("button", { name: "Approve & send privately" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Sending to @sana.runs" })).toBeVisible();
     await expect(page.getByText("Private reply sent to @sana.runs.")).toBeVisible({ timeout: 15_000 });
-    await expect(pane.getByText("Sent. If they reply, the conversation appears in your inbox.")).toBeVisible();
+    // What happens next, in one line (Inbox guide 09 · A2).
+    await expect(pane.getByText(/Sent privately to @sana\.runs\..*If they write back, the conversation moves to Needs you\./)).toBeVisible();
     await expect(pane.getByText("Heyy Sana! The cohort is ₹7,999 and starts 1 Dec", { exact: false })).toBeVisible();
     if (isMobile) {
       // A phone shows the comment on its own screen; the list is one tap back. The rest is covered on the desk.

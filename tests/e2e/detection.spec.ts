@@ -31,6 +31,22 @@ test.describe("posts and payments Docky noticed, in the demo", () => {
     if (await seeAll.count()) await seeAll.click();
     return finds.locator(`[data-find="${kind}"]`);
   }
+  /**
+   * Today's finds (guide 06 · A): one find open in the peach card, the others as lines. Opens the find of this kind
+   * (and with this text) from its line when another one is open, and returns the open card.
+   */
+  async function openFind(page: Page, kind: string, text: string | RegExp) {
+    const finds = page.locator("#finds");
+    await expect(finds.getByRole("heading", { name: /things? I found/ })).toBeVisible({ timeout: 30_000 });
+    const open = finds.locator(`article[data-find="${kind}"]`).filter({ hasText: text });
+    if (!(await open.count())) {
+      const seeAll = finds.getByRole("button", { name: /^See all/ });
+      if ((await seeAll.count()) && (await seeAll.getAttribute("aria-expanded")) === "false") await seeAll.click();
+      await finds.locator(`li[data-find="${kind}"]`).filter({ hasText: text }).getByRole("button", { name: /^Open: / }).click();
+    }
+    await expect(open).toBeVisible();
+    return open;
+  }
 
   test("with the flags off, Today and the deal ask nothing", async ({ page }) => {
     await previews(page, { dealsWorkspace: true });
@@ -48,14 +64,9 @@ test.describe("posts and payments Docky noticed, in the demo", () => {
   test("a yes on Today sets the reels live and ticks what the caption shows", async ({ page }) => {
     await previews(page, { dealsWorkspace: true, postDetection: true });
     await page.goto("/");
-    const posts = await find(page, "post");
-    await expect(posts).toContainText("Is this Reel 2 for Pune Run Expo?", { timeout: 30_000 });
-    // The chevron opens the caption and exactly what a yes changes; nothing changes before it.
-    const details = posts.getByRole("button", { name: /^Details: Is this Reel 2/ });
-    await expect(details).toHaveAttribute("aria-expanded", "false");
-    await details.click();
-    await expect(details).toHaveAttribute("aria-expanded", "true");
-    await expect(posts.getByRole("region", { name: /^Details: / })).toContainText("Will update");
+    const posts = await openFind(page, "post", "Is this Reel 2 for Pune Run Expo?");
+    // The open find quotes the caption and shows exactly what a yes changes; nothing changes before it.
+    await expect(posts.locator("dl")).toBeVisible();
     await expect(posts.getByRole("link", { name: /^View post on Instagram/ })).toHaveAttribute("href", "https://www.instagram.com/reel/DEMOEXPO1/");
     await noAxeViolations(page);
     await noOverflow(page);
@@ -97,11 +108,11 @@ test.describe("posts and payments Docky noticed, in the demo", () => {
   test("a bank alert on Today opens Mark invoice paid for the balance", async ({ page }) => {
     await previews(page, { dealsWorkspace: true, paymentDetection: true });
     await page.goto("/");
-    const paid = (await find(page, "payment")).filter({ hasText: "Pune Run Expo" });
-    await expect(paid).toContainText("₹66,080 from Pune Run Expo looks paid", { timeout: 30_000 });
+    const paid = await openFind(page, "payment", "₹66,080 from Pune Run Expo looks paid");
     // Money moves: the change is shown in green before anything is applied.
-    await paid.getByRole("button", { name: /^Details: / }).click();
-    await expect(paid.getByRole("region", { name: /^Details: / })).toContainText("Owed to you");
+    await expect(paid.locator("dl")).toContainText("Marks paid");
+    // Revenue counts the fee only: ₹66,080 with GST is a ₹56,000 fee.
+    await expect(paid.locator("dl")).toContainText("the ₹56,000 fee");
     await noAxeViolations(page);
     await noOverflow(page);
     await paid.getByRole("button", { name: "Mark paid: Pune Run Expo" }).click();
@@ -158,14 +169,13 @@ test.describe("posts and payments Docky noticed, in the demo", () => {
     // The terms say 50% before the session, so Docky already offers the advance invoice.
     const advance = await find(page, "invoice");
     await expect(advance).toContainText("Invoice the 50% advance · The Founders Circle");
-    // Today's week lists the session; its one-tap step lives on Deals.
-    await expect(page.getByRole("link", { name: /Session/ }).first()).toHaveAttribute("href", /\/deals\/deal-founders/);
+    // Today's week lists the session, or first its late outline (the session is on a Saturday, so early in the week it's
+    // under "more this week on Deals"); the one-tap step lives on Deals.
+    await expect(page.getByRole("region", { name: "This week" }).getByRole("link", { name: /session/i }).first()).toHaveAttribute("href", /\/deals\/deal-founders/);
     await page.goto("/deals/deal-founders");
     await page.getByTestId("next-up-row").getByRole("button", { name: "Mark done" }).first().click();
     await page.goto("/");
-    const ready = await find(page, "invoice");
-    await expect(ready).toContainText("The Founders Circle");
-    await ready.getByRole("button", { name: /^Details: / }).click();
+    const ready = await openFind(page, "invoice", "The Founders Circle");
     await ready.getByRole("button", { name: "Create invoice: The Founders Circle" }).click();
     await expect(page.getByRole("dialog", { name: /invoice/i })).toBeVisible();
     await noOverflow(page);

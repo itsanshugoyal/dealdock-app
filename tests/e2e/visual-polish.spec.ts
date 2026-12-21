@@ -162,7 +162,9 @@ test.describe("demo visual polish regressions", () => {
   test("the check view starts sorting in the selected creator's scope", async ({ page }) => {
     await page.goto("/inbox?account=ig-demo-diya");
     await page.getByRole("tab", { name: "Check 5" }).click();
-    const review = page.getByRole("link", { name: /Sort them one at a time/ });
+    // "Sort them one at a time" heads the Check view, with Start beside it (Inbox guide 05).
+    await expect(page.getByText("Sort them one at a time")).toBeVisible();
+    const review = page.getByRole("link", { name: "Start", exact: true });
     await expect(review).toHaveAttribute("href", "/review?account=ig-demo-diya");
     await review.click();
     await expect(page).toHaveURL(/\/review\?account=ig-demo-diya$/);
@@ -197,7 +199,7 @@ test.describe("demo visual polish regressions", () => {
     { name: "offers", path: "/offers" },
     { name: "roster", path: "/roster" },
     { name: "ledger", path: "/ledger" },
-    { name: "voice", path: "/voice" },
+    { name: "voice", path: "/voice#how" },
     { name: "review", path: "/review" },
     { name: "activity", path: "/activity" },
     { name: "settings", path: "/settings" },
@@ -221,8 +223,8 @@ test.describe("demo visual polish regressions", () => {
         if (screen.name === "roster") await expect(page.getByRole("link", { name: "Revenue for @diya.moves" })).toBeVisible();
         if (screen.name === "ledger") await expect(page.getByText(/sales? you confirmed/)).toBeVisible();
         if (screen.name === "voice") {
-          await expect(page.getByText("Sent with DealDock", { exact: true })).toBeVisible();
-          await page.getByText("Fine-tune writing style", { exact: true }).click();
+          // Studio's Workbench: the score on the left (Knows on a phone), How you write opened from the address.
+          await expect(page.getByRole("heading", { name: "How you write" })).toBeVisible();
           const scopes = page.getByRole("group", { name: "Measured for" });
           await expect(scopes).toBeVisible();
           for (const chip of await scopes.getByRole("button").all()) {

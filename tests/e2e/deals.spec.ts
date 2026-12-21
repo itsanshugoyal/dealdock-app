@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { openRevenueList, owedMenuItem, owedRow, saleRow } from "./revenue-rows";
 
 // Fictional demo data only: deals are recorded, drafted and paid in the browser, never against the real API.
 test.describe("deals in the demo", () => {
@@ -52,22 +53,21 @@ test.describe("deals in the demo", () => {
 
     await page.goto("/ledger");
     // Revenue names the deal by the brand, as Today and the deal page do. Not invoiced yet, so Mark paid waits in ⋯.
-    const kesar = page.getByTestId("owed-row").filter({ hasText: "Kesar & Clay" });
+    const kesar = owedRow(page, "Kesar & Clay");
     await expect(kesar).toBeVisible();
-    await kesar.getByRole("button", { name: "More for Kesar & Clay" }).click();
-    await page.getByRole("menuitem", { name: "Mark paid… without an invoice" }).click();
-    const paid = page.getByRole("dialog", { name: "Mark paid" });
-    const received = paid.getByLabel("Received (₹)");
+    await owedMenuItem(page, "Kesar & Clay", "Mark paid… without an invoice");
+    // The one Mark paid dialog (Revenue guide 08 · A4): a fee with no invoice is recorded as a sale.
+    const paid = page.getByRole("dialog", { name: /^Mark ₹1,20,000 paid\?/ });
+    const received = paid.getByLabel(/^Reached your bank/);
     await expect(received).toHaveValue("120000");
-    await paid.getByText("Received less than this?").click();
-    await paid.getByLabel(/^Tax withheld \(TDS\)/).fill("12000");
+    await paid.getByLabel(/^TDS they held/).fill("12000");
     await expect(received).toHaveValue("108000");
-    await expect(paid.getByText("Adds ₹1,20,000 to your revenue.")).toBeVisible();
+    await expect(paid.getByRole("status")).toContainText("₹1,08,000 + ₹12,000 TDS = ₹1,20,000, the whole fee. It's recorded as a sale; no invoice is made.");
     await paid.getByRole("button", { name: "Mark paid", exact: true }).click();
     await expect(paid).toBeHidden();
     await expect(kesar).toHaveCount(0);
-    await page.getByRole("tab", { name: /^Sales/ }).click();
-    const sale = page.getByTestId("sale-row").filter({ hasText: "Kesar & Clay" });
+    await openRevenueList(page, /^Sales/);
+    const sale = saleRow(page, "Kesar & Clay");
     await expect(sale).toContainText("₹1,20,000");
     await noOverflow(page);
     await noAxeViolations(page);
@@ -76,7 +76,7 @@ test.describe("deals in the demo", () => {
   test("an overdue deal's Remind puts a payment reminder in the composer", async ({ page }) => {
     test.setTimeout(90_000);
     await page.goto("/ledger");
-    const tea = page.getByTestId("owed-row").filter({ hasText: "TeaLeaf" });
+    const tea = owedRow(page, "TeaLeaf");
     await expect(tea).toContainText(/\d+ days? late/);
     // Remind drafts the reminder in TeaLeaf's conversation; nothing sends from Revenue.
     await tea.getByRole("button", { name: /^Remind: TeaLeaf/ }).click();
@@ -116,8 +116,13 @@ test.describe("deals in the demo", () => {
     await page.getByLabel("Find a deal").fill("tealeaf");
     await expect(page.getByTestId("deal-row")).toHaveCount(1);
     await page.getByLabel("Find a deal").fill("nothing matches this");
-    await expect(page.getByText(/No deals match/)).toBeVisible();
-    await page.getByLabel("Find a deal").fill("");
+    await expect(page.getByText(/No deal matches/)).toBeVisible();
+    // A brand still in talks is a conversation (guide 04 · C2): the empty state names it and opens it.
+    await page.getByLabel("Find a deal").fill("brightleaf");
+    await expect(page.getByText(/Brightleaf Ayurveda is still a conversation/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open the conversation" })).toHaveAttribute("href", /^\/thread\//);
+    await page.getByRole("button", { name: "Clear search" }).last().click();
+    await expect(page.getByLabel("Find a deal")).toHaveValue("");
     await page.getByRole("button", { name: "Filter" }).click();
     await page.getByRole("radio", { name: "Payment late" }).click();
     await expect(page.getByTestId("deal-row")).toHaveCount(1);
@@ -210,7 +215,8 @@ test.describe("deals in the demo", () => {
     await page.getByRole("menuitem", { name: "Mark paid…" }).click();
     const dialog = page.getByRole("dialog", { name: /^Mark ₹66,080 paid\?/ });
     await dialog.getByLabel(/^Reached your bank/).fill("30000");
-    await dialog.getByRole("button", { name: "Save ₹30,000" }).click();
+    await expect(dialog.getByRole("radio", { name: /^Record ₹30,000 and keep ₹36,080 owed/ })).toBeChecked();
+    await dialog.getByRole("button", { name: "Record ₹30,000" }).click();
     await expect(dialog).toBeHidden();
     await expect(row).toContainText("₹36,080 still owed");
     await noOverflow(page);
@@ -221,6 +227,120 @@ test.describe("deals in the demo", () => {
   async function dealsOn(page: Page, extra: Record<string, boolean> = {}) {
     await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify({ dealsWorkspace: true, brandReview: true, postDetection: true, paymentDetection: true, ...extra }));
   }
+
+  test("a cancelled deal keeps what happened, asks for nothing and offers a pitch (07 · B12)", async ({ page }) => {
+    test.setTimeout(120_000);
+    await dealsOn(page);
+    await page.goto("/deals/deal-kiwi");
+    await expect(page.getByRole("heading", { level: 1, name: "Kiwi Bottles" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("deal-cancelled")).toContainText("“Brand paused the launch and may return in spring.” (only you see this)");
+    const next = page.getByTestId("next-up-row");
+    await expect(next).toHaveCount(1);
+    await expect(next).toContainText("CANCELLED");
+    await expect(next).toContainText("Nothing to do on this deal");
+    await expect(next.getByRole("button", { name: "Pitch again" })).toBeVisible();
+    // The reel that never went live reads "Dropped"; nothing invites sharing a draft or adding a piece.
+    await expect(page.getByRole("group", { name: "Pieces" }).getByRole("button", { name: /Dropped · deal cancelled/ })).toBeVisible();
+    await expect(page.getByText(/Dropped when the deal was cancelled/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Paste a link" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add a piece" })).toHaveCount(0);
+    await noOverflow(page);
+    await noAxeViolations(page);
+  });
+
+  test("cancelling a deal says what happens to its invoice, keeps a private reason, and leaves the deal readable (05 · C4)", async ({ page }) => {
+    test.setTimeout(120_000);
+    await dealsOn(page);
+    await page.goto("/deals/deal-expo");
+    await expect(page.getByRole("heading", { level: 1, name: /Pune Run Expo/ })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "More actions for Pune Run Expo" }).click();
+    await page.getByRole("menuitem", { name: "Cancel deal" }).click();
+    const dialog = page.getByRole("dialog", { name: "Cancel the Pune Run Expo deal?" });
+    await expect(dialog).toContainText("What's paid stays paid. Nothing is sent to Pune Run Expo.");
+    // Voiding is what happens unless the person says the brand still owes it.
+    await expect(dialog.getByRole("radio", { name: /^Void the unpaid invoice/ })).toBeChecked();
+    await expect(dialog).toContainText(/DM-\d{4}-\d{2}-\d{3} · ₹66,080 becomes void; its number stays used/);
+    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+    await noAxeViolations(page);
+    await dialog.getByLabel("Why? (only you see this)").fill("They moved the expo to March");
+    await dialog.getByRole("button", { name: "Cancel deal" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("Deal cancelled. It's under Cancelled on Deals, with its history.")).toBeVisible();
+    await expect(page.getByTestId("deal-cancelled")).toContainText("“They moved the expo to March” (only you see this)");
+    await expect(page.getByTestId("next-up-row")).toContainText("Nothing to do on this deal");
+  });
+
+  test("a cancelled deal can keep its invoice open, and it stays owed until it's paid", async ({ page }) => {
+    test.setTimeout(120_000);
+    await dealsOn(page);
+    await page.goto("/deals/deal-expo");
+    await expect(page.getByRole("heading", { level: 1, name: /Pune Run Expo/ })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "More actions for Pune Run Expo" }).click();
+    await page.getByRole("menuitem", { name: "Cancel deal" }).click();
+    const dialog = page.getByRole("dialog", { name: "Cancel the Pune Run Expo deal?" });
+    await dialog.getByRole("radio", { name: /^Keep it open/ }).check();
+    await dialog.getByRole("button", { name: "Cancel deal" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("Deal cancelled. Its invoice stays in Owed to you until it's paid.")).toBeVisible();
+    await expect(page.getByTestId("deal-cancelled")).toBeVisible();
+    const row = page.getByTestId("invoice-row").filter({ hasText: "DM-2026-27-003" });
+    await expect(row).not.toContainText("Void");
+    await noOverflow(page);
+    await noAxeViolations(page);
+    // Revenue still asks for it.
+    await page.goto("/ledger");
+    await expect(owedRow(page, "Pune Run Expo")).toBeVisible();
+  });
+
+  test("a deal's own link is copied from its menu", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await dealsOn(page);
+    await page.goto("/deals/deal-expo");
+    await expect(page.getByRole("heading", { level: 1, name: /Pune Run Expo/ })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "More actions for Pune Run Expo" }).click();
+    await page.getByRole("menuitem", { name: "Copy deal link" }).click();
+    await expect(page.getByText("Deal link copied. It opens for people in your workspace.")).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/deals\/deal-expo$/);
+  });
+
+  test("an invoice's private link opens it without signing in, and stops when it's turned off", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await dealsOn(page, { invoiceLinks: true });
+    await page.goto("/deals/deal-expo");
+    const row = page.getByTestId("invoice-row").filter({ hasText: "DM-2026-27-003" });
+    const more = row.getByRole("button", { name: "More actions for DM-2026-27-003" });
+    await expect(more).toBeVisible({ timeout: 30_000 });
+    await more.click();
+    // Nothing to turn off until there is a link.
+    await expect(page.getByRole("menuitem", { name: "Turn off invoice link" })).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "Copy invoice link" }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/invoice\/[\w-]+$/);
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+
+    await page.goto(link);
+    await expect(page.getByRole("heading", { level: 1, name: "Invoice DM-2026-27-003" })).toBeVisible({ timeout: 30_000 });
+    // The brand's page: no app around it, nothing of the creator's other deals.
+    await expect(page.getByRole("link", { name: "Inbox" })).toHaveCount(0);
+    await noOverflow(page);
+    await noAxeViolations(page);
+
+    await page.goto("/deals/deal-expo");
+    await more.click();
+    await page.getByRole("menuitem", { name: "Turn off invoice link" }).click();
+    await expect(page.getByText("Invoice link turned off. The old link no longer opens.")).toBeVisible();
+    await page.goto(link);
+    await expect(page.getByRole("heading", { level: 1, name: "This invoice isn't available." })).toBeVisible({ timeout: 30_000 });
+  });
+
+  test("with invoice links off, nothing offers one", async ({ page }) => {
+    await dealsOn(page);
+    await page.goto("/deals/deal-expo");
+    const row = page.getByTestId("invoice-row").filter({ hasText: "DM-2026-27-003" });
+    await row.getByRole("button", { name: "More actions for DM-2026-27-003" }).click({ timeout: 30_000 });
+    await expect(page.getByRole("menuitem", { name: "Mark paid…" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /invoice link/ })).toHaveCount(0);
+  });
 
   test("a deal on a 360 px phone: one column in the guide's order, Docky in one line, a bar for the piece's action", async ({ page }) => {
     test.setTimeout(150_000);
@@ -264,7 +384,8 @@ test.describe("deals in the demo", () => {
     await page.goto("/deals/deal-expo");
     await expect(page.getByRole("heading", { level: 1, name: /Pune Run Expo|punerunexpo/i })).toBeVisible({ timeout: 30_000 });
     const switcher = page.getByRole("group", { name: "Pieces" });
-    const [first, second] = [switcher.getByRole("button", { name: /^Stage session/ }), switcher.getByRole("button", { name: /^Reel 1/ })];
+    // The switcher puts the piece that needs the brand first and a done one last (guide 06 · 4), so Reel 2 leads and the stage session ends the row.
+    const [first, second] = [switcher.getByRole("button", { name: /^Reel 2/ }), switcher.getByRole("button", { name: /^Reel 1/ })];
     await first.click();
     await expect(first).toHaveAttribute("aria-pressed", "true");
     await first.press("ArrowRight");
