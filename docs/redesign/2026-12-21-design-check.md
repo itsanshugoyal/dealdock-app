@@ -149,6 +149,17 @@ Final runs on 22 December, on the code as committed:
 | Unit tests | 1,786 passed, 103 skipped, 0 failed |
 | Type checks (web, api, worker, core, db, ai) and boundary lint | clean |
 
+**After merging main (22 December, 41 commits: voice rebuild, speaking-voice gates, billing claim sweep, flags hidden until loaded, Clerk refresh, Sentry and PostHog, the front page):**
+
+| Check | Result |
+|---|---|
+| Demo browser suite, Chromium (desk) | 151 passed, 6 skipped, 0 failed |
+| Demo browser suite, Pixel 7 (phone) | 130 passed, 27 skipped, 0 failed |
+| Unit tests | 1,849 passed, 114 skipped, 0 failed |
+| Type checks (web, api, worker, core, db, ai) and boundary lint | clean |
+
+The browser runs used Turbopack with main's Sentry build wrapper left out on the test laptop only, because Turbopack's link for that wrapper can't be created on its D: drive (Windows error 1392). Vercel builds keep the wrapper; nothing in the demo suite touches Sentry. The workspace export and the deletion drill now also cover brand reviews, post suggestions, deal notes and invoice payments, and the creators' Instagram profile is in the export.
+
 Earlier full runs had failed on timing (fixed by waiting for the right state) and on the time-zone bug noted under §4 Deals (it showed only between midnight and 5:30 am in India).
 
 ## 11. Still to do

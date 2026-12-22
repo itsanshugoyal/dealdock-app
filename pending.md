@@ -1,6 +1,6 @@
 # Pending (not blocking launch)
 
-Launch blockers are in [launch-pending.md](launch-pending.md). This file holds what is optional, comes later, or waits on a trigger. Updated 12 December 2026. The full history up to 7 December is in git (`git log -p pending.md`).
+Launch blockers are in [launch-pending.md](launch-pending.md). This file holds what is optional, comes later, or waits on a trigger. Updated 22 December 2026. The full history up to 7 December is in git (`git log -p pending.md`).
 
 ## Reviews: not needed for the pilot, each has a trigger
 
@@ -52,17 +52,16 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 ## Engineering
 
 - [ ] **E6** Nightly database dump stored off the host. Needed before real creators if Railway Hobby has no restorable backup.
-- [ ] Stale first-invoice claim sweep that reconciles by `requestKey`. **In review: #20.** Paddle has no client `Idempotency-Key`, so #20 drops the header and finds the transaction by `custom_data.requestKey` instead. Left after merge: check the Razorpay and Paddle lookups against each rail's sandbox once.
-- [ ] Hide flagged UI until flags load (invoice buttons flash before `/dashboard` answers while the flag is off). **In review: #19.**
-- [ ] Clerk: an expired session after Meta's login didn't recover through the server-side handshake. The in-app `/sign-in` covers it. **In review: #21** (logs `x-clerk-auth-reason` on every Clerk redirect, `@clerk/nextjs` 6.39.12). After merge, read that log line the next time it happens.
+- [ ] Stale first-invoice claim sweep that reconciles by `requestKey`. **Merged (#20).** Paddle has no client `Idempotency-Key`, so #20 drops the header and finds the transaction by `custom_data.requestKey` instead. Left: check the Razorpay and Paddle lookups against each rail's sandbox once.
+- [ ] Clerk: an expired session after Meta's login didn't recover through the server-side handshake. The in-app `/sign-in` covers it. **Merged (#21):** logs `x-clerk-auth-reason` on every Clerk redirect, `@clerk/nextjs` 6.39.12. Left: read that log line the next time it happens.
 - [ ] Clerk advisory [GHSA-wpqf-h9rq-rg73](https://github.com/clerk/javascript/security/advisories/GHSA-wpqf-h9rq-rg73) in the API: `@clerk/backend` 1.34.0 is in the affected range, and the fix needs a major bump to 2.x. Only exploitable if the Clerk instance issues OIDC ID tokens (an OAuth application using Clerk as the identity provider), which DealDock doesn't today. Do it before adding one.
 - [ ] Remove each feature flag once its feature is fully live in production (AGENTS.md "Feature flags"). The trigger for each is listed with its item: invoices after the CA sign-off, the `META_*` flags after Meta's reviews.
-- [ ] Previously learned influence after a sample is excluded. **In review: #22** ("Rebuild style" in Voice Studio resets learned rules and the card, and re-measures from the replies kept). Possible follow-up: replay the stored `Draft.editSignals`, so edit habits come back at once instead of with later sends.
+- [ ] Previously learned influence after a sample is excluded. **Merged (#22):** "Rebuild style" in Voice Studio resets learned rules and the card, and re-measures from the replies kept. Possible follow-up: replay the stored `Draft.editSignals`, so edit habits come back at once instead of with later sends.
 - [ ] Hosting files (Dockerfiles, compose, Caddy, backup cron), only if moving to a VPS.
 
 ## Speaking voice (off; all of these before any creator uses it)
 
-The first four are in review as **#23**.
+The first four were merged in **#23**; what's left is under each.
 
 - [ ] **Consent ownership:** map the person authorized to grant writing or speaking consent to the particular creator account. An organization role alone isn't enough. #23 adds `IgAccount.consentSeatId` and enforces it. Left: an in-app way to name that person (today only `setAccountConsentSeat`, with no route or UI). Until then, agency (roster) workspaces can't turn on speaking voice, and their writing consent stays the owner's call.
 - [ ] **Speaking-voice deletion:** keep vendor voice ids until deletion succeeds; use durable, retryable deletion when a voice is replaced or withdrawn. Done in #23. Left: an alert for rows stuck as `provider_unconfigured`, and a voice cloned just before an API crash is never recorded for deletion.
@@ -74,7 +73,7 @@ The first four are in review as **#23**.
 
 - [ ] Time to first useful draft and first confirmed sale, with creators on real phones and networks.
 - [ ] Large-inbox latency and memory; move from full cursor scans to server-filtered incremental lists when needed.
-- [ ] Quiet hours: notifications are suppressed, not deferred, and there's no weekly digest. Check that matches what creators expect.
+- [ ] Quiet hours (11 pm to 8 am in the workspace's time zone, not adjustable): pushes in that window are dropped, not deferred, including a big brand DM and the account-critical checkout notice (`listPushTargets`). A weekly summary push exists. Check that matches what creators expect; the likely fix is one "overnight" push at 8 am.
 - [ ] Learning quality and authorship ambiguity: outbound messages don't identify which person wrote them.
 - [ ] Audio-only review navigation, transcript fallback and expired-media recovery, before promising full incoming-audio support.
 
