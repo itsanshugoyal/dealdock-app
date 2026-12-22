@@ -143,7 +143,7 @@ Organization ─┬─< Seat >── User (Clerk identity)
 
 **Creators (20 December)** — `IgAccount` gains `leaveToMe` (JSONB: topics the creator keeps and their holding line), `brandPage` (JSONB: the posts, free date and brands picked for the public link), `monthlyGoalMinor`, `lookedAfterBySeatId` and a cover (`coverSeatId`, `coverFrom`, `coverTo`). Who looks after a creator is a label, never a permission. **`CreatorNote`** is a note for the team about one creator (`idempotencyKey`, soft-deleted); it is never put in a prompt and never shown to a brand. **`Shortlist`** is a private link for one brand: `token` (192 random bits), `creators` (JSONB: account ids with the first free day, worked out when it was made), `showPrices`, `showNumbers`, `expiresAt` (30 days), `revokedAt`.
 
-**`PushSubscription`** — per seat: Web Push endpoint + keys (VAPID), `notificationPrefs` (high-value DM / nudge due / weekly summary, individually toggleable — PRD §6.8), `quietHours` derived from org timezone.
+**`PushSubscription`** — per seat: Web Push endpoint + keys (VAPID), `notificationPrefs` (high-value DM / nudge due / weekly summary, individually toggleable — PRD §6.8). No quiet hours: pushes go out when they happen; only the weekly summary waits for 08:00–22:59 in the org's time zone.
 
 **`VoiceProfile`** — per IgAccount. `enabled` (creators can turn drafting off, §6.9), `styleCard` (JSONB: greeting, sentence length, formality, signoff, characteristic phrases — assembled from consented sent-DM samples §6.4), `sampleMessageIds`, `refreshedAt`, `version`.
 
@@ -446,7 +446,7 @@ Pilot: ~50 creators × ≤500 DMs/day ≈ 25k messages/day peak — trivially ha
 ### ADR-10 · PWA + Web Push instead of native apps
 **Decision:** Installable PWA with VAPID Web Push (high-value DM alerts, nudge alerts, weekly summary). Contextual permission ask (after first high-value DM seen, never on load).
 **Alternatives rejected:** native iOS/Android apps (PRD §12 out of scope — two more codebases and store-review cycles for a pilot); email-only notifications (too slow for the 24-hour brand reply window that decides deals).
-**Consequence:** Unsupported devices use the in-app inbox and review counts. Weekly push and email digests are deferred; push delivery is best-effort, so nothing critical depends on it. Quiet hours suppress rather than delay notifications.
+**Consequence:** Unsupported devices use the in-app inbox and review counts. Weekly push and email digests are deferred; push delivery is best-effort, so nothing critical depends on it. There are no quiet hours; pushes go out when they happen.
 
 ---
 

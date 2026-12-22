@@ -154,7 +154,7 @@ You need: your tester Instagram account (the one added as Instagram Tester), a *
 
 ### 7. Push notifications on real phones
 
-*You, 20 minutes. Do it between 8am and 11pm: DealDock mutes notifications from 11pm to 8am in your time zone.*
+*You, 20 minutes. Any time of day: notifications go out as things happen, with no quiet hours.*
 
 **iPhone (iOS 16.4 or later):**
 1. Safari → `app.dealdock.io` → sign in.

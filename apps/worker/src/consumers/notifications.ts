@@ -131,8 +131,8 @@ export function startWeeklyDigestScheduler() {
 
 /**
  * Web Push sender (ADR-10): standard VAPID, no Firebase. Dead subscriptions
- * (410/404) are pruned. Quiet hours + per-type toggles applied at target
- * selection (packages/db listPushTargets).
+ * (410/404) are pruned. Per-type toggles are applied at target selection
+ * (packages/db listPushTargets); there are no quiet hours.
  */
 export function startNotificationWorker() {
   const publicKey = process.env.VAPID_PUBLIC_KEY;

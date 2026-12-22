@@ -645,7 +645,7 @@ function NotificationsSection() {
   };
 
   return (
-    <Group id="notifications" title="Notifications" description="Quiet from 11pm to 8am in your time zone.">
+    <Group id="notifications" title="Notifications" description="Sent as it happens, day or night. The weekly summary comes on Monday morning, your time.">
       <Row
         icon={Bell}
         tile={canPush ? "bg-danger" : "bg-ink-3"}

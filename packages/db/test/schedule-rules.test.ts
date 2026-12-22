@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isNudgeDue, isQuietHour, nudgeDueAt, weeklyDigestSlot } from "../src/schedule-rules";
+import { isNudgeDue, isOutsideSummaryHours, nudgeDueAt, weeklyDigestSlot } from "../src/schedule-rules";
 
 const DAY = 86_400_000;
 const t0 = new Date("2026-10-01T10:00:00Z");
@@ -47,13 +47,13 @@ describe("weekly digest slot", () => {
     expect(weeklyDigestSlot(new Date("2026-11-04T06:00:00Z"), "Asia/Kolkata")).toEqual({ isoWeek: "2026-W45" });
   });
 
-  it("defers through quiet hours instead of dropping", () => {
-    // Tuesday 23:30 IST is quiet; Wednesday 08:00 IST is allowed again.
+  it("defers the weekly summary through the night instead of dropping it", () => {
+    // Tuesday 23:30 IST is too late for the summary; Wednesday 08:00 IST is allowed again.
     expect(weeklyDigestSlot(new Date("2026-11-03T18:00:00Z"), "Asia/Kolkata")).toBeNull();
     expect(weeklyDigestSlot(new Date("2026-11-04T02:30:00Z"), "Asia/Kolkata")).toEqual({ isoWeek: "2026-W45" });
   });
 
-  it("quiet hours are 23:00–07:59 local", () => {
-    expect([7, 8, 22, 23].map(isQuietHour)).toEqual([true, false, false, true]);
+  it("the weekly summary waits out 23:00–07:59 local", () => {
+    expect([7, 8, 22, 23].map(isOutsideSummaryHours)).toEqual([true, false, false, true]);
   });
 });

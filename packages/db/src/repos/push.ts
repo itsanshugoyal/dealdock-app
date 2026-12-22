@@ -67,26 +67,11 @@ export type NotifyKind = "high_value" | "nudge" | "weekly_summary" | "billing_ch
 
 /**
  * SYSTEM CONTEXT (notification sender): subscriptions for an org filtered by
- * the notification kind's toggle + the org's quiet hours (PRD §6.8 — pushes
- * respect the org timezone, 8am–11pm).
+ * the notification kind's toggle. There are no quiet hours: creators keep late
+ * hours, so a push goes out whenever its event happens. Only the weekly
+ * summary keeps a daytime slot (schedule-rules.ts).
  */
 export async function listPushTargets(orgId: OrgId, kind: NotifyKind) {
-  const org = await prisma.organization.findUnique({
-    where: { id: orgId },
-    select: { timezone: true },
-  });
-  if (!org) return [];
-
-  // Quiet hours: local hour must be within 8–23.
-  const hour = Number(
-    new Intl.DateTimeFormat("en-US", {
-      hour: "numeric",
-      hour12: false,
-      timeZone: org.timezone,
-    }).format(new Date())
-  );
-  if (hour < 8 || hour >= 23) return [];
-
   const where: Record<string, unknown> = { orgId };
   // A payment a booking or payment tool reported is money arriving: the same switch as big new DMs.
   if (kind === "high_value" || kind === "lead_paid" || kind === "review_answered") where.notifyHighValue = true;

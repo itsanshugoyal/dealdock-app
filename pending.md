@@ -73,7 +73,6 @@ The first four were merged in **#23**; what's left is under each.
 
 - [ ] Time to first useful draft and first confirmed sale, with creators on real phones and networks.
 - [ ] Large-inbox latency and memory; move from full cursor scans to server-filtered incremental lists when needed.
-- [ ] Quiet hours (11 pm to 8 am in the workspace's time zone, not adjustable): pushes in that window are dropped, not deferred, including a big brand DM and the account-critical checkout notice (`listPushTargets`). A weekly summary push exists. Check that matches what creators expect; the likely fix is one "overnight" push at 8 am.
 - [ ] Learning quality and authorship ambiguity: outbound messages don't identify which person wrote them.
 - [ ] Audio-only review navigation, transcript fallback and expired-media recovery, before promising full incoming-audio support.
 
