@@ -5,11 +5,11 @@ Launch blockers are in [launch-pending.md](launch-pending.md). This file holds w
 ## Reviews: not needed for the pilot, each has a trigger
 
 - **Chartered accountant.** Needed before invoices are turned on (`FEATURE_INVOICES_ENABLED` stays `"false"` in production), or before DealDock's own turnover nears ₹20 lakh a year, the GST registration threshold for services. Bring the questions at the end of this file, plus DealDock's own GST position: sole proprietor, not registered for GST, charging Indian creators in INR through Razorpay, and selling through Paddle as merchant of record outside India. After sign-off: set the flag to `"true"`, send one live invoice PDF as an Instagram file message (needs `PUBLIC_API_URL` on https), then remove the flag (see AGENTS.md "Feature flags").
-- **Lawyer.** Needed before public signup, and before 13 May 2027, when most DPDP Rules obligations apply to every data fiduciary (notice, consent, security, breach notice, retention, rights). Also needed before any Indian creator uses speaking voice. Scope: privacy policy and terms (DealDock processes the DMs of creators' contacts on the creator's behalf; the grievance officer and retention periods are already in the policy), Meta's Platform Terms, AI providers handling message text, and the synthetic-audio disclosure rules.
+- **Lawyer.** Needed before public signup, and before 13 May 2027, when most DPDP Rules obligations apply to every data fiduciary (notice, consent, security, breach notice, retention, rights). Also needed before any Indian creator uses speaking voice, and before creators in the EU or UK (through Paddle) use the app, because PostHog records masked sessions and sets an analytics cookie without asking first. Scope: privacy policy and terms (DealDock processes the DMs of creators' contacts on the creator's behalf; the grievance officer and retention periods are already in the policy), Meta's Platform Terms, AI providers handling message text, and the synthetic-audio disclosure rules.
 
 ## Gmail extras
 
-Setup and Google verification are launch items ([launch-pending.md](launch-pending.md#2-gmail)).
+Setup and Google verification are launch items ([launch-pending.md](launch-pending.md#3-gmail)).
 
 - Optional: a Pub/Sub topic with Gmail push permission (`GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_VERIFICATION_TOKEN`), so new mail appears within a minute instead of on the 2-minute poll. The code already handles it; this is setup only, in the Gmail Google Cloud project from launch item 2, so it waits for that project to exist.
 - Ways around the paid CASA assessment, if it's too costly or stalls (recommended, not yet decided: pilot on the free unverified tier, then CASA Tier 2 before the 100-user cap or public signup):
@@ -37,25 +37,23 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 
   Remove the flag once Instagram Login is no longer used.
 
-## Hosting and backups (owner, before real creators)
-
-- **Vercel Pro** on the account that serves `app.dealdock.io`, before the first creator pays: Vercel's free plan forbids commercial use. Set a spend limit at the same time. Steps: [runbook item 15](docs/launch-runbook.md#15-vercel-pro).
-- **Railway backups and a restore drill**, before real creators' data is in production. Check whether Railway Hobby keeps restorable Postgres backups; if it doesn't, E6 (below) is needed first. Steps: [runbook item 16](docs/launch-runbook.md#16-railway-backups-and-restore-drill).
-
 ## Accounts (owner)
 
-- **Two-factor login** on Meta (business portfolio and developer account), Paddle, Doppler (most important: it holds every secret), Vercel, Railway, GitHub, Clerk, Sentry, PostHog, Razorpay, Google and the registrar. Keep the recovery codes in a password manager, and make sure the co-founder can get in.
-- **Domain (A9):** turn on auto-renew and the transfer lock for `dealdock.io` (expires 25 Oct 2027, renews at about ₹7,259).
+Vercel Pro, Railway backups, two-factor login and the domain lock moved to [launch-pending.md](launch-pending.md#2-before-creators-pay-or-their-data-is-stored) on 22 December.
+
 - **Old Vercel project:** disconnect or delete `dealdock-app-web` in `infinitys-projects`, which posts a failing check on every PR. First confirm it doesn't serve `app.dealdock.io`.
 - Optional: a stricter Sentry "every new issue" alert if the high-priority alert proves too quiet.
 
 ## Engineering
 
 - [ ] **E6** Nightly database dump stored off the host. Needed before real creators if Railway Hobby has no restorable backup.
+- [ ] **Root error page.** The web has `error.tsx` but no `global-error.tsx`, so a crash in the root layout shows Next's bare page and never reaches Sentry. Small; worth doing before launch.
+- [ ] **Deliverable reminders** (moved up from Redesign v2 now that Deals is on): a push the day before a draft is due or a post goes live, as a worker notification job. It reminds the creator only and never messages the brand. Deals tracks the dates today, but nobody is reminded.
+- [ ] **Invoice links that end.** Before `invoiceLinks` goes on: turn a link off by itself once its invoice is paid or voided, and give it an end date. Today it lasts until the creator turns it off, and it shows their PAN or GSTIN, address and bank details.
 - [ ] Stale first-invoice claim sweep that reconciles by `requestKey`. **Merged (#20).** Paddle has no client `Idempotency-Key`, so #20 drops the header and finds the transaction by `custom_data.requestKey` instead. Left: check the Razorpay and Paddle lookups against each rail's sandbox once.
 - [ ] Clerk: an expired session after Meta's login didn't recover through the server-side handshake. The in-app `/sign-in` covers it. **Merged (#21):** logs `x-clerk-auth-reason` on every Clerk redirect, `@clerk/nextjs` 6.39.12. Left: read that log line the next time it happens.
 - [ ] Clerk advisory [GHSA-wpqf-h9rq-rg73](https://github.com/clerk/javascript/security/advisories/GHSA-wpqf-h9rq-rg73) in the API: `@clerk/backend` 1.34.0 is in the affected range, and the fix needs a major bump to 2.x. Only exploitable if the Clerk instance issues OIDC ID tokens (an OAuth application using Clerk as the identity provider), which DealDock doesn't today. Do it before adding one.
-- [ ] Remove each feature flag once its feature is fully live in production (AGENTS.md "Feature flags"). The trigger for each is listed with its item: invoices after the CA sign-off, the `META_*` flags after Meta's reviews.
+- [ ] Remove each feature flag once its feature is fully live in production (AGENTS.md "Feature flags"). The trigger for each is listed with its item: invoices after the CA sign-off, the `META_*` flags after Meta's reviews, the 13 redesign flags after their pilot checks (Redesign v2 below).
 - [ ] Previously learned influence after a sample is excluded. **Merged (#22):** "Rebuild style" in Voice Studio resets learned rules and the card, and re-measures from the replies kept. Possible follow-up: replay the stored `Draft.editSignals`, so edit habits come back at once instead of with later sends.
 - [ ] Hosting files (Dockerfiles, compose, Caddy, backup cron), only if moving to a VPS.
 
@@ -65,7 +63,7 @@ The first four were merged in **#23**; what's left is under each.
 
 - [ ] **Consent ownership:** map the person authorized to grant writing or speaking consent to the particular creator account. An organization role alone isn't enough. #23 adds `IgAccount.consentSeatId` and enforces it. Left: an in-app way to name that person (today only `setAccountConsentSeat`, with no route or UI). Until then, agency (roster) workspaces can't turn on speaking voice, and their writing consent stays the owner's call.
 - [ ] **Speaking-voice deletion:** keep vendor voice ids until deletion succeeds; use durable, retryable deletion when a voice is replaced or withdrawn. Done in #23. Left: an alert for rows stuck as `provider_unconfigured`, and a voice cloned just before an API crash is never recorded for deletion.
-- [ ] **Audio approval:** bind approval to the exact previewed clip, text and voice revision, and prevent duplicate synthesis. Done in #23.
+- [x] **Audio approval:** bind approval to the exact previewed clip, text and voice revision, and prevent duplicate synthesis. Done in #23.
 - [ ] **Synthetic-audio disclosure:** India's IT Rules have required a "prominently prefixed audio disclosure" since 20 February 2026. #23 speaks the prefix in the clip (Hindi for Devanagari replies, English otherwise) and fails the send without it. Left: legal review of the wording (and a native speaker for the Hindi), and whether disclosure should be required outside India too. See [the workflow review](docs/workflow-and-functionality-review-2026-11-04.md).
 - [ ] **Speech provider and rights:** account-specific consent and rights, processor terms, deletion proof, listening tests per language, and real Meta audio delivery.
 
@@ -81,13 +79,12 @@ The first four were merged in **#23**; what's left is under each.
 Thirteen of the flags below default to on since 22 December: they're kill switches now (set the env var to `"false"` to turn one off). Watch each in the pilot as its line says, then remove the flag. `revenueReports` and `invoiceLinks` stay off until the accountant's review (AGENTS.md "Feature flags").
 
 - [ ] Onboarding asks for prices before the Leak Scan, because the estimate uses them. Moving prices after the reveal needs a cheap re-estimate of the scanned threads once prices are set.
-- [ ] Docky follow-ups from the 12 December plan, not built yet: a morning brief notification and "Ask Docky" (both behind a flag), and the dealdock.io promises the app doesn't keep yet. (The draft's tone controls shipped on 13 December: four steering chips plus "Tell Docky what to change…".)
-- [ ] Redesign v2 (docs/redesign/2026-12-13-redesign-v2-plan.md): all four phases are built (13 December), and phases 2 to 4 are off by default until reviewed. In demo mode, Settings → Previews turns each on in that browser only. Left for later:
+- [ ] Docky follow-ups from the 12 December plan, not built yet (checked 22 December): a morning brief notification and "Ask Docky", and the dealdock.io promises the app doesn't keep yet. (The draft's tone controls shipped on 13 December: four steering chips plus "Tell Docky what to change…".)
+- [ ] Redesign v2 (docs/redesign/2026-12-13-redesign-v2-plan.md): all four phases are built (13 December) and on by default since 22 December, except Year and tax and invoice links. In demo mode, Settings → Previews switches each on or off in that browser only. Left for later (none built yet, checked 22 December):
   - Docky laughing for 1.5s after a send.
   - Celebrating on the deal sheet itself (Today celebrates for ten minutes after).
   - Real photos for creators in the sidebar.
   - Copying the new `concerned` face into the site's rig kit (dealdock.io `design-assets/docky`, `reference/moods.webp`) so the two stay in step.
-  - Deliverable reminders (Deals): a push the day before a draft is due or a post goes live, as a worker notification job. It reminds the creator only and never messages the brand.
   - Docky's read suggesting "Set draft due" from the dates a brand named.
   - About you on Roster: each creator has their own; the workspace's answers don't act as defaults yet (the plan's "business-profile" pattern).
 - [ ] **Redesign v2 flags.** What to watch for each during the pilot; once it's settled, remove the flag from the registry, the routes and the web (AGENTS.md "Feature flags"). Lines that say "before turning it on" now mean "in the first weeks of the pilot", except for `revenueReports` and `invoiceLinks`, which stay off:
@@ -104,9 +101,18 @@ Thirteen of the flags below default to on since 22 December: they're kill switch
   - [ ] `creatorPages` (`FEATURE_CREATOR_PAGES_ENABLED`): the same migration adds the goal, who looks after a creator, the cover and `CreatorNote`. Try it with a real manager on Roster and with a solo creator on a phone. "Looked after by" is a name on the list and gives nobody access. Not built yet: alerts going to that person first, private links a creator opens without an account (answering questions, reconnecting Instagram; wait for a security review), and the manager's cut and monthly statement (wait for an accountant). When the flag goes, remove All creators (`components/creators/all-creators.tsx`) and the rail's short menu.
   - [ ] `brandPage` (`FEATURE_BRAND_PAGE_ENABLED`): the same migration adds `IgAccount.brandPage`. The link is public, so review what it shows: the posts, brands and first free date the creator picked, the niche and city once something is picked, and never an amount, a reason or another creator. People who already have the link see the new parts as soon as they're turned on; the page says so before they're picked.
   - [ ] `brandShortlist` (`FEATURE_BRAND_SHORTLIST_ENABLED`): the same migration adds `Shortlist`. Review the public page `/s/<token>` (30 days, can be turned off, not indexed, 60 reads a minute per IP) and check the limit sees the brand's real IP behind the production proxy. Agree with each creator on Roster that their prices may be shown this way.
-  - [ ] `dockyPage` (`FEATURE_DOCKY_PAGE_ENABLED`): no migration and no API routes. Open `/docky` on Solo, Studio and Roster, on a desk and a phone, and check each find still opens its usual confirmation, Teach me saves with Undo, and nothing on the page sends. Then turn it on and remove the flag; Today's in-place "See all" goes with it.
+  - [ ] `dockyPage` (`FEATURE_DOCKY_PAGE_ENABLED`): no migration and no API routes. Open `/docky` on Solo, Studio and Roster, on a desk and a phone, and check each find still opens its usual confirmation, Teach me saves with Undo, and nothing on the page sends. Then remove the flag; Today's in-place "See all" goes with it.
   - [ ] `invoiceLinks` (`FEATURE_INVOICE_LINKS_ENABLED`): migration `202612210001_invoice_links` adds `Invoice.linkToken`. It shows only while `invoices` is on, so it waits on the accountant too. Review the public page `/invoice/<token>`: anyone with the link sees the creator's billing name, address, tax number and payment details, what's left to pay and the PDF. It has no end date: the creator turns it off from the invoice's menu. A voided invoice says it was cancelled, and a deleted deal's link stops working. Check the limits (60 reads and 20 PDFs a minute per IP) see the brand's real IP behind the production proxy, and that the page isn't indexed.
-- [ ] **Smaller UX follow-ups from the 14 December audit**, not built in phase E: a week strip on Today, a creator filter on Today for Roster, how often each Your voice rule is used, deleting a sale from its edit sheet, moving the pipeline and reply-speed cards, an edge fade on the inbox's tabs, chevrons on Activity rows, and an Instagram data row in Settings.
+- [ ] **Smaller UX follow-ups from the 14 and 21 December audits** (checked 22 December):
+  - [ ] A week strip on Today.
+  - [ ] A creator filter on Today for Roster.
+  - [ ] How often each Your voice rule is used.
+  - [ ] An Instagram data row in Settings → Your data.
+  - [ ] Studio's "Compare with a generic reply".
+  - [x] Deleting a sale: done in the Revenue redesign, from each sale's menu ("Delete sale", or "Delete sale and reopen invoice"), not from its edit sheet.
+  - [x] Moving the pipeline and reply-speed cards: done in the Inbox redesign. Coaching and course stages are under Inbox → Filter, and reply speed shows in the Inbox.
+  - [x] Chevrons on Activity rows: done.
+  - [x] An edge fade on the inbox's tabs: no longer needed. The Inbox redesign replaced the scrolling tabs with a Filter menu.
 
 ## Later
 
