@@ -13,7 +13,7 @@ import {
 } from "@dealdock/db";
 
 /** Redesign and money tables that must be populated before, and empty after, the delete. */
-const REDESIGN_TABLES = ["voiceRules", "draftFeedback", "offers", "speakingVoices", "audioAssets", "deals", "invoices", "billingProfiles", "commentLeads", "leadSources", "leadEvents", "creatorNotes", "shortlists"] as const;
+const REDESIGN_TABLES = ["voiceRules", "draftFeedback", "offers", "speakingVoices", "audioAssets", "deals", "invoices", "billingProfiles", "commentLeads", "leadSources", "leadEvents", "creatorNotes", "shortlists", "dealNotes", "invoicePayments", "deliverableReviews", "postSuggestions"] as const;
 
 /**
  * M5 deletion drill (PLAN.md exit criterion): export → delete → PROVE GONE.
@@ -56,7 +56,7 @@ async function main() {
   // voice, audio clips) and money table (billing profile, a deal agreed
   // outside DealDock with its invoice and payment, an email inbox) so the
   // drill proves they are covered too.
-  const { inboxToken, shortlistToken, invoiceToken } = await seedDrillCoverageRows(org.id, igAccount.id, seat.id);
+  const { inboxToken, shortlistToken, invoiceToken, reviewToken } = await seedDrillCoverageRows(org.id, igAccount.id, seat.id);
 
   // Expired audio clips are purged by the retention tick, not only on delete.
   const { purgedAudioAssets } = await purgeExpiredAudioAssets();
@@ -80,7 +80,7 @@ async function main() {
     process.exit(1);
   }
   const exported = archive as Record<string, unknown[] | undefined>;
-  for (const key of ["offers", "voiceRules", "speakingVoices", "audioAssets", "deals", "invoices", "billingProfiles", "emailInboxes", "commentLeads", "leadSources", "leadEvents", "creatorNotes", "shortlists"]) {
+  for (const key of ["offers", "voiceRules", "speakingVoices", "audioAssets", "deals", "invoices", "billingProfiles", "emailInboxes", "commentLeads", "leadSources", "leadEvents", "creatorNotes", "shortlists", "dealNotes", "invoicePayments", "deliverableReviews", "postSuggestions"]) {
     if (exported[key]?.length !== 1) {
       console.error(`DRILL FAILED: expected 1 ${key} row in export, got ${exported[key]?.length ?? 0}`);
       process.exit(1);
@@ -90,8 +90,8 @@ async function main() {
     console.error("DRILL FAILED: audio bytes leaked into the JSON export");
     process.exit(1);
   }
-  if ([inboxToken, shortlistToken, invoiceToken].some((token) => JSON.stringify(archive).includes(token))) {
-    console.error("DRILL FAILED: an email inbox or shortlist token leaked into the JSON export");
+  if ([inboxToken, shortlistToken, invoiceToken, reviewToken].some((token) => JSON.stringify(archive).includes(token))) {
+    console.error("DRILL FAILED: an email inbox, shortlist, invoice or review link token leaked into the JSON export");
     process.exit(1);
   }
 

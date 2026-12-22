@@ -54,7 +54,6 @@ import {
   dueFromPaymentDays,
   editDistance,
   exclusivitiesAgainst,
-  featureFlags,
   formatInvoiceNumber,
   forwardStage,
   GST_INVOICE_NUMBER_MAX,
