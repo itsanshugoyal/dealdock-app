@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
+import { startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // These exercise fictional in-browser demo data, never the API-backed gate.
 test.describe("demo product UI regressions", () => {

@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { previewsOff, startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Today redesign, in the demo (fictional data). Previews are the flags: localStorage turns them on in this browser.
 const ALL = { dealRead: true, dealsWorkspace: true, creatorKnowledge: true, brandReview: true, instagramProfileSync: true, postDetection: true, paymentDetection: true, draftQueue: true, revenueReports: true };
@@ -8,7 +11,7 @@ test.describe("Today redesign in the demo", () => {
   test.skip(process.env.E2E_DEMO_PRODUCT !== "true", "Requires an explicitly started local demo app.");
 
   async function previews(page: Page, on: Record<string, boolean>) {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(on));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff(on)));
   }
   async function noOverflow(page: Page) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

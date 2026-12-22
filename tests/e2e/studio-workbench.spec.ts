@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only. Studio's Workbench (docs/redesign/2026-12-19-studio/v2-1-workbench.png): what Docky
 // knows on the left, a real message and the reply it would write in the middle, Docky's questions on the right.

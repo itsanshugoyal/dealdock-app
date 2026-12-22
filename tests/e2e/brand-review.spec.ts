@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { previewsOff, startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only. Brand review (flag brandReview) is off by default; the demo's
 // Settings › Previews turns it on in this browser, as the API's flag would. The brand's page
@@ -9,7 +12,7 @@ test.describe("brand review in the demo", () => {
   test.use({ reducedMotion: "reduce" });
 
   async function previews(page: Page, on: Record<string, boolean>) {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(on));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff(on)));
   }
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
