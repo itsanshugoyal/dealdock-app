@@ -15,6 +15,14 @@ test.describe("the app frame", () => {
   }
   const rail = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
+  test("no other site can show the app inside a frame", async ({ page }) => {
+    for (const path of ["/", "/settings", "/thread/t-monsoon"]) {
+      const headers = (await page.goto(path))!.headers();
+      expect(headers["x-frame-options"]).toBe("DENY");
+      expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    }
+  });
+
   test.describe("on a desk", () => {
     test.skip(({ isMobile }) => isMobile, "The rail and the top bar are for md and up.");
 
