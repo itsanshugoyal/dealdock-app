@@ -248,6 +248,15 @@ export async function exportOrgArchive(orgId: OrgId) {
     prisma.leadEvent.findMany({ where: { orgId }, orderBy: [{ occurredAt: "asc" }, { id: "asc" }] }),
   ]);
   // The team's notes on deals, and each part of an invoice as it arrived.
+  // How each creator writes (the learned style card, their own edits and what they left out) and the handles they ignore.
+  const [voiceProfiles, ignoreList] = await Promise.all([
+    prisma.voiceProfile.findMany({
+      where: { orgId },
+      orderBy: { createdAt: "asc" },
+      select: { igAccountId: true, enabled: true, consentedAt: true, revokedAt: true, styleCard: true, styleOverrides: true, excludedMessageIds: true, learningPaused: true, version: true, refreshedAt: true },
+    }),
+    prisma.ignoreListEntry.findMany({ where: { orgId }, orderBy: { createdAt: "asc" }, select: { igAccountId: true, handle: true, reason: true, createdAt: true } }),
+  ]);
   // Brand reviews of a deliverable draft (never the review link's token) and the posts Docky asked about.
   const [dealNotes, invoicePayments, deliverableReviews, postSuggestions] = await Promise.all([
     prisma.dealNote.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
@@ -277,6 +286,8 @@ export async function exportOrgArchive(orgId: OrgId) {
         audit,
         offers,
         voiceRules,
+        voiceProfiles,
+        ignoreList,
         speakingVoices,
         audioAssets,
         commentLeads,

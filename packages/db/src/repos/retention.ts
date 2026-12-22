@@ -285,6 +285,7 @@ export async function countOrgResidue(orgId: string) {
     leadEvents: await prisma.leadEvent.count({ where: { orgId } }),
     creatorNotes: await prisma.creatorNote.count({ where: { orgId } }),
     shortlists: await prisma.shortlist.count({ where: { orgId } }),
+    seats: await prisma.seat.count({ where: { orgId } }),
     dealNotes: await prisma.dealNote.count({ where: { orgId } }),
     invoicePayments: await prisma.invoicePayment.count({ where: { orgId } }),
     deliverableReviews: await prisma.deliverableReview.count({ where: { orgId } }),
