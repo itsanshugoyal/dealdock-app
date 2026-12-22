@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DomainError } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import * as messaging from "@dealdock/messaging";
 import { buildServer } from "../src/index";
@@ -69,6 +70,40 @@ describe("Instagram Login (flag off)", () => {
     vi.mocked(messaging.fetchIgProfile).mockResolvedValueOnce({ userId: "1", username: "me", accountType: "PERSONAL" });
     const response = await callback();
     expect([response.statusCode, response.headers.location]).toEqual([302, "https://app.example.test/onboarding?step=connect&error=personal_account"]);
+  });
+
+  it("tells the person who started the connect, so an account they run in another workspace can move", async () => {
+    await callback();
+    expect(db.connectGraphAccount).toHaveBeenCalledWith("org_1", expect.objectContaining({ claimantClerkUserId: "user_1" }));
+  });
+
+  it("says why when the account belongs to another workspace, instead of the generic failure", async () => {
+    vi.mocked(db.connectGraphAccount).mockRejectedValueOnce(new DomainError("account_connected_to_other_org", 409));
+    const response = await callback();
+    expect([response.statusCode, response.headers.location]).toEqual([302, "https://app.example.test/onboarding?step=connect&error=account_connected_to_other_org"]);
+  });
+
+  it("drops the plan cap's number, and keeps unknown failures generic", async () => {
+    vi.mocked(db.connectGraphAccount).mockRejectedValueOnce(new DomainError("ig_account_limit:1", 409));
+    expect((await callback()).headers.location).toBe("https://app.example.test/onboarding?step=connect&error=ig_account_limit");
+    vi.mocked(db.connectGraphAccount).mockRejectedValueOnce(new Error("connection reset"));
+    expect((await callback()).headers.location).toBe("https://app.example.test/onboarding?step=connect&error=instagram_connection_failed");
+  });
+
+  it("names a failed message subscription separately, and saves nothing", async () => {
+    vi.mocked(messaging.subscribeToInstagramWebhooks).mockRejectedValueOnce(new Error("Graph 400"));
+    const response = await callback();
+    expect(response.headers.location).toBe("https://app.example.test/onboarding?step=connect&error=instagram_subscribe_failed");
+    expect(db.connectGraphAccount).not.toHaveBeenCalled();
+  });
+
+  it("refuses a state whose signed parts were changed", async () => {
+    const state = new URL((await connect()).json().authorizeUrl).searchParams.get("state")!;
+    const [orgId, , ts, sig] = Buffer.from(state, "base64url").toString().split(".");
+    const forged = Buffer.from(`${orgId}.user_other.${ts}.${sig}`).toString("base64url");
+    const response = await app.inject({ method: "GET", url: `/ig/callback?code=code_1&state=${forged}` });
+    expect(response.headers.location).toBe("https://app.example.test/onboarding?step=connect&error=invalid_state_or_code");
+    expect(db.connectGraphAccount).not.toHaveBeenCalled();
   });
 });
 

@@ -82,6 +82,18 @@ describe("Instagram connection errors", () => {
     expect(friendlyConnectError("access_denied")).toMatch(/didn't give access/);
     expect(friendlyConnectError("instagram_connection_failed")).toBe("Instagram didn't finish connecting. Try again.");
   });
+
+  it("say what to do when the account is in another workspace, a subscription fails or the workspace is gone", () => {
+    expect(friendlyConnectError("account_connected_to_other_org")).toBe("This Instagram account is connected to another DealDock workspace. Disconnect it there in Settings → Instagram, then connect it here.");
+    expect(friendlyConnectError("instagram_subscribe_failed")).toMatch(/receive this account's messages/);
+    expect(friendlyConnectError("org_not_found")).toMatch(/workspace couldn't be found/);
+  });
+
+  it("give every code the callback can send its own sentence; only an unknown failure stays generic", () => {
+    const generic = friendlyConnectError("instagram_connection_failed");
+    const codes = ["meta_app_not_configured", "oauth_denied", "invalid_state_or_code", "org_not_found", "no_instagram_account", "personal_account", "ig_account_limit", "account_connected_to_other_org", "instagram_subscribe_failed"];
+    for (const code of codes) expect(friendlyConnectError(code), code).not.toBe(generic);
+  });
 });
 
 describe("new users go to onboarding", () => {

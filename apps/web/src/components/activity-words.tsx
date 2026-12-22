@@ -113,6 +113,8 @@ const ACTIONS: Record<AuditAction, Described> = {
   "digest.weekly_sent": { kind: "settings", text: () => "sent the weekly summary" },
   "ig.deauthorized": { kind: "settings", text: () => "disconnected Instagram after it was removed in Instagram" },
   "ig.data_deleted": { kind: "settings", text: () => "deleted an Instagram account's data, as asked through Instagram" },
+  "ig.released": { kind: "settings", text: () => "disconnected Instagram here when it was connected in another workspace" },
+  "email.released": { kind: "settings", text: () => "disconnected an email inbox here when it was connected in another workspace" },
 };
 
 /** Words for the row; an action this screen doesn't know yet (a newer API) still reads as plain words. */

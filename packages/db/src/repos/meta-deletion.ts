@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "../client";
 import { writeAudit } from "../audit-log";
 import { queueVendorVoiceDeletionsFor } from "./speaking-voice";
+import { RELEASED_MARK } from "./ig-accounts";
 
 /**
  * Meta's deauthorize and data-deletion callbacks (App Review requirement).
@@ -10,7 +11,11 @@ import { queueVendorVoiceDeletionsFor } from "./speaking-voice";
  * arrives (app-scoped vs professional account id, Instagram vs Unified Login),
  * so an account matches on either IgAccount.metaUserId or igUserId.
  */
-const accountsFor = (metaUserId: string) => ({ platform: "instagram" as const, OR: [{ metaUserId }, { igUserId: metaUserId }] });
+const accountsFor = (metaUserId: string) => ({
+  platform: "instagram" as const,
+  // A row released to another workspace keeps the id behind RELEASED_MARK; it is still this person's data.
+  OR: [{ metaUserId }, { igUserId: metaUserId }, { igUserId: { startsWith: `${metaUserId}${RELEASED_MARK}` } }],
+});
 
 /** The person removed DealDock in Instagram/Facebook: stop syncing and drop the tokens now. Returns accounts changed. */
 export async function deauthorizeMetaUser(metaUserId: string): Promise<number> {
