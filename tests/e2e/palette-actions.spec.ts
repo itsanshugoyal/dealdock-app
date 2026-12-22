@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only. The frame has no "+" button (16 Dec, docs/redesign/2026-12-16-frame-rail-and-top-bar.md):
 // its would-be actions live in the Ctrl K palette from every screen.

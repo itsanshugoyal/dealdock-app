@@ -76,9 +76,9 @@ The first four were merged in **#23**; what's left is under each.
 - [ ] Learning quality and authorship ambiguity: outbound messages don't identify which person wrote them.
 - [ ] Audio-only review navigation, transcript fallback and expired-media recovery, before promising full incoming-audio support.
 
-## Redesign v2 (built, off until reviewed)
+## Redesign v2 (built; on by default since 22 December, except two)
 
-Each flag below defaults to off. Turn it on in production after its review, then remove it (AGENTS.md "Feature flags").
+Thirteen of the flags below default to on since 22 December: they're kill switches now (set the env var to `"false"` to turn one off). Watch each in the pilot as its line says, then remove the flag. `revenueReports` and `invoiceLinks` stay off until the accountant's review (AGENTS.md "Feature flags").
 
 - [ ] Onboarding asks for prices before the Leak Scan, because the estimate uses them. Moving prices after the reveal needs a cheap re-estimate of the scanned threads once prices are set.
 - [ ] Docky follow-ups from the 12 December plan, not built yet: a morning brief notification and "Ask Docky" (both behind a flag), and the dealdock.io promises the app doesn't keep yet. (The draft's tone controls shipped on 13 December: four steering chips plus "Tell Docky what to change…".)
@@ -90,7 +90,7 @@ Each flag below defaults to off. Turn it on in production after its review, then
   - Deliverable reminders (Deals): a push the day before a draft is due or a post goes live, as a worker notification job. It reminds the creator only and never messages the brand.
   - Docky's read suggesting "Set draft due" from the dates a brand named.
   - About you on Roster: each creator has their own; the workspace's answers don't act as defaults yet (the plan's "business-profile" pattern).
-- [ ] **Redesign v2 flags.** Each one is turned on in production after its review, then removed from the registry, the routes and the web once it's fully out (AGENTS.md "Feature flags"):
+- [ ] **Redesign v2 flags.** What to watch for each during the pilot; once it's settled, remove the flag from the registry, the routes and the web (AGENTS.md "Feature flags"). Lines that say "before turning it on" now mean "in the first weeks of the pilot", except for `revenueReports` and `invoiceLinks`, which stay off:
   - [ ] `dealRead` (`FEATURE_DEAL_READ_ENABLED`): check the read on real brand messages and emails, especially budgets and the rate-card quote, before turning it on. The column (`Classification.dealRead`, migration `202612130001_deal_read`) stays empty while it's off.
   - [ ] `dealsWorkspace` (`FEATURE_DEALS_WORKSPACE_ENABLED`): try the deliverable statuses and the brief with a pilot creator on a phone.
   - [ ] `creatorKnowledge` (`FEATURE_CREATOR_KNOWLEDGE_ENABLED`): migration `202612130002_creator_knowledge` adds `IgAccount.knowledge`. Check that drafts use the facts and FAQ answers without inventing others, on the Claude and Groq pipelines, before turning it on.

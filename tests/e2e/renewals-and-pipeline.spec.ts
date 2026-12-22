@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only: renewals, stages and reported payments run in the browser, never against the real API.
 // The development server compiles a route on its first visit, so the first look after a navigation waits longer.

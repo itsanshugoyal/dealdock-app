@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { previewsOff, startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only. Creators, Your page, what brands see, shortlists and
 // Leave to me are off by default; the demo's Settings › Previews (localStorage)
@@ -13,7 +16,7 @@ test.describe("Creators and Leave to me in the demo", () => {
     await page.addInitScript(([value, as]) => {
       window.localStorage.setItem("dealdock-demo-previews", value!);
       window.localStorage.setItem("dealdock-demo-plan", as!);
-    }, [JSON.stringify(on), plan]);
+    }, [JSON.stringify(previewsOff(on)), plan]);
   }
   async function sound(page: Page) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

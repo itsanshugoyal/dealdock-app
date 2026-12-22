@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { openRevenueList, owedConversation, owedMenuItem, owedRow, saleRow } from "./revenue-rows";
+import { startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only: billing details, invoices and payments live in the browser, never against the real API.
 test.describe("invoices in the demo", () => {

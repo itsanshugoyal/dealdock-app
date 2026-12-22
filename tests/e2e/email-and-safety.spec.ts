@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only: no Google, no Instagram, no real inbox is ever touched.
 test.describe("email, scam warnings, creator profiles and voice disclosure in the demo", () => {

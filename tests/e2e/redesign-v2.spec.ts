@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { previewsOff, startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only. Redesign v2's three flags are off by default; the demo's
 // Settings › Previews (localStorage) turns them on in this browser, as the API's flags would.
@@ -8,7 +11,7 @@ test.describe("redesign v2 in the demo", () => {
   test.use({ reducedMotion: "reduce" });
 
   async function previews(page: Page, on: Record<string, boolean>) {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(on));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff(on)));
   }
   async function noOverflow(page: Page) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

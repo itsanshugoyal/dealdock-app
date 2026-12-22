@@ -1,10 +1,11 @@
 import { featureFlags, type FeatureFlags, type FeatureName } from "@dealdock/core";
 
 /**
- * Demo previews: in demo mode only, a person can switch on features that are
- * still off by default (registry defaults are what the demo uses otherwise),
- * to try them on fictional data. The API store never reads this, so a live
- * workspace only ever gets what the server decides (AGENTS.md "Feature flags").
+ * Demo previews: in demo mode only, a person can switch any of these features
+ * on or off (registry defaults are what the demo uses otherwise), to try them
+ * on fictional data or see a workspace where one is off. The API store never
+ * reads this, so a live workspace only ever gets what the server decides
+ * (AGENTS.md "Feature flags").
  */
 export const DEMO_PREVIEWS = [
   { name: "dealRead", label: "Docky's read", description: "What a brand asked, what your reply needs and what to watch, with your own price." },
@@ -27,12 +28,12 @@ export type DemoPreviewName = (typeof DEMO_PREVIEWS)[number]["name"];
 
 const KEY = "dealdock-demo-previews";
 
-/** The previews switched on in this browser (demo mode only). */
+/** The previews switched on or off in this browser (demo mode only); the rest keep the registry default. */
 export function demoPreviews(): Partial<Record<DemoPreviewName, boolean>> {
   if (typeof window === "undefined") return {};
   try {
     const stored = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
-    return Object.fromEntries(DEMO_PREVIEWS.filter(({ name }) => stored[name] === true).map(({ name }) => [name, true]));
+    return Object.fromEntries(DEMO_PREVIEWS.filter(({ name }) => typeof stored[name] === "boolean").map(({ name }) => [name, stored[name] as boolean]));
   } catch {
     return {};
   }
@@ -103,7 +104,7 @@ export function setDemoStart(start: DemoStart): void {
   }
 }
 
-/** The demo's flags: the registry defaults plus the previews switched on here. */
+/** The demo's flags: the registry defaults, with the previews switched here on top. */
 export function demoFeatures(): FeatureFlags {
   return { ...featureFlags({}), ...demoPreviews() };
 }

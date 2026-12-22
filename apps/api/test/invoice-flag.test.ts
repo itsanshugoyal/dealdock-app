@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
 
@@ -38,6 +39,7 @@ const INVOICE_REQUESTS = [
 ] as const;
 
 beforeEach(() => vi.mocked(db.listDealInvoices).mockClear());
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("FEATURE_INVOICES_ENABLED", () => {

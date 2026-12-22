@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { previewsOff, startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only. Docky's own page (flag dockyPage, 21 Dec): everything he found, drafted or isn't sure of,
 // beside what he's watching. He only points; nothing on the page sends a message.
@@ -8,7 +11,7 @@ test.describe("Docky's page", () => {
   test.use({ reducedMotion: "reduce" });
 
   async function previews(page: Page, on: Record<string, boolean>) {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(on));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff(on)));
   }
 
   test("with its preview off, the rail's Docky opens his finds on Today and /docky goes there too", async ({ page, isMobile }) => {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import type { DealReadExtract, ExclusivityNote, OfferDto } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -58,6 +59,7 @@ beforeEach(() => {
   vi.mocked(db.listActiveExclusivities).mockReset().mockResolvedValue([clash]);
   vi.mocked(db.listVoiceRules).mockReset().mockResolvedValue([]);
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("GET /threads/:id dealRead", () => {

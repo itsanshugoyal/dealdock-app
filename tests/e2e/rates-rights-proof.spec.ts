@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { owedConversation } from "./revenue-rows";
+import { startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only: offers, links, deals and results live in the browser, never against the real API.
 test.describe("rates, rights and proof in the demo", () => {

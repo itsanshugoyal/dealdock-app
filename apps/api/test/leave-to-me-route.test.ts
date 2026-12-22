@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import { DEFAULT_LEAVE_TO_ME, type LeaveToMeResponse } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -26,6 +27,7 @@ beforeEach(() => {
   vi.mocked(db.getLeaveToMe).mockReset().mockResolvedValue(answer);
   vi.mocked(db.saveLeaveToMe).mockReset().mockResolvedValue({ ...answer, settings, saved: true });
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Leave to me routes", () => {

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { openRevenueList, owedMenuItem, owedRow, saleRow } from "./revenue-rows";
+import { previewsOff, startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only: deals are recorded, drafted and paid in the browser, never against the real API.
 test.describe("deals in the demo", () => {
@@ -99,7 +102,7 @@ test.describe("deals in the demo", () => {
 
   test("the Deals home: four figures, what needs you, and the deals as a list, a board and a calendar", async ({ page }) => {
     test.setTimeout(150_000);
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify({ dealsWorkspace: true, brandReview: true, postDetection: true, paymentDetection: true }));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff({ dealsWorkspace: true, brandReview: true, postDetection: true, paymentDetection: true })));
     await page.goto("/deals");
     await expect(page.getByRole("heading", { level: 1, name: "Deals" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByLabel("Your deals in four figures")).toContainText("Owed to you");
@@ -171,7 +174,7 @@ test.describe("deals in the demo", () => {
   });
 
   test("a terms recap lands in the composer for approval", async ({ page }) => {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify({ dealsWorkspace: true }));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff({ dealsWorkspace: true })));
     await page.goto("/thread/t-founders");
     // One deal, one place: the strip carries it, so the old card isn't repeated in the timeline.
     await expect(page.getByTestId("deal-strip")).toContainText("Founder fitness session");
@@ -203,7 +206,7 @@ test.describe("deals in the demo", () => {
 
   test("the Expo deal page: with the brand, two next steps, and a part payment keeps the invoice open", async ({ page }) => {
     test.setTimeout(150_000);
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify({ dealsWorkspace: true, brandReview: true }));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff({ dealsWorkspace: true, brandReview: true })));
     await page.goto("/deals/deal-expo");
     await expect(page.getByRole("heading", { level: 1, name: /Pune Run Expo|punerunexpo/i })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("deal-pill").first()).toHaveText("With the brand");
@@ -225,7 +228,7 @@ test.describe("deals in the demo", () => {
 
   // Task 20 and 21: the deal page on a phone, and the keyboard.
   async function dealsOn(page: Page, extra: Record<string, boolean> = {}) {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify({ dealsWorkspace: true, brandReview: true, postDetection: true, paymentDetection: true, ...extra }));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff({ dealsWorkspace: true, brandReview: true, postDetection: true, paymentDetection: true, ...extra })));
   }
 
   test("a cancelled deal keeps what happened, asks for nothing and offers a pitch (07 · B12)", async ({ page }) => {
@@ -423,7 +426,7 @@ test.describe("deals in the demo", () => {
 
   test("with brandReview off a deal has no Brand review tab and no review rows; the board keeps With the brand", async ({ page }) => {
     test.setTimeout(120_000);
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify({ dealsWorkspace: true }));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff({ dealsWorkspace: true })));
     await page.goto("/deals/deal-expo");
     await expect(page.getByRole("heading", { level: 1, name: /Pune Run Expo|punerunexpo/i })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("tab", { name: /Brand review/ })).toHaveCount(0);
@@ -436,7 +439,7 @@ test.describe("deals in the demo", () => {
 
   test("with postDetection and paymentDetection off a deal has no Docky card, no Looks paid and no Docky history", async ({ page }) => {
     test.setTimeout(120_000);
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify({ dealsWorkspace: true }));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff({ dealsWorkspace: true })));
     await page.goto("/deals/deal-expo");
     await expect(page.getByRole("heading", { level: 1, name: /Pune Run Expo|punerunexpo/i })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("docky-noticed")).toHaveCount(0);

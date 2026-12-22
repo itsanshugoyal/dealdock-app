@@ -4,6 +4,7 @@ import { askName, bioHeadline, clashKey, closesAt, coverPieces, creatorFinds, cr
 import { DEMO_ACCOUNT_ID } from "../src/lib/demo-data";
 import { demoStore } from "../src/lib/demo-store";
 import { askNote, freeWords, previewShortlist, privateNote, shortlistAsks, shortlistRows, withShortlist } from "../src/lib/shortlist";
+import { previewsOff } from "./previews-off";
 
 // Creators (flags creatorPages, brandPage, brandShortlist): what each screen
 // says, worked out from the demo's world on one fixed day, and the demo
@@ -17,7 +18,7 @@ const ON = { dealRead: true, creatorPages: true, brandPage: true, brandShortlist
 
 const storage = new Map<string, string>();
 function previews(on: Record<string, boolean>, plan = "roster") {
-  storage.set("dealdock-demo-previews", JSON.stringify(on));
+  storage.set("dealdock-demo-previews", JSON.stringify(previewsOff(on)));
   storage.set("dealdock-demo-plan", plan);
 }
 beforeAll(() => {

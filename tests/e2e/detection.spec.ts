@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { previewsOff, startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // Fictional demo data only. Posts from Instagram (flag postDetection) and payments from
 // messages (flag paymentDetection) are off by default; the demo's Settings › Previews turns
@@ -10,7 +13,7 @@ test.describe("posts and payments Docky noticed, in the demo", () => {
   test.use({ reducedMotion: "reduce" });
 
   async function previews(page: Page, on: Record<string, boolean>) {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(on));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff(on)));
   }
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);

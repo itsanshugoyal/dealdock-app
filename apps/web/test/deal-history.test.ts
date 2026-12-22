@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DealHistoryEntry, DealHistoryKind } from "@dealdock/core";
 import { demoStore } from "../src/lib/demo-store";
 import { historyFilters, historyWords, matchesHistoryFilter, type HistoryWordsContext } from "../src/lib/deal-history";
+import { previewsOff } from "./previews-off";
 
 const ctx: HistoryWordsContext = { money: { currency: "INR", locale: "en-IN" }, counterparty: "Pune Run Expo", contactName: "Riya" };
 const entry = (kind: DealHistoryKind, data: DealHistoryEntry["data"] = {}, who: Partial<DealHistoryEntry> = {}): DealHistoryEntry => ({ id: "e", at: "2026-12-16T06:00:00.000Z", kind, actor: "you", actorName: null, data, ...who });
 
 function stubStorage(previews: Record<string, boolean>) {
-  const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previews)]]);
+  const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previewsOff(previews))]]);
   vi.stubGlobal("window", { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } });
 }
 afterEach(() => vi.unstubAllGlobals());

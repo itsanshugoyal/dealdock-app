@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { FEATURE_FLAGS, featureFlags, isFeatureEnabled } from "../src/feature-flags";
 
 it("uses each flag's default when its env var is unset", () => {
-  expect(featureFlags({})).toEqual({ invoices: true, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false, dealRead: false, dealsWorkspace: false, creatorKnowledge: false, instagramProfileSync: false, brandReview: false, postDetection: false, paymentDetection: false, draftQueue: false, revenueReports: false, leaveToMe: false, creatorPages: false, brandPage: false, brandShortlist: false, dockyPage: false, invoiceLinks: false });
+  expect(featureFlags({})).toEqual({ invoices: true, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false, dealRead: true, dealsWorkspace: true, creatorKnowledge: true, instagramProfileSync: true, brandReview: true, postDetection: true, paymentDetection: true, draftQueue: true, revenueReports: false, leaveToMe: true, creatorPages: true, brandPage: true, brandShortlist: true, dockyPage: true, invoiceLinks: false });
 });
 
 it("switches only on exactly \"true\" or \"false\"", () => {
@@ -35,9 +35,16 @@ it("switches Instagram open access on its own env var, off until Meta grants Adv
   expect(isFeatureEnabled("instagramOpenAccess", { META_ADVANCED_ACCESS_ENABLED: "true" })).toBe(true);
 });
 
-it("keeps the redesign v2 features off until they are reviewed", () => {
+it("turns the redesign v2 features on by default, each with its own off switch", () => {
   expect([FEATURE_FLAGS.dealRead.env, FEATURE_FLAGS.dealsWorkspace.env, FEATURE_FLAGS.creatorKnowledge.env]).toEqual(["FEATURE_DEAL_READ_ENABLED", "FEATURE_DEALS_WORKSPACE_ENABLED", "FEATURE_CREATOR_KNOWLEDGE_ENABLED"]);
-  for (const name of ["dealRead", "dealsWorkspace", "creatorKnowledge"] as const) {
+  for (const name of ["dealRead", "dealsWorkspace", "creatorKnowledge", "instagramProfileSync", "brandReview", "postDetection", "paymentDetection", "draftQueue", "leaveToMe", "creatorPages", "brandPage", "brandShortlist", "dockyPage"] as const) {
+    expect(isFeatureEnabled(name, {}), name).toBe(true);
+    expect(isFeatureEnabled(name, { [FEATURE_FLAGS[name].env]: "false" }), name).toBe(false);
+  }
+});
+
+it("keeps the features waiting on an accountant off", () => {
+  for (const name of ["revenueReports", "invoiceLinks"] as const) {
     expect(isFeatureEnabled(name, {}), name).toBe(false);
     expect(isFeatureEnabled(name, { [FEATURE_FLAGS[name].env]: "true" }), name).toBe(true);
   }

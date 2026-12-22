@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { previewsOff, startWithPreviewsOff } from "./previews-off";
+
+test.beforeEach(startWithPreviewsOff);
 
 // The Inbox redesign (docs/redesign/2026-12-17-inbox-design-guide). Fictional demo data only; nothing leaves the demo.
 // Run against the demo server: E2E_BASE_URL=... E2E_START_WEB=false E2E_DEMO_PRODUCT=true E2E_REAL_PRODUCT=false.
@@ -8,7 +11,7 @@ test.describe("the Inbox, in the demo", () => {
   test.use({ reducedMotion: "reduce" });
 
   async function previews(page: Page, on: Record<string, boolean>) {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(on));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff(on)));
   }
 
   test.describe("the list", () => {
@@ -86,7 +89,7 @@ test.describe("the conversation's heights, in the demo", () => {
     test(`pinned area ≤ 112 px and open read ≤ 210 px at ${size.width} wide`, async ({ page }) => {
       test.setTimeout(240_000);
       await page.setViewportSize(size);
-      await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify({ dealRead: true, dealsWorkspace: true, brandReview: true, paymentDetection: true, commentLeads: true, creatorKnowledge: true, invoices: true }));
+      await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff({ dealRead: true, dealsWorkspace: true, brandReview: true, paymentDetection: true, commentLeads: true, creatorKnowledge: true, invoices: true })));
       const ids = new Set<string>();
       for (const view of ["needs", "followups", "waiting", "closed"]) {
         await page.goto(`/inbox?view=${view}`);
@@ -122,7 +125,7 @@ test.describe("the conversation, in the demo", () => {
   const ALL = { dealRead: true, dealsWorkspace: true, brandReview: true, paymentDetection: true, commentLeads: true, creatorKnowledge: true, invoices: true };
 
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(ALL));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff(ALL)));
   });
 
   test("Docky's read sits under their message, folds after a reply, and the sent panel names the next conversation", async ({ page }) => {
@@ -236,7 +239,7 @@ test.describe("flags and the phone, in the demo", () => {
   const OFF = { dealRead: false, dealsWorkspace: false, brandReview: false, paymentDetection: false, commentLeads: false, creatorKnowledge: false };
 
   async function previews(page: Page, on: Record<string, boolean>) {
-    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(on));
+    await page.addInitScript((value) => window.localStorage.setItem("dealdock-demo-previews", value), JSON.stringify(previewsOff(on)));
   }
   async function noAxeViolations(page: Page) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);

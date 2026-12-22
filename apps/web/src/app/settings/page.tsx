@@ -952,7 +952,7 @@ function AppearanceSection() {
 
 const PLAN_WORDS: Record<DemoPlan, string> = { solo: "Solo", studio: "Studio", roster: "Roster" };
 
-/** Demo mode only: try features that are still off by default, on the demo's fictional data, and see it as another plan. */
+/** Demo mode only: switch features on or off on the demo's fictional data, and see it as another plan. */
 function PreviewsSection() {
   const features = useFeatures();
   const plan = useSettings().data?.tier ?? "roster";
@@ -962,7 +962,7 @@ function PreviewsSection() {
     <Group
       id="previews"
       title="Previews"
-      description="Only in this demo, and kept in this browser. In a workspace, DealDock turns these on when they're ready."
+      description="Switch features on or off, only in this demo and kept in this browser. In a workspace, DealDock decides which are on."
       action={<Button size="sm" variant="secondary" onClick={() => { setAllDemoPreviews(!allOn); void appStore.refresh(); }}>{allOn ? "Turn all off" : "Turn all on"}</Button>}
     >
       <div className="flex flex-col gap-4 px-4 py-4 md:px-5">
