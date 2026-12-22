@@ -144,7 +144,7 @@ export interface WeeklyDigestCandidate {
 
 /**
  * Orgs whose weekly-digest slot is open now (Monday 09:00 local onwards,
- * outside quiet hours), not yet sent this ISO week, with at least one device
+ * between 08:00 and 22:59), not yet sent this ISO week, with at least one device
  * that wants it. Orgs pending deletion get nothing.
  */
 export async function listWeeklyDigestCandidates(now = new Date()): Promise<WeeklyDigestCandidate[]> {

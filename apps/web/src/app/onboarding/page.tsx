@@ -203,7 +203,7 @@ function Welcome({ onNext }: { onNext: () => void }) {
                 <select value={timezone} onChange={(event) => setTimezone(event.target.value)} className="dd-input">
                   {zones.map((zone) => <option key={zone} value={zone}>{zone.replace(/_/g, " ")}</option>)}
                 </select>
-                <span className="mt-1.5 block text-caption text-ink-3">Reply windows, months and quiet hours follow this.</span>
+                <span className="mt-1.5 block text-caption text-ink-3">Reply windows, months and the weekly summary follow this.</span>
               </label>
             </div>
           )}

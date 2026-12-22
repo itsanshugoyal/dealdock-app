@@ -207,6 +207,7 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Postgres te
       ledger: 0, audit: 0, subs: 0, billingEvents: 0, ignores: 0, outbox: 0, webhookScopes: 0, voice: 0, checkpoints: 0, pushes: 0,
       voiceRules: 0, draftFeedback: 0, offers: 0, speakingVoices: 0, audioAssets: 0,
       deals: 0, invoices: 0, billingProfiles: 0, commentLeads: 0, leadSources: 0, leadEvents: 0, creatorNotes: 0, shortlists: 0,
+      seats: 0, dealNotes: 0, invoicePayments: 0, deliverableReviews: 0, postSuggestions: 0,
     });
     expect(await prisma.user.findUnique({ where: { id: userId } })).toBeNull();
     expect(await prisma.webhookEvent.findUnique({ where: { id: ingress.webhookEventId! } })).toBeNull();

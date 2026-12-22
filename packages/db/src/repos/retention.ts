@@ -133,6 +133,7 @@ export async function backdateDeletionRequest(orgId: string, daysAgo: number) {
 export async function seedDrillCoverageRows(orgId: string, igAccountId: string, seatId: string) {
   const inboxToken = `drill-token-${orgId}`;
   const invoiceToken = `drill-invoice-${orgId}`;
+  const reviewToken = `drill-review-${orgId}`;
   await prisma.$transaction(async (tx) => {
     const message = await tx.message.findFirst({ where: { orgId }, orderBy: { sentAt: "asc" } });
     if (!message) throw new Error("drill_needs_a_message");
@@ -193,10 +194,30 @@ export async function seedDrillCoverageRows(orgId: string, igAccountId: string, 
         subtotalMinor: 100n, taxMinor: 0n, totalMinor: 100n, supplyType: "untaxed", status: "paid", paidAt: new Date(), linkToken: invoiceToken, createdBySeatId: seatId,
       },
     });
-    await tx.ledgerEntry.create({
+    const ledger = await tx.ledgerEntry.create({
       data: {
         orgId, igAccountId, counterpartyHandle: "drill.brand", dealType: "brand", amountMinor: 100n, currencyCode: org.currencyCode,
         idempotencyKey: `drill-ledger-${orgId}`, dealId: deal.id, invoiceId: invoice.id, createdBySeatId: seatId,
+      },
+    });
+    // The payment as it arrived, a note on the deal, a brand's review of a draft and a post Docky asked about.
+    await tx.invoicePayment.create({
+      data: {
+        orgId, invoiceId: invoice.id, dealId: deal.id, paidAt: new Date(), receivedMinor: 100n, revenueMinor: 100n,
+        ledgerEntryId: ledger.id, idempotencyKey: `drill-payment-${orgId}`, createdBySeatId: seatId,
+      },
+    });
+    await tx.dealNote.create({ data: { orgId, dealId: deal.id, body: "drill deal note", idempotencyKey: `drill-deal-note-${orgId}`, createdBySeatId: seatId } });
+    await tx.deliverableReview.create({
+      data: {
+        orgId, dealId: deal.id, deliverableId: "drill-piece", token: reviewToken, draftUrl: "https://example.com/drill-draft", round: 1,
+        status: "approved", decidedBy: "Drill Brand", decidedAt: new Date(), expiresAt: new Date(Date.now() + 864e5), createdBySeatId: seatId,
+      },
+    });
+    await tx.postSuggestion.create({
+      data: {
+        orgId, igAccountId, mediaId: `drill-post-${orgId}`, permalink: "https://www.instagram.com/p/drill/", caption: "drill post",
+        dealId: deal.id, deliverableId: "drill-piece", reasons: [], checks: {}, status: "confirmed", decidedAt: new Date(), decidedBySeatId: seatId,
       },
     });
   });
@@ -216,7 +237,7 @@ export async function seedDrillCoverageRows(orgId: string, igAccountId: string, 
   await prisma.creatorNote.create({ data: { orgId, igAccountId, body: "drill note", idempotencyKey: `drill-note-${orgId}`, createdBySeatId: seatId } });
   const shortlistToken = `drill-shortlist-${orgId}`;
   await prisma.shortlist.create({ data: { orgId, token: shortlistToken, brandName: "Drill Brand", creators: [{ igAccountId, freeFrom: null }], expiresAt: new Date(Date.now() + 864e5), createdBySeatId: seatId } });
-  return { inboxToken, shortlistToken, invoiceToken };
+  return { inboxToken, shortlistToken, invoiceToken, reviewToken };
 }
 
 /** Drill support: prove-it's-gone check after a hard delete. */
@@ -264,5 +285,10 @@ export async function countOrgResidue(orgId: string) {
     leadEvents: await prisma.leadEvent.count({ where: { orgId } }),
     creatorNotes: await prisma.creatorNote.count({ where: { orgId } }),
     shortlists: await prisma.shortlist.count({ where: { orgId } }),
+    seats: await prisma.seat.count({ where: { orgId } }),
+    dealNotes: await prisma.dealNote.count({ where: { orgId } }),
+    invoicePayments: await prisma.invoicePayment.count({ where: { orgId } }),
+    deliverableReviews: await prisma.deliverableReview.count({ where: { orgId } }),
+    postSuggestions: await prisma.postSuggestion.count({ where: { orgId } }),
   };
 }

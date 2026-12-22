@@ -248,13 +248,25 @@ export async function exportOrgArchive(orgId: OrgId) {
     prisma.leadEvent.findMany({ where: { orgId }, orderBy: [{ occurredAt: "asc" }, { id: "asc" }] }),
   ]);
   // The team's notes on deals, and each part of an invoice as it arrived.
-  const [dealNotes, invoicePayments] = await Promise.all([
+  // How each creator writes (the learned style card, their own edits and what they left out) and the handles they ignore.
+  const [voiceProfiles, ignoreList] = await Promise.all([
+    prisma.voiceProfile.findMany({
+      where: { orgId },
+      orderBy: { createdAt: "asc" },
+      select: { igAccountId: true, enabled: true, consentedAt: true, revokedAt: true, styleCard: true, styleOverrides: true, excludedMessageIds: true, learningPaused: true, version: true, refreshedAt: true },
+    }),
+    prisma.ignoreListEntry.findMany({ where: { orgId }, orderBy: { createdAt: "asc" }, select: { igAccountId: true, handle: true, reason: true, createdAt: true } }),
+  ]);
+  // Brand reviews of a deliverable draft (never the review link's token) and the posts Docky asked about.
+  const [dealNotes, invoicePayments, deliverableReviews, postSuggestions] = await Promise.all([
     prisma.dealNote.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
     prisma.invoicePayment.findMany({ where: { orgId }, orderBy: [{ paidAt: "asc" }, { id: "asc" }] }),
+    prisma.deliverableReview.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], omit: { token: true } }),
+    prisma.postSuggestion.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
   ]);
-  // What was written about each creator: their answers for drafts, topics they keep, their public page and goal, the team's notes, and shortlists (never a link's token).
+  // What was written about each creator: their answers for drafts, topics they keep, their public page, what was read from their Instagram profile, their goal, the team's notes, and shortlists (never a link's token).
   const [creators, creatorNotes, shortlists] = await Promise.all([
-    prisma.igAccount.findMany({ where: { orgId }, orderBy: { connectedAt: "asc" }, select: { id: true, handle: true, knowledge: true, leaveToMe: true, brandPage: true, monthlyGoalMinor: true, lookedAfterBySeatId: true, coverSeatId: true, coverFrom: true, coverTo: true } }),
+    prisma.igAccount.findMany({ where: { orgId }, orderBy: { connectedAt: "asc" }, select: { id: true, handle: true, knowledge: true, leaveToMe: true, brandPage: true, instagramProfile: true, instagramProfileFetchedAt: true, rateCardStats: true, monthlyGoalMinor: true, lookedAfterBySeatId: true, coverSeatId: true, coverFrom: true, coverTo: true } }),
     prisma.creatorNote.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
     prisma.shortlist.findMany({ where: { orgId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], omit: { token: true } }),
   ]);
@@ -274,6 +286,8 @@ export async function exportOrgArchive(orgId: OrgId) {
         audit,
         offers,
         voiceRules,
+        voiceProfiles,
+        ignoreList,
         speakingVoices,
         audioAssets,
         commentLeads,
@@ -281,6 +295,8 @@ export async function exportOrgArchive(orgId: OrgId) {
         leadEvents,
         dealNotes,
         invoicePayments,
+        deliverableReviews,
+        postSuggestions,
         creators,
         creatorNotes,
         shortlists,
