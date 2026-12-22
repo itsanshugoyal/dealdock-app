@@ -166,8 +166,8 @@ describe("leaveTopicOf", () => {
 });
 
 describe("Leave to me settings", () => {
-  it("starts with four topics on, discounts off, and a holding line", () => {
-    expect(activeLeaveTopics(DEFAULT_LEAVE_TO_ME).map((topic) => topic.id)).toEqual(["contract", "payment_dispute", "legal", "health"]);
+  it("starts with three topics on, contracts and discounts off, and a holding line", () => {
+    expect(activeLeaveTopics(DEFAULT_LEAVE_TO_ME).map((topic) => topic.id)).toEqual(["payment_dispute", "legal", "health"]);
     expect(DEFAULT_LEAVE_TO_ME.holdingLine).toBe(DEFAULT_HOLDING_LINE);
     expect(LeaveToMeSchema.safeParse(DEFAULT_LEAVE_TO_ME).success).toBe(true);
   });

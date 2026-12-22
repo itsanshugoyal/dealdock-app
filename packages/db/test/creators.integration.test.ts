@@ -200,6 +200,7 @@ describe.runIf(enabled)("creators, what brands see of them, and leave to me", ()
     expect((await db.getLeaveToMe(a.org, a.rohan)).saved).toBe(false);
     await expect(db.getLeaveToMe(b.org, a.diya)).rejects.toMatchObject({ status: 404 });
     await expect(db.saveLeaveToMe(b.org, a.diya, b.seatId, settings)).rejects.toMatchObject({ status: 404 });
+    vi.stubEnv("FEATURE_LEAVE_TO_ME_ENABLED", "false");
     expect((await db.getCreatorContext(a.org, a.diya)).leaveToMe ?? null).toBeNull();
     vi.stubEnv("FEATURE_LEAVE_TO_ME_ENABLED", "true");
     expect((await db.getCreatorContext(a.org, a.diya)).leaveToMe).toEqual(settings);

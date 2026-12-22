@@ -12,8 +12,8 @@ const ON: WatchInput["features"] = { paymentDetection: true, postDetection: true
 const OFF: WatchInput["features"] = { paymentDetection: false, postDetection: false, brandReview: false, invoices: false, dealsWorkspace: false };
 
 describe("the dockyPage flag", () => {
-  it("is off until reviewed and can be tried in the demo", () => {
-    expect(FEATURE_FLAGS.dockyPage).toMatchObject({ env: "FEATURE_DOCKY_PAGE_ENABLED", default: false });
+  it("is on by default, with its own off switch, and can be switched in the demo", () => {
+    expect(FEATURE_FLAGS.dockyPage).toMatchObject({ env: "FEATURE_DOCKY_PAGE_ENABLED", default: true });
     expect(DEMO_PREVIEWS.map((item) => item.name)).toContain("dockyPage");
   });
 

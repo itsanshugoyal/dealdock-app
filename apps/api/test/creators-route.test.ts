@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import type { CreatorsResponse, PublicShortlist, ShortlistDto } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -50,6 +51,7 @@ beforeEach(() => {
   vi.mocked(db.createShortlist).mockResolvedValue(stored);
   vi.mocked(db.revokeShortlist).mockResolvedValue({ ...stored, revokedAt: "2026-12-19T00:00:00.000Z" });
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("with their flags off", () => {

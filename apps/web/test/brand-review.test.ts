@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DealDto } from "@dealdock/core";
 import { latestReview, openReviewFor } from "../src/components/brand-review";
 import { demoStore } from "../src/lib/demo-store";
+import { previewsOff } from "./previews-off";
 
 function stubStorage(previews: Record<string, boolean>) {
-  const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previews)]]);
+  const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previewsOff(previews))]]);
   vi.stubGlobal("window", { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } });
 }
 afterEach(() => vi.unstubAllGlobals());

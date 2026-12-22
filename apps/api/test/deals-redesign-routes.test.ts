@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import { DomainError, normalizeDealTerms, type DealDto, type InvoiceDto } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.mocked(db.voidInvoice).mockResolvedValue(invoice);
   vi.mocked(db.getDealHistory).mockResolvedValue([]);
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("part payments", () => {

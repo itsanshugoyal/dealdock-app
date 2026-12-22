@@ -153,8 +153,8 @@ function AppShell({ children }: { children: ReactNode }) {
 }
 
 /**
- * The demo's banner. Previews are kept per browser (and per address), so a new one starts with the
- * redesign off: while any preview is off, the banner says how many are on and turns them all on.
+ * The demo's banner. Previews are kept per browser (and per address), and a new one starts with the
+ * registry defaults: while any preview is off, the banner says how many are on and turns them all on.
  */
 function DemoNotice() {
   const features = useFeatures();

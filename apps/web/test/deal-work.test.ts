@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeDealTerms, type DealDeliverable, type DealDto } from "@dealdock/core";
 import { dealChip, deliverableWhen, nextStep } from "../src/lib/deal-work";
 import { demoStore } from "../src/lib/demo-store";
+import { previewsOff } from "./previews-off";
 
 const tz = "Asia/Kolkata";
 const now = Date.parse("2026-12-13T06:00:00Z"); // a Sunday
@@ -11,7 +12,7 @@ const item = (patch: Partial<DealDeliverable> = {}): DealDeliverable => ({ id: "
 const deal = (deliverables: DealDeliverable[], patch: Partial<DealDto> = {}) => ({ id: "deal", stage: "agreed", invoices: [], terms: normalizeDealTerms({ deliverables }), ...patch }) as DealDto;
 
 function stubStorage(previews: Record<string, boolean>) {
-  const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previews)]]);
+  const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previewsOff(previews))]]);
   vi.stubGlobal("window", { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } });
 }
 afterEach(() => vi.unstubAllGlobals());

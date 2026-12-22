@@ -40,7 +40,7 @@ describe("Docky's read in the deal brief", () => {
 });
 
 describe("demo previews", () => {
-  it("are off unless switched on in this browser, and only for known previews", () => {
+  it("use the registry defaults unless switched in this browser, and only for known previews", () => {
     expect(demoFeatures()).toEqual(featureFlags({}));
     const storage = stubStorage();
     storage.set("dealdock-demo-previews", JSON.stringify({ dealRead: true, invoices: false, nonsense: true }));
@@ -58,6 +58,7 @@ describe("demo previews", () => {
 
   it("serve a read for each demo money conversation with the preview on, with the creator's own price", async () => {
     const storage = stubStorage();
+    storage.set("dealdock-demo-previews", JSON.stringify({ dealRead: false }));
     await store.init();
     await store.loadThread("t-kesar");
     expect(store.getSnapshot().details["t-kesar"]?.data).not.toHaveProperty("dealRead");

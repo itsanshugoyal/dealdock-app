@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import { normalizeDealTerms, type DealDto } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -30,6 +31,7 @@ beforeEach(() => {
   vi.mocked(db.updateDeliverable).mockReset().mockResolvedValue(deal);
   vi.mocked(db.updateDeal).mockReset().mockResolvedValue(deal);
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("deals workspace routes", () => {

@@ -65,7 +65,9 @@ describe("withLeaveToMe", () => {
 
   it("reads the subject of a first email, and writes the line as an email", async () => {
     const { pipeline } = model();
-    const email = ask("Hi Diya, details inside.", { channel: "email", subject: "Please sign the agreement" });
+    // Contracts start off; this creator turned them on.
+    const keepsContracts = { ...creator, leaveToMe: { ...DEFAULT_LEAVE_TO_ME, topics: { ...DEFAULT_LEAVE_TO_ME.topics, contract: true } } };
+    const email = ask("Hi Diya, details inside.", { channel: "email", subject: "Please sign the agreement", creator: keepsContracts });
     const result = await pipeline.draft(email);
     expect(result.context?.leftToYou?.id).toBe("contract");
     expect(result.body).toContain(DEFAULT_HOLDING_LINE);
@@ -98,7 +100,7 @@ describe("the prompt's share of it", () => {
   it("asks for a topic only with topics on, and lists only those", () => {
     expect(draftTool({ leaveToMe: null })).toBe(DRAFT_TOOL);
     const tool = draftTool(creator) as { input_schema: { properties: { leaveTopic?: { enum: string[] } }; required: string[] } };
-    expect(tool.input_schema.properties.leaveTopic?.enum).toEqual(["none", "contract", "payment_dispute", "legal", "health"]);
+    expect(tool.input_schema.properties.leaveTopic?.enum).toEqual(["none", "payment_dispute", "legal", "health"]);
     expect(tool.input_schema.required).toContain("leaveTopic");
     expect(buildDraftPrompt(ask("Hi")).user).toContain("<leave_to_creator>");
     expect(buildDraftPrompt(ask("Hi", { creator: { ...creator, leaveToMe: null } })).user).not.toContain("<leave_to_creator>");

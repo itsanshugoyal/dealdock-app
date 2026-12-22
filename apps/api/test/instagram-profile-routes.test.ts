@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import { EMPTY_KNOWLEDGE, type KnowledgeResponse } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -37,6 +38,7 @@ beforeEach(() => {
   vi.mocked(db.setRateCardStats).mockClear();
   vi.mocked(db.getPublicRateCard).mockClear();
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Instagram profile sync", () => {

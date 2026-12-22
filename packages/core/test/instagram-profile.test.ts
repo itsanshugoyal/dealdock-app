@@ -111,8 +111,8 @@ describe("suggestions from the creator's deals", () => {
   });
 });
 
-it("keeps Instagram profile sync off until it is reviewed", () => {
+it("turns Instagram profile sync on by default, with its own off switch", () => {
   expect(FEATURE_FLAGS.instagramProfileSync.env).toBe("FEATURE_INSTAGRAM_PROFILE_SYNC_ENABLED");
-  expect(isFeatureEnabled("instagramProfileSync", {})).toBe(false);
-  expect(isFeatureEnabled("instagramProfileSync", { FEATURE_INSTAGRAM_PROFILE_SYNC_ENABLED: "true" })).toBe(true);
+  expect(isFeatureEnabled("instagramProfileSync", {})).toBe(true);
+  expect(isFeatureEnabled("instagramProfileSync", { FEATURE_INSTAGRAM_PROFILE_SYNC_ENABLED: "false" })).toBe(false);
 });

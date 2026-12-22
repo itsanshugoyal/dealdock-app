@@ -5,9 +5,10 @@ import { draftNotes } from "../src/lib/draft-notes";
 import { setupChecklist } from "../src/lib/setup-checklist";
 import { DEMO_ACCOUNT_ID } from "../src/lib/demo-data";
 import { demoStore } from "../src/lib/demo-store";
+import { previewsOff } from "./previews-off";
 
 function stubStorage(previews: Record<string, boolean>) {
-  const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previews)]]);
+  const storage = new Map<string, string>([["dealdock-demo-previews", JSON.stringify(previewsOff(previews))]]);
   vi.stubGlobal("window", { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } });
 }
 afterEach(() => vi.unstubAllGlobals());

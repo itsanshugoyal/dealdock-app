@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import type { DealReadExtract, OfferDto } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -47,6 +48,7 @@ beforeEach(() => {
   vi.mocked(db.listOffers).mockReset().mockResolvedValue([offer]);
   vi.mocked(db.listVoiceRulesByAccount).mockReset().mockResolvedValue(new Map([["ig_1", []]]));
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("GET /inbox nextStep while dealRead is off", () => {

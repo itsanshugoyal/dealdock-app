@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import type { PaymentHintDto, PostSuggestionDto } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -44,6 +45,7 @@ beforeEach(() => {
   vi.mocked(db.listPostSuggestions).mockReset().mockResolvedValue([suggestion]);
   vi.mocked(db.listPaymentHints).mockReset().mockResolvedValue([hint]);
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("with the flags off", () => {

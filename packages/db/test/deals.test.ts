@@ -107,7 +107,7 @@ describe("recording a deal agreed outside DealDock", () => {
       id: "deal_1", threadId: null, igAccountId: "ig_1", counterpartyHandle: "@glowco", counterpartyName: null, title: "Reel", dealType: "brand",
       amountMinor: 5_000_000n, currencyCode: "INR", stage: "agreed", terms: {}, agreedAt: now, dueAt: null, invoicedAt: null, paidAt: null,
       receivedMinor: null, tdsMinor: null, idempotencyKey: input.idempotencyKey, createdAt: now, updatedAt: now, thread: null, invoices: [], ledgerEntries: [],
-      usageHandledAt: null, renewalHandledAt: null, cancelReason: null, cancelledAt: null,
+      usageHandledAt: null, renewalHandledAt: null, cancelReason: null, cancelledAt: null, reviews: [],
     };
     const tx = {
       thread: { findFirst: vi.fn(), update: vi.fn() },

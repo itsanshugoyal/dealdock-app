@@ -102,6 +102,6 @@ describe("where the web reads features", () => {
     const store = new ApiStore();
     store.authenticate("actor", async () => "actor");
     await vi.waitFor(() => expect(store.getSnapshot().state).toBe("ready"));
-    expect(store.getSnapshot().features).toEqual({ invoices: false, humanAgent: false, insights: false, commentLeads: false, unifiedLogin: false, instagramOpenAccess: false, dealRead: false, dealsWorkspace: false, creatorKnowledge: false, instagramProfileSync: false, brandReview: false, postDetection: false, paymentDetection: false, draftQueue: false, revenueReports: false, leaveToMe: false, creatorPages: false, brandPage: false, brandShortlist: false, dockyPage: false, invoiceLinks: false });
+    expect(store.getSnapshot().features).toEqual({ ...featureFlags({}), invoices: false, commentLeads: false });
   });
 });

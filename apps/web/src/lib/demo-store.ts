@@ -2569,6 +2569,8 @@ function seed(now: number): DemoState {
   state.commentLeads = seedCommentLeads(now, state.offers, state.money);
   state.emailAccounts = seedEmailAccounts(now);
   state.audit = seedAudit(state, now);
+  // Contracts start off for everyone; Diya turned them on, so Tidal Swim's contract shows Leave to me.
+  state.leaveToMe = { [DEMO_ACCOUNT_ID]: { ...DEFAULT_LEAVE_TO_ME, topics: { ...DEFAULT_LEAVE_TO_ME.topics, contract: true } } };
   return state;
 }
 
@@ -2579,7 +2581,7 @@ function seedNew(now: number): DemoState {
     ...state,
     fresh: true,
     threads: [], missingFacts: {}, ledger: [], offers: [], rules: [], samples: [], deals: [], dealNotes: [], emailAccounts: [], billingProfiles: [],
-    leadSources: [], leadEvents: [], commentKeywords: {}, commentLeads: [], creatorNotes: [], ignoreList: [], businessContext: {}, audit: [], consent: {},
+    leadSources: [], leadEvents: [], commentKeywords: {}, commentLeads: [], creatorNotes: [], ignoreList: [], businessContext: {}, audit: [], consent: {}, leaveToMe: {},
     settings: { ...state.settings, accounts: [], voiceConsent: [], monthlyGoalMinor: null },
     seats: state.seats.filter((seat) => seat.role === "creator").map((seat) => ({ ...seat, createdAt: new Date(now).toISOString() })),
     billing: { ...state.billing, activeUseStartedAt: null },

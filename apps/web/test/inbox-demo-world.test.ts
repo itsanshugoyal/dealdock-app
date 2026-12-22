@@ -3,12 +3,15 @@ import { approvalSignalFor } from "@dealdock/core";
 import { accountBigOneThreshold, isBigOne, needsYou } from "../src/lib/format";
 import { demoStore } from "../src/lib/demo-store";
 import { inboxGroups } from "../src/lib/inbox-rules";
+import { previewsOff } from "./previews-off";
 
 // The demo world the Inbox guide draws (README "Data the design needs").
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("the Inbox demo world", () => {
   it("groups Needs you into the guide's eight Big ones worth ₹6.3L+", async () => {
+    // The guide drew the world before the previews' own conversations join it.
+    vi.stubGlobal("window", { localStorage: { getItem: () => JSON.stringify(previewsOff()), setItem: () => undefined } });
     await demoStore.init();
     const threads = (demoStore as unknown as { s: { threads: Parameters<typeof needsYou>[0][] } }).s.threads as never[];
     const offers = (await demoStore.loadOffers()) ?? [];

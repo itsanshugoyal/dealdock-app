@@ -10,7 +10,8 @@ import type { ClassificationLabel } from "./index";
  */
 
 export const LEAVE_TOPICS = [
-  { id: "contract", label: "Contracts and agreements", hint: "Signing, NDAs, clauses to check", on: true },
+  // Off to start: brand deals often mention a contract, and those still deserve a real draft.
+  { id: "contract", label: "Contracts and agreements", hint: "Signing, NDAs, clauses to check", on: false },
   { id: "payment_dispute", label: "Payment disputes", hint: "Refunds, wrong amounts, charged twice", on: true },
   { id: "legal", label: "Legal notices", hint: "Notices, copyright claims, court", on: true },
   { id: "health", label: "Health and injury advice", hint: "Pain, conditions, medicines", on: true },

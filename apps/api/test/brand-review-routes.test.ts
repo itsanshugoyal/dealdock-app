@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featuresOff } from "./features-off";
 import type { PublicReviewDto } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { buildServer } from "../src/index";
@@ -41,6 +42,7 @@ beforeEach(() => {
   vi.mocked(db.reviewNotice).mockReset().mockResolvedValue({ orgId: "org_1", dealId: "deal_1", brand: "Kesar & Clay", deliverable: "2 reels", decision: "approved" });
   queued.mockClear();
 });
+beforeEach(featuresOff);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("brand review while the flag is off", () => {
