@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { annotateFailure } from "./ci-annotate.mjs";
 
 const require = createRequire(import.meta.url);
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -141,6 +142,7 @@ try {
   if (exitCode === 0) console.log("PASS: browser critical path used the real local API, PostgreSQL, Redis and mock provider.");
 } catch (error) {
   console.error(error);
+  annotateFailure("Browser gate", error?.message ?? error);
 } finally {
   stop(web);
   stop(api);

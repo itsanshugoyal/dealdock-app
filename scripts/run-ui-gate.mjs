@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { annotateFailure } from "./ci-annotate.mjs";
 
 // Fictional browser-only data. This gate does not exercise the API or providers.
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -109,6 +110,7 @@ try {
   exitCode = await new Promise((resolve) => { test.once("error", () => resolve(1)); test.once("exit", (code) => resolve(code ?? 1)); });
 } catch (error) {
   console.error(error);
+  annotateFailure("Demo UI gate", error?.message ?? error);
 } finally {
   await stop(web);
   if (exitCode !== 0 && output) console.error(`Recent gate output:\n${output}`);

@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { annotateFailure } from './ci-annotate.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -21,9 +22,12 @@ function child(args, cwd = root) {
   return spawn(process.execPath, args, { cwd, env, stdio: 'inherit', windowsHide: true });
 }
 async function run(args, cwd) {
-  const proc = child(args, cwd);
-  const code = await new Promise((resolve, reject) => { proc.once('error', reject); proc.once('exit', code => resolve(code)); });
-  if (code !== 0) throw new Error(`${args[0]} failed (${code})`);
+  const started = Date.now();
+  const proc = spawn(process.execPath, args, { cwd: cwd ?? root, env, stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true });
+  let output = '';
+  for (const [from, to] of [[proc.stdout, process.stdout], [proc.stderr, process.stderr]]) from.on('data', chunk => { output = (output + chunk).slice(-8000); to.write(chunk); });
+  const code = await new Promise((resolve, reject) => { proc.once('error', reject); proc.once('close', code => resolve(code)); });
+  if (code !== 0) throw new Error(`${args[0]} failed (${code}) after ${Math.round((Date.now() - started) / 1000)}s\n${output}`);
 }
 async function stop(proc) {
   if (!proc || proc.exitCode !== null) return;
@@ -54,6 +58,7 @@ try {
 } catch (error) {
   failed = true;
   console.error(error);
+  annotateFailure('Integration gate', error?.message ?? error);
 } finally {
   await stop(worker);
   if (seedStarted && !demoId) {
