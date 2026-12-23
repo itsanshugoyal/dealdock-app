@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CURRENCY_SYMBOL, DEFAULT_LOCALE, TIER_LIMITS, parseMoneyInput } from "@dealdock/core";
 import { Activity, AlertTriangle, AtSign, AudioLines, Bell, BookUser, ChevronRight, CreditCard, Database, Download, Globe2, LogOut, Mail, Moon, MoreHorizontal, Pencil, Plus, Tags, Target, Trash2, Unplug, UserPlus, UsersRound, X, type LucideIcon } from "lucide-react";
 import { businessFacts, creatorAnswers, profileFor, withCreatorProfile, type BusinessFacts } from "../../lib/business-profile";
@@ -96,6 +96,13 @@ export default function SettingsPage() {
     if (!sections.some((section) => section.id === id)) window.scrollTo({ top: 0 });
   };
   const current = SETTINGS_GROUPS.find((item) => item.id === group)!;
+  // Phones: the chosen page's chip slides into view (a link to #workspace opens the last one).
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabs.current;
+    const chip = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (row && chip) row.scrollTo({ left: chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2 });
+  }, [group]);
 
   return (
     <div className="mx-auto w-full max-w-[var(--dd-page-w)] pb-16">
@@ -103,7 +110,7 @@ export default function SettingsPage() {
       <div className="px-4 md:px-8 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
         <div className="mb-5 flex flex-col gap-4 lg:hidden">
           <StudioLinks />
-          <div role="tablist" aria-label="Settings pages" className="dd-scroll-x -mx-4 flex gap-1.5 px-4">
+          <div ref={tabs} role="tablist" aria-label="Settings pages" className="dd-scroll-x relative -mx-4 flex gap-1.5 px-4">
             {SETTINGS_GROUPS.map((item) => (
               <button key={item.id} type="button" role="tab" aria-selected={group === item.id} onClick={() => go(item.id)} className={cx("dd-press h-11 shrink-0 rounded-full px-4 text-label font-semibold", group === item.id ? "bg-primary text-on-primary" : "bg-inset text-ink-2 hover:bg-fill")}>{item.label}</button>
             ))}

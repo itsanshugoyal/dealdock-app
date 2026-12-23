@@ -166,8 +166,10 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
   const todayY = found !== null ? Math.min(ty - 13, h - 30) : Math.max(0, ty - 40);
   // The found chip sits right of its bar; left of it when that would cover "On pace for" or leave the chart.
   const paceText = projection ? `On pace for ${format(projection)}` : "";
-  const paceY = projection ? y(projection) - 12 : 0;
   const paceLeft = projection ? x(days) - paceText.length * 6.2 : w;
+  // Late in the month on a phone the label reaches back past today: it goes under the line there, clear of the found bar.
+  const paceUnder = projection !== null && found !== null && paceLeft < tx + 8 && y(projection) - 12 > found - 8;
+  const paceY = !projection ? 0 : paceUnder ? Math.min(h - 6, ty + 27) : y(projection) - 12;
   const foundTop = found !== null ? Math.max(0, found - 12) : 0;
   const hitsPace = projection !== null && tx + 10 + foundW > paceLeft - 6 && Math.abs(paceY - 5 - (foundTop + 11)) < 24;
   const foundLeft = found !== null && (tx + 10 + foundW > w || hitsPace);
@@ -202,7 +204,7 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
             <>
               <path d={`M${tx} ${ty} L${x(days)} ${y(projection)}`} fill="none" className="stroke-hero-money" strokeWidth={2} strokeLinecap="round" opacity={0.7} />
               <circle cx={x(days)} cy={y(projection)} r={3.5} className="fill-hero stroke-hero-money" strokeWidth={2} />
-              <text x={x(days)} y={y(projection) - 12} textAnchor="end" fontSize={11} fontWeight={600} className="fill-on-hero/70">{paceText}</text>
+              <text x={x(days)} y={paceY} textAnchor="end" fontSize={11} fontWeight={600} className="fill-on-hero/70">{paceText}</text>
             </>
           )}
           <line x1={tx} x2={tx} y1={ty} y2={h} className="stroke-hero-money" opacity={0.35} />
