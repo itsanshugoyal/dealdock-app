@@ -65,6 +65,18 @@ const RECENT_POST_FIELDS = "id,caption,permalink,timestamp,media_type,media_prod
 /** Instagram's caption limit. */
 const CAPTION_CHARS = 2200;
 
+/**
+ * What a history read asks for, most first. `shares` returns nothing unless its sub-fields are named, Meta's own pages
+ * disagree on them (url or link), and none says which logins have them: one the host refuses falls to the next.
+ */
+const MESSAGE_FIELDS = "id,created_time,from,message,attachments";
+const HISTORY_FIELDS = [
+  `${MESSAGE_FIELDS},shares{type,url},story,is_unsupported`,
+  `${MESSAGE_FIELDS},shares{link},story,is_unsupported`,
+  `${MESSAGE_FIELDS},is_unsupported`,
+  MESSAGE_FIELDS,
+];
+
 interface GraphError {
   message?: string;
   type?: string;
@@ -147,6 +159,8 @@ export class InstagramGraphAdapter implements MessagingProvider {
   private fetchImpl: typeof fetch;
   private now: () => number;
   private rateBudget: GraphRateBudget;
+  /** The HISTORY_FIELDS entry this Graph host accepts, kept for the process. */
+  private historyFields = 0;
   private graphBase: string;
   private graphHost: string;
 
@@ -285,16 +299,27 @@ export class InstagramGraphAdapter implements MessagingProvider {
     const conversationId = listedConversationId ?? (await this.conversationWith(account, platformThreadId));
     if (!conversationId) return [];
 
-    const messages = await this.graphGetAll<{
+    const read = (fields: string) => this.graphGetAll<{
       id: string;
       created_time?: string;
       from?: { id?: string };
       message?: string;
       attachments?: { data?: Array<Record<string, unknown>> };
-    }>(account, `/${conversationId}/messages`, {
-      fields: "id,created_time,from,message,attachments",
-      limit: "50",
-    });
+      shares?: unknown;
+      story?: unknown;
+    }>(account, `/${conversationId}/messages`, { fields, limit: "50" });
+    let messages: Awaited<ReturnType<typeof read>> | null = null;
+    while (messages === null) {
+      try {
+        messages = await read(HISTORY_FIELDS[this.historyFields]!);
+      } catch (error) {
+        // (#100): this host doesn't know a field. The text matters more than what a share was.
+        const unknownField = error instanceof Error && error.message.startsWith("Graph API error 100:");
+        if (!unknownField || this.historyFields === HISTORY_FIELDS.length - 1) throw error;
+        this.historyFields += 1;
+        console.warn(`Graph history refused a field; reading with: ${HISTORY_FIELDS[this.historyFields]}`);
+      }
+    }
 
     const out: RemoteMessage[] = [];
     for (const m of messages) {

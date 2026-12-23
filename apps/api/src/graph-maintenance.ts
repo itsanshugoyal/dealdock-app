@@ -11,8 +11,13 @@ import { scheduleVoiceRefreshAfterScan } from "./routes/voice";
 
 /** A Leak Scan reads the last 30 days of history (PRD §5.1.6). */
 const LEAK_SCAN_WINDOW_MS = 30 * 864e5;
-/** The 15-minute backfill re-reads this much before its last run, for messages stamped while it ran. */
+/** The backfill re-reads this much before its last run, for messages stamped while it ran. */
 const BACKFILL_OVERLAP_MS = 5 * 60_000;
+/**
+ * Meta sends no webhooks while its app is in Development mode, so this sweep is how DMs arrive then: two
+ * minutes keeps them close to live. A quiet run costs one listing call of an account's 180 an hour.
+ */
+const BACKFILL_EVERY_MINUTES = 2;
 
 let graphQueue: Queue | undefined;
 export async function scheduleLeakScan(orgId: string, igAccountId: string) {
@@ -76,7 +81,7 @@ export async function scanAccountHistory(orgIdValue: string, accountId: string, 
 
 export function startGraphMaintenance() {
   const queue = new Queue(QUEUES.backfill, { ...bullmqOptions() });
-  void queue.upsertJobScheduler("graph-backfill", { every: 15 * 60_000 }).catch(error => console.error("Graph scheduler registration failed", error.message));
+  void queue.upsertJobScheduler("graph-backfill", { every: BACKFILL_EVERY_MINUTES * 60_000 }).catch(error => console.error("Graph scheduler registration failed", error.message));
   const worker = new Worker(QUEUES.backfill, async job => {
     if (job.name === "leak-scan") {
       const orgId = asOrgId(job.data.orgId);
@@ -103,7 +108,7 @@ export function startGraphMaintenance() {
         }
       }
       return { accounts: accounts.length };
-    }, { schedule: { type: "interval", value: 15, unit: "minute" }, checkinMargin: 10, maxRuntime: 30 });
+    }, { schedule: { type: "interval", value: BACKFILL_EVERY_MINUTES, unit: "minute" }, checkinMargin: 10, maxRuntime: 30 });
   }, { ...bullmqOptions(), concurrency: 1 });
   worker.on("failed", (job, error) => console.error(`Graph maintenance ${job?.id} failed: ${error.message}`));
   return { async close() { await worker.close(); await queue.close(); await graphQueue?.close(); graphQueue = undefined; } };

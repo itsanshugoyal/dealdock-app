@@ -44,6 +44,7 @@ export * from "./calendar-days";
 export * from "./creators";
 export * from "./deal-view";
 export * from "./deal-money";
+export * from "./shared-content";
 
 /**
  * @dealdock/core — domain types, zod schemas, shared constants.

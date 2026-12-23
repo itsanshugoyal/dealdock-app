@@ -29,4 +29,13 @@ describe("routeClassification", () => {
     expect(routeClassification({ ...brandDeal, confidence: 0.4 }, "maybe a collab?").routedTo).toBe("review_queue");
     expect(routeClassification({ ...brandDeal, label: "uncertain" }, "hmm").routedTo).toBe("review_queue");
   });
+
+  it("keeps an unclear message in the money conversation it belongs to, but not spam or a scam", () => {
+    const unclear: ClassificationResult = { ...brandDeal, label: "uncertain", confidence: 0.3, valueRange: null };
+    expect(routeClassification(unclear, "ok cool", "brand_deal")).toMatchObject({ routedTo: "inbox", result: { label: "brand_deal", confidence: 0.8, valueRange: null } });
+    expect(routeClassification({ ...unclear, label: "spam", confidence: 0.6 }, "click here", "brand_deal").routedTo).toBe("review_queue");
+    expect(routeClassification(unclear, "Pay the registration fee of ₹999 to confirm.", "brand_deal").routedTo).toBe("review_queue");
+    // A confident different label is still what the message is.
+    expect(routeClassification({ ...unclear, label: "fan", confidence: 0.95 }, "love your work", "brand_deal").result.label).toBe("fan");
+  });
 });

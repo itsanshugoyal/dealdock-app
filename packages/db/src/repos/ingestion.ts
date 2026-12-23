@@ -225,7 +225,7 @@ export async function enqueueClassificationOutbox(
 export async function getMessageForClassification(orgId: OrgId, messageId: string) {
   const m = await prisma.message.findFirst({
     where: { id: messageId, orgId, direction: "inbound" },
-    include: { thread: { select: { id: true, participantHandle: true, igAccountId: true, subject: true, igAccount: { select: { platform: true } } } } },
+    include: { thread: { select: { id: true, participantHandle: true, igAccountId: true, subject: true, topLabel: true, igAccount: { select: { platform: true } } } } },
   });
   if (!m) return null;
   return {
@@ -236,6 +236,8 @@ export async function getMessageForClassification(orgId: OrgId, messageId: strin
     /** Email is classified as email, with its subject line. */
     channel: channelOf(m.thread.igAccount.platform),
     subject: m.thread.subject,
+    /** What this conversation is already sorted as (money labels only); null for a new or non-money one. */
+    threadLabel: m.thread.topLabel,
     contentType: m.contentType,
     text: m.text,
     /** Voice notes: what the sender said, when a speech provider transcribed it (F8). */

@@ -52,6 +52,6 @@ export function draftNotes(
   const plain = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const rules = keptRule ? context.rules.filter((rule) => plain(rule.text) !== plain(keptRule)).length : context.rules.length;
   if (rules > 0) used.push({ tone: "used", text: `${rules}${keptRule ? " more" : ""} ${rules === 1 ? "rule" : "rules"} from Your voice` });
-  if (context.exemplars.length) used.push({ tone: "used", text: `Written like ${context.exemplars.length} of your past ${context.exemplars.length === 1 ? "reply" : "replies"}` });
+  if (context.exemplars.length) used.push({ tone: "used", text: `Written like ${context.exemplars.length} of your past replies` });
   return [...gaps, ...used.slice(0, MAX_USED)];
 }

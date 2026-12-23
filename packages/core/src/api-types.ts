@@ -11,6 +11,7 @@ import type { ClassificationLabel, ThreadState, DraftStatus } from "./index";
 import type { PublicBrandPage } from "./creators";
 import type { InvoiceProof } from "./deals";
 import type { CurrencyCode } from "./money";
+import type { SharedContent } from "./shared-content";
 
 export type DealType = "brand" | "coaching" | "course" | "other";
 export type DraftKind = "reply" | "nudge";
@@ -103,7 +104,10 @@ export interface InboxResponse {
 
 // ── Review queue ──────────────────────────────────────────────────────────
 
-/** One message awaiting a human label decision (low confidence or "uncertain"). */
+/**
+ * One conversation awaiting a human label decision, by its newest undecided message (low confidence or "uncertain").
+ * A conversation is listed once: deciding it settles every undecided message in it.
+ */
 export interface ReviewQueueRow {
   /** POST /classifications/:id/review takes this id. */
   classificationId: string;
@@ -117,6 +121,8 @@ export interface ReviewQueueRow {
   bestGuess: ClassificationLabel;
   confidence: number;
   rationale: string | null;
+  /** What a message without text holds ("Shared a reel"); absent when it has text. */
+  shared?: SharedContent;
 }
 
 /** GET /review-queue — unreviewed items, oldest classification first, paginated. */
@@ -174,6 +180,8 @@ export interface ThreadMessage {
   classification: MessageClassificationDto | null;
   /** Files attached to an email; opened through GET /email/messages/:id/attachments/:partId. Absent for DMs. */
   attachments?: MessageAttachment[];
+  /** What an Instagram message without text holds ("Shared a reel"). */
+  shared?: SharedContent;
 }
 
 export interface MessageAttachment {

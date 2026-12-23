@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ClassificationLabel } from "@dealdock/core";
-import { BriefcaseBusiness, Check, GraduationCap, Heart, ShieldAlert, ShoppingBag, SkipForward, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, Check, GraduationCap, Heart, ShieldAlert, ShoppingBag, SkipForward, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
 import { atHandle, compactCount, confidenceReason, confidenceWords, displayName, isCommerceLabel, labelNoun, textLang, toCheck } from "../../../lib/format";
 import { useShortcut } from "../../../lib/keyboard";
 import { runUndoable } from "../../../lib/undo";
@@ -12,6 +12,7 @@ import { setSorting } from "../../../lib/sorting";
 import { errorMessage } from "../../../lib/snapshot";
 import { appStore, useApp } from "../../../lib/use-demo";
 import { Docky } from "../../../components/docky";
+import { SharedNote } from "../../../components/thread/timeline";
 import { Button, buttonClasses } from "../../../components/ui/button";
 import { Kbd } from "../../../components/ui/kbd";
 import { cx } from "../../../components/ui/cx";
@@ -76,7 +77,7 @@ function Review() {
   const currentId = current?.id ?? null;
   useEffect(() => setSorting(currentId ? { id: currentId, position, total } : null), [currentId, position, total]);
   useEffect(() => () => setSorting(null), []);
-  const message = current?.messages.find((item) => item.direction === "inbound" && (item.text || item.audio)) ?? null;
+  const message = current?.messages.find((item) => item.direction === "inbound" && (item.text || item.audio || item.shared)) ?? null;
   const guess = message?.classification ?? (current?.topLabel ? { label: current.topLabel, confidence: 0.5, rationale: current.rationale } : null);
   // "Not sure" isn't an answer: a review files the message in the inbox, so it needs a real label (or a skip).
   const confirmable = guess && guess.label !== "uncertain" ? guess : null;
@@ -162,9 +163,14 @@ function Review() {
                 {sub && <p className="mt-0.5 truncate text-[13px] text-ink-3">{sub}</p>}
               </div>
             </div>
-            <p lang={textLang(message?.text || current.preview)} className="mt-4 whitespace-pre-wrap break-words rounded-2xl bg-inset px-4 py-3 text-[15px] leading-[22px] text-ink">
-              {message?.audio?.transcript ?? (message?.text || current.preview)}
-            </p>
+            {message?.shared && !message.text.trim()
+              ? <div className="mt-4 rounded-2xl bg-inset px-4 py-3 text-ink"><SharedNote shared={message.shared} /></div>
+              : (
+                <p lang={textLang(message?.text || current.preview)} className="mt-4 whitespace-pre-wrap break-words rounded-2xl bg-inset px-4 py-3 text-[15px] leading-[22px] text-ink">
+                  {(message?.audio?.transcript ?? (message?.text || current.preview)) || "A message without text"}
+                </p>
+              )}
+            <Link href={`/thread/${encodeURIComponent(current.id)}`} className="mt-1.5 inline-flex min-h-9 items-center gap-1 rounded text-[13px] font-medium text-ink-2 hover:text-ink">See the whole conversation<ArrowRight aria-hidden size={14} /></Link>
             {guess && (
               <div className="mt-3 rounded-xl bg-review-tint px-3.5 py-3">
                 <p className="text-[15px] font-semibold leading-5 text-ink">{current.scamReason && guess.label === "spam" ? "Looks like spam or a scam" : confidenceWords(guess.confidence, guess.label)}</p>

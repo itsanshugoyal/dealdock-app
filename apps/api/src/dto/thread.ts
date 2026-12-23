@@ -94,6 +94,7 @@ export function toThreadDetail(
       origin: message.origin,
       audio: toAudio(message),
       ...(message.attachments.length ? { attachments: message.attachments } : {}),
+      ...(message.shared ? { shared: message.shared } : {}),
       classification: message.classification
         ? { ...message.classification, reviewedAt: iso(message.classification.reviewedAt) }
         : null,

@@ -197,14 +197,7 @@ export async function getRosterOverview(orgId: OrgId) {
           ],
         },
       }),
-      prisma.classification.count({
-        where: {
-          orgId,
-          routedTo: "review_queue",
-          reviewOutcome: null,
-          message: { thread: threadsOfCreator(account.id) },
-        },
-      }),
+      prisma.thread.count({ where: { orgId, hasPendingReview: true, AND: [threadsOfCreator(account.id)] } }),
     ]);
     rows.push({
       igAccountId: account.id,

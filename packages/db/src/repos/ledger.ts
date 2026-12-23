@@ -326,9 +326,8 @@ export async function getDashboard(orgId: OrgId) {
         lastMessageAt: true,
       },
     }),
-    prisma.classification.count({
-      where: { orgId, routedTo: "review_queue", reviewOutcome: null },
-    }),
+    // Conversations, as the review queue lists them, not messages.
+    prisma.thread.count({ where: { orgId, hasPendingReview: true } }),
   ]);
 
   const [year, calendarMonth] = ledger.selectedMonth.split("-").map(Number);

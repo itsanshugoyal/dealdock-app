@@ -1583,9 +1583,9 @@ function ms(at: string | null): number | null {
   const value = Date.parse(at);
   return Number.isFinite(value) ? value : null;
 }
-/** What a message says: its text, or the voice-note transcript when it has none (the inbox repository's rule). */
-function messageBody(message: Pick<ThreadMessage, "text" | "audio">): string {
-  return message.text.trim() ? message.text : message.audio?.transcript ?? "";
+/** What a message says: its text, else the voice-note transcript, else what was shared (the inbox repository's rule). */
+function messageBody(message: Pick<ThreadMessage, "text" | "audio" | "shared">): string {
+  return message.text.trim() ? message.text : message.audio?.transcript ?? message.shared?.label ?? "";
 }
 /** Review items have no reply window; the review queue doesn't send one. */
 const NO_REPLY_WINDOW: ReplyWindow = { status: "unknown", lastInboundAt: null, standardClosesAt: null, extendedClosesAt: null, humanAgentEnabled: false };
@@ -1662,9 +1662,9 @@ export function fromReviewRow(row: ReviewQueueRow): DemoThread {
     routedTo: "review_queue",
     reviewed: false,
     classificationId: row.classificationId,
-    preview: row.text,
+    preview: row.text || row.shared?.label || "",
     previewOutbound: false,
-    messageCount: row.text ? 1 : 0,
+    messageCount: 1,
     nudgeDue: false,
     draftReady: false,
     hasAudio: false,
@@ -1682,8 +1682,9 @@ export function fromReviewRow(row: ReviewQueueRow): DemoThread {
     subject: null,
     // The API's own rule (checkScam in @dealdock/core), on the one message the item carries.
     scamReason: checkScam(row.text).reason,
-    messages: row.text ? [{
-      id: row.classificationId, direction: "inbound", text: row.text, sentAt, contentType: "text", origin: null, audio: null,
+    messages: row.text || row.shared ? [{
+      id: row.classificationId, direction: "inbound", text: row.text, sentAt, contentType: row.shared ? "attachment" : "text", origin: null, audio: null,
+      ...(row.shared ? { shared: row.shared } : {}),
       classification: { id: row.classificationId, label: row.bestGuess, confidence: row.confidence, rationale: row.rationale, valueMinMinor: null, valueMaxMinor: null, reviewedAt: null },
     }] : [],
     draft: null,
@@ -1752,6 +1753,7 @@ function fromMessage(message: ThreadMessage): DemoMessage {
     origin: message.origin,
     audio: message.audio,
     ...(message.attachments?.length ? { attachments: message.attachments } : {}),
+    ...(message.shared ? { shared: message.shared } : {}),
     ...(message.classification ? { classification: message.classification } : {}),
   };
 }

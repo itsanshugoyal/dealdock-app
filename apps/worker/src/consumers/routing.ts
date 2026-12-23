@@ -1,11 +1,13 @@
-import { checkScam, REVIEW_CONFIDENCE_THRESHOLD, type ClassificationResult } from "@dealdock/core";
+import { checkScam, REVIEW_CONFIDENCE_THRESHOLD, type ClassificationLabel, type ClassificationResult } from "@dealdock/core";
 
 /**
  * Where one classified message goes. A likely scam (fee to join, outside login,
  * locked file…) never reaches the inbox as money: it waits in Check as spam,
- * with the reason, and gets no estimate, draft or push.
+ * with the reason, and gets no estimate, draft or push. "Ok, works" says little
+ * on its own, but in a money conversation (`threadLabel`) it belongs to that
+ * conversation; Check would take the whole conversation out of the inbox.
  */
-export function routeClassification(result: ClassificationResult, text: string): { result: ClassificationResult; routedTo: "inbox" | "review_queue" } {
+export function routeClassification(result: ClassificationResult, text: string, threadLabel: ClassificationLabel | null = null): { result: ClassificationResult; routedTo: "inbox" | "review_queue" } {
   const scam = checkScam(text);
   if (scam.likely) {
     return {
@@ -14,5 +16,12 @@ export function routeClassification(result: ClassificationResult, text: string):
       routedTo: "review_queue",
     };
   }
-  return { result, routedTo: result.label !== "uncertain" && result.confidence >= REVIEW_CONFIDENCE_THRESHOLD ? "inbox" : "review_queue" };
+  const unsure = result.label === "uncertain" || result.confidence < REVIEW_CONFIDENCE_THRESHOLD;
+  if (unsure && threadLabel && result.label !== "spam") {
+    return {
+      result: { ...result, label: threadLabel, confidence: Math.max(result.confidence, REVIEW_CONFIDENCE_THRESHOLD), rationale: "Part of a conversation you already have." },
+      routedTo: "inbox",
+    };
+  }
+  return { result, routedTo: unsure ? "review_queue" : "inbox" };
 }

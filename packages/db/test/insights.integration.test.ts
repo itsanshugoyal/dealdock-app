@@ -99,6 +99,30 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Inbox v2, o
     await expect(db.listReviewQueuePage(org.orgId, 50, "invalid")).rejects.toMatchObject({ status: 400 });
   });
 
+  it("lists a conversation once in the review queue, says what a message without text holds, and settles it in one decision", async () => {
+    const org = await organization("review-grouped");
+    const thread = await prisma.thread.create({ data: { orgId: org.org.id, igAccountId: org.igAccount.id, igThreadId: "grouped", participantHandle: "two_reels", participantIgId: "grouped", lastMessageAt: new Date("2026-01-02T00:00:00.000Z") } });
+    const reel = { id: "m", message: "", shares: { data: [{ type: "ig_reel", url: "https://www.instagram.com/reel/X/" }] } };
+    const ids: string[] = [];
+    for (const [index, raw] of [{ id: "a", message: "" }, reel].entries()) {
+      const message = await prisma.message.create({ data: { orgId: org.org.id, threadId: thread.id, igMessageId: `${org.org.id}-wordless-${index}`, direction: "inbound", contentType: "attachment", text: "", raw, sentAt: new Date(Date.UTC(2026, 0, 1 + index)) } });
+      const saved = await db.saveClassification(org.orgId, { messageId: message.id, label: "uncertain", confidence: 0, language: "en", valueMinMinor: null, valueMaxMinor: null, rationale: null, modelVersion: "content-flag", promptVersion: "n/a", routedTo: "review_queue" });
+      ids.push(saved.id);
+    }
+    const queue = await db.listReviewQueuePage(org.orgId);
+    expect(queue.rows).toEqual([expect.objectContaining({ classificationId: ids[1], threadId: thread.id, text: "", shared: { label: "Shared a reel", url: "https://www.instagram.com/reel/X/" } })]);
+
+    await db.reviewClassification(org.orgId, { classificationId: ids[1]!, seatId: org.seat.id, outcome: "overridden", overrideLabel: "brand_deal" });
+    expect((await db.listReviewQueuePage(org.orgId)).rows).toEqual([]);
+    expect(await prisma.classification.findUniqueOrThrow({ where: { id: ids[0] } })).toMatchObject({ routedTo: "inbox", label: "brand_deal", reviewOutcome: null });
+    expect(await db.listRecentOverrides(org.orgId, org.igAccount.id)).toEqual([]);
+    const [row] = (await db.listInboxPage(org.orgId)).rows;
+    expect(row).toMatchObject({ threadId: thread.id, preview: "Shared a reel" });
+    const detail = await db.getThreadDetail(org.orgId, thread.id);
+    expect(detail!.messages.map((message) => message.shared?.label)).toEqual(["Sent something only Instagram can show", "Shared a reel"]);
+    expect(await db.getMessageForClassification(org.orgId, detail!.messages[0]!.id)).toMatchObject({ threadLabel: "brand_deal" });
+  });
+
   it("pages the inbox by value with a stable cursor, search and per-sender revenue", async () => {
     const org = await organization("inbox");
     const big = await commerceThread(org, "big", "Payment done ✅", { min: 50_000_00, max: 80_000_00 });

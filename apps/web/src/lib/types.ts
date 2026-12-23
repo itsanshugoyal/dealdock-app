@@ -64,6 +64,7 @@ import type {
   RenewalDto,
   AudioPreviewResponse,
   MessageAttachment,
+  SharedContent,
   LeakScanSummary,
   MessageOrigin,
   MessageSource,
@@ -135,6 +136,8 @@ export interface DemoMessage {
   audio: AudioAttachment | null;
   /** Files on an email (GET /email/messages/:id/attachments/:partId); absent for DMs. */
   attachments?: MessageAttachment[];
+  /** What a message without text holds ("Shared a reel"), and its page on Instagram. */
+  shared?: SharedContent;
   classification?: {
     id?: string;
     label: ClassificationLabel;

@@ -30,6 +30,7 @@ export async function reviewRoutes(app: FastifyInstance) {
         bestGuess: row.bestGuess,
         confidence: row.confidence,
         rationale: row.rationale,
+        ...(row.shared ? { shared: row.shared } : {}),
       })),
       nextCursor: page.nextCursor,
     } satisfies ReviewQueueResponse;

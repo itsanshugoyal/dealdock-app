@@ -1,4 +1,4 @@
-import { DealReadExtractSchema, DomainError, REVIEW_CONFIDENCE_THRESHOLD, type DealReadExtract } from "@dealdock/core";
+import { DealReadExtractSchema, describeSharedContent, DomainError, REVIEW_CONFIDENCE_THRESHOLD, type DealReadExtract } from "@dealdock/core";
 import { prisma } from "../client";
 import { Prisma } from "@prisma/client";
 import type { OrgId } from "../org-id";
@@ -140,6 +140,7 @@ export async function saveClassification(orgId: OrgId, input: ClassificationInpu
   });
 }
 
+/** One row per conversation: its newest undecided message. Oldest classification first. */
 export async function listReviewQueuePage(orgId: OrgId, limit = 50, cursor?: string) {
   let after: { at: Date; id: string } | undefined;
   if (cursor) {
@@ -153,15 +154,31 @@ export async function listReviewQueuePage(orgId: OrgId, limit = 50, cursor?: str
       throw new DomainError("invalid_cursor", 400);
     }
   }
+  const newest = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT c."id"
+    FROM "Classification" c
+    JOIN "Message" m ON m."id" = c."messageId"
+    WHERE c."orgId" = ${orgId} AND c."routedTo" = 'review_queue' AND c."reviewOutcome" IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM "Message" later
+        JOIN "Classification" lc ON lc."messageId" = later."id"
+        WHERE later."orgId" = ${orgId} AND later."threadId" = m."threadId"
+          AND lc."routedTo" = 'review_queue' AND lc."reviewOutcome" IS NULL
+          AND (later."sentAt", later."id") > (m."sentAt", m."id")
+      )
+      ${after ? Prisma.sql`AND (c."createdAt", c."id") > (${after.at.toISOString()}::timestamp, ${after.id})` : Prisma.empty}
+    ORDER BY c."createdAt", c."id"
+    LIMIT ${limit + 1}::int`;
   const rows = await prisma.classification.findMany({
-    where: { orgId, routedTo: "review_queue", reviewOutcome: null, ...(after ? { OR: [{ createdAt: { gt: after.at } }, { createdAt: after.at, id: { gt: after.id } }] } : {}) },
+    where: { orgId, id: { in: newest.map((row) => row.id) } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: limit + 1,
     include: {
       message: {
         select: {
           id: true,
           text: true,
+          contentType: true,
+          raw: true,
           sentAt: true,
           thread: { select: { id: true, participantHandle: true, igAccountId: true, igAccount: { select: { ownerAccountId: true } } } },
         },
@@ -181,6 +198,8 @@ export async function listReviewQueuePage(orgId: OrgId, limit = 50, cursor?: str
     bestGuess: c.label,
     confidence: c.confidence,
     rationale: c.rationale,
+    // Only what the message holds, in words; the payload itself never leaves the repository.
+    ...(c.message.contentType === "attachment" && !c.message.text.trim() ? { shared: describeSharedContent(c.message.raw) } : {}),
   })) };
 }
 
@@ -191,7 +210,9 @@ export async function listReviewQueue(orgId: OrgId, limit = 50) {
 
 /**
  * Review Queue action (PRD §6.6): confirm or override. Outcomes are the
- * labelled training data for per-creator personalization.
+ * labelled training data for per-creator personalization. The queue lists a
+ * conversation once, so the decision also files its other undecided messages;
+ * those carry no outcome of their own, so they never count as corrections.
  */
 export async function reviewClassification(
   orgId: OrgId,
@@ -244,6 +265,11 @@ export async function reviewClassification(
       },
     });
 
+    await tx.classification.updateMany({
+      where: { orgId, id: { not: c.id }, message: { threadId: c.message.threadId }, routedTo: "review_queue", reviewOutcome: null },
+      data: { routedTo: "inbox", label: effectiveLabel, confidence: 1, rationale: "Sorted with the rest of this conversation." },
+    });
+
     await refreshThreadClassificationState(tx, c.message.threadId);
 
     await writeAudit(tx, {
@@ -266,7 +292,8 @@ export async function listRecentOverrides(orgId: OrgId, igAccountId: string, lim
       orgId,
       reviewOutcome: "overridden",
       // A creator's corrections include those made on threads of the email inboxes they own.
-      message: { thread: threadsOfCreator(igAccountId) },
+      // A reel or photo has no words to learn from.
+      message: { thread: threadsOfCreator(igAccountId), text: { not: "" } },
     },
     orderBy: { reviewedAt: "desc" },
     take: limit,

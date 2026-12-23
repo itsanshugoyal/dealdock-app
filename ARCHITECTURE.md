@@ -203,7 +203,7 @@ Selection is per-IgAccount (`provider` column), so a demo org and a real org coe
 
 1. Webhook arrives at `apps/api/webhooks/instagram` → signature verified → metadata and org-scoped normalized payload committed to the PostgreSQL outbox → acknowledgement. A recoverable dispatcher publishes tenant/event references to Redis; customer DM text remains in the scoped database.
 2. Worker resolves event → upserts Thread/Message (idempotent) → enqueues classification.
-3. **Backfill job** (every 15 min per active account): `listConversations(since = lastBackfillAt − overlap)` catches anything webhooks missed (outages on either side). No permanently lost messages.
+3. **Backfill job** (every 2 min per active account; the only way DMs arrive while the Meta app is in Development mode, which gets no webhooks): `listConversations(since = lastBackfillAt − overlap)` catches anything webhooks missed (outages on either side). No permanently lost messages.
 4. Token health job: detects expiring/revoked tokens → marks `token_expired` → surfaces reconnect banner in UI.
 
 ---

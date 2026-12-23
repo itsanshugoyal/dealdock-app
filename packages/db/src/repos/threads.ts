@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { checkScam, DomainError, findDealSignal, parseDealReadExtract, type DealReadExtract, type DraftContextSummary, type MessageAttachment } from "@dealdock/core";
+import { checkScam, describeSharedContent, DomainError, findDealSignal, parseDealReadExtract, type DealReadExtract, type DraftContextSummary, type MessageAttachment, type SharedContent } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
@@ -109,11 +109,12 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
   if (!thread) return null;
 
   const org = thread.igAccount.org;
-  const [{ totals }, deals, attachments, leadPayments] = await Promise.all([
+  const [{ totals }, deals, attachments, leadPayments, shared] = await Promise.all([
     senderLedger(orgId, [thread]),
     listDeals(orgId, { status: "all", threadId: thread.id }),
     thread.igAccount.platform === "email" ? emailAttachments(orgId, thread.id) : Promise.resolve(new Map<string, MessageAttachment[]>()),
     listLeadPayments(orgId, thread.id),
+    sharedContent(orgId, thread.messages.filter((m) => m.contentType === "attachment" && !m.text.trim()).map((m) => m.id)),
   ]);
   const top = pickTopClassification(thread.messages.flatMap((m) => (m.classification ? [m.classification] : [])));
   const draft = thread.drafts[0];
@@ -157,6 +158,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
       transcript: m.transcript,
       transcriptLanguage: m.transcriptLanguage,
       attachments: attachments.get(m.id) ?? [],
+      shared: shared.get(m.id) ?? null,
       classification: m.classification
         ? {
             id: m.classification.id,
@@ -414,6 +416,13 @@ export async function markThreadSentElsewhere(orgId: OrgId, input: { threadId: s
  * Attachment metadata for one email thread's messages, read from the stored Gmail
  * payload without loading the payload itself (the detail never selects raw).
  */
+/** What this conversation's messages without text hold, in words. Their payloads are read here and go no further. */
+async function sharedContent(orgId: OrgId, messageIds: string[]): Promise<Map<string, SharedContent>> {
+  if (!messageIds.length) return new Map();
+  const rows = await prisma.message.findMany({ where: { orgId, id: { in: messageIds } }, select: { id: true, raw: true } });
+  return new Map(rows.map((row) => [row.id, describeSharedContent(row.raw)]));
+}
+
 async function emailAttachments(orgId: OrgId, threadId: string): Promise<Map<string, MessageAttachment[]>> {
   const rows = await prisma.$queryRaw<Array<{ id: string; attachments: unknown }>>`
     SELECT "id", "raw"->'attachments' AS "attachments"

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Archive, CheckCheck, CircleX, FileText, Handshake, Hourglass, Mail, ShieldAlert } from "lucide-react";
+import { Archive, CheckCheck, CircleX, FileText, Handshake, Hourglass, Image as ImageIcon, Mail, ShieldAlert } from "lucide-react";
 import { formatMoneyExact, type DealDto, type ExclusivityNote } from "@dealdock/core";
 import { dealTypeText } from "../../lib/format";
 import { systemLines } from "../../lib/inbox-rules";
@@ -53,6 +53,8 @@ export function MessageBubble({ message, locale, timezone, lead = null }: { mess
             )}
             {!message.audio?.transcript && message.text && <p className="text-message">{message.text}</p>}
           </div>
+        ) : message.shared && !message.text.trim() ? (
+          <SharedNote shared={message.shared} inbound={inbound} />
         ) : (
           <p lang={textLang(message.text)} className="text-message whitespace-pre-wrap break-words">{message.text}</p>
         )}
@@ -82,6 +84,16 @@ export function MessageBubble({ message, locale, timezone, lead = null }: { mess
         {!inbound && message.origin === "native" && " · Sent in Instagram"}
       </span>
     </li>
+  );
+}
+
+/** A reel, photo or story someone sent: named in words, since only Instagram shows it. */
+export function SharedNote({ shared, inbound = true }: { shared: NonNullable<DemoMessage["shared"]>; inbound?: boolean }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-message">
+      <span className="inline-flex items-center gap-2"><ImageIcon aria-hidden size={16} className={cx("shrink-0", inbound ? "text-ink-3" : "text-on-primary/70")} />{shared.label}</span>
+      {shared.url && <a href={shared.url} target="_blank" rel="noopener noreferrer" className={cx("rounded text-[13.5px] font-medium underline underline-offset-2", inbound ? "text-ink-2 hover:text-ink" : "text-on-primary/80")}>Open on Instagram</a>}
+    </p>
   );
 }
 

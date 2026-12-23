@@ -391,6 +391,40 @@ describe("history attachments", () => {
   });
 });
 
+describe("history shared content", () => {
+  it("asks for shares and keeps them in the raw payload", async () => {
+    const adapter = new InstagramGraphAdapter({
+      appSecret: APP_SECRET,
+      fetchImpl: fakeFetch(() => ({ body: { data: [{ id: "m.1", created_time: "2026-07-05T10:00:00+0000", from: { id: "igsid-user-9" }, message: "", shares: { data: [{ type: "ig_reel", url: "https://www.instagram.com/reel/X/" }] } }] } })),
+    });
+    const [message] = await adapter.fetchMessages(ACCOUNT, "igsid-user-9", undefined, "conv-1");
+    expect(message!.text).toBe("");
+    expect(message!.raw).toMatchObject({ shares: { data: [{ type: "ig_reel" }] } });
+  });
+
+  it("falls back when the host refuses a field, and remembers it", async () => {
+    const urls: string[] = [];
+    const adapter = new InstagramGraphAdapter({
+      appSecret: APP_SECRET,
+      fetchImpl: fakeFetch((url) => {
+        urls.push(url);
+        return url.includes("shares")
+          ? { status: 400, body: { error: { code: 100, message: "(#100) Tried accessing nonexisting field (shares)" } } }
+          : { body: { data: [{ id: "m.1", from: { id: "igsid-user-9" }, message: "Hi" }] } };
+      }),
+    });
+    expect((await adapter.fetchMessages(ACCOUNT, "igsid-user-9", undefined, "conv-1"))[0]!.text).toBe("Hi");
+    const tried = urls.length;
+    await adapter.fetchMessages(ACCOUNT, "igsid-user-9", undefined, "conv-1");
+    expect(urls.length).toBe(tried + 1);
+  });
+
+  it("still throws any other Graph error", async () => {
+    const adapter = new InstagramGraphAdapter({ appSecret: APP_SECRET, fetchImpl: fakeFetch(() => ({ status: 400, body: { error: { code: 200, message: "permission" } } })) });
+    await expect(adapter.fetchMessages(ACCOUNT, "igsid-user-9", undefined, "conv-1")).rejects.toThrow("200");
+  });
+});
+
 describe("send payloads", () => {
   const target = { platformThreadId: "igsid-user-9", recipientPlatformId: "igsid-user-9" };
   function capture() {

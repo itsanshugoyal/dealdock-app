@@ -66,7 +66,7 @@ export async function getInsights(orgId: OrgId, options: { months?: number; now?
       where: { orgId, state: "waiting" },
       select: { state: true, waitingSince: true, lastOutboundAt: true, nudgeDismissedAt: true },
     }),
-    prisma.classification.count({ where: { orgId, routedTo: "review_queue", reviewOutcome: null } }),
+    prisma.thread.count({ where: { orgId, hasPendingReview: true } }),
     prisma.message.groupBy({
       by: ["threadId"],
       where: { orgId, direction: "inbound", thread: { orgId, topLabel: { in: [...HIGH_INTENT_LABELS] } } },

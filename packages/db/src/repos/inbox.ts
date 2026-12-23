@@ -1,5 +1,5 @@
 import { Prisma, type ClassificationLabel, type LeadStage, type ThreadState } from "@prisma/client";
-import { checkScam, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, parseDealReadExtract, type Channel, type DealReadExtract } from "@dealdock/core";
+import { checkScam, describeSharedContent, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, parseDealReadExtract, type Channel, type DealReadExtract } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { minorUnitsToNumber } from "../money";
@@ -258,6 +258,12 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
 
   const now = query.now ?? new Date();
   const recentBy = groupByThread(recent);
+  // A reel or photo as the newest message has no text to preview: say what it is.
+  const wordless = [...recentBy.values()].map((messages) => messages[messages.length - 1]!).filter((message) => !messageBody(message).trim()).map((message) => message.id);
+  const sharedBy = new Map(
+    (wordless.length ? await prisma.message.findMany({ where: { orgId, id: { in: wordless }, contentType: "attachment" }, select: { id: true, raw: true } }) : [])
+      .map((message) => [message.id, describeSharedContent(message.raw).label]),
+  );
   const inboundBy = new Map(latestInbound.map((message) => [message.threadId, message]));
   const liveDraftBy = new Map(liveDrafts.map((row) => [row.threadId, row]));
   const readBy = new Map(reads.map((row) => [row.threadId, row]));
@@ -283,7 +289,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       estValueMinMinor: top?.valueMinMinor == null ? null : minorUnitsToNumber(top.valueMinMinor),
       estValueMaxMinor: thread.estValueMaxMinor === null ? null : minorUnitsToNumber(thread.estValueMaxMinor),
       estCurrencyCode: thread.estCurrencyCode,
-      preview: latestMessage ? messageBody(latestMessage) : "",
+      preview: latestMessage ? messageBody(latestMessage) || sharedBy.get(latestMessage.id) || "" : "",
       previewOutbound: latestMessage?.direction === "outbound",
       messageCount: thread._count.messages,
       unreplied: thread.lastInboundAt !== null && (thread.lastOutboundAt === null || thread.lastInboundAt > thread.lastOutboundAt),

@@ -26,7 +26,7 @@ Alerting windows follow org timezones (pilot ≈ IST 8:00–23:00). Page on: API
 **Symptoms:** webhook volume drops to zero, Graph calls return 5xx/4xx bursts, `token_expired` storms.
 
 1. Check [Meta status](https://metastatus.com) and the app dashboard for policy notices.
-2. **Do nothing destructive.** The API's 15-minute history sweep attempts recovery within Meta's available history and permissions. Pagination limits fail visibly; recovery is not a guarantee that Meta retained every message. Check the durable PostgreSQL outbox as well as Redis.
+2. **Do nothing destructive.** The API's 2-minute history sweep attempts recovery within Meta's available history and permissions. Pagination limits fail visibly; recovery is not a guarantee that Meta retained every message. Check the durable PostgreSQL outbox as well as Redis.
 3. For policy/permission revocation, disconnect the affected account through the authorized API/Settings flow. Workers hold no Graph accounts or credentials. Creators can reply natively in Instagram.
 4. Post a banner note to affected creators (manual in pilot): "Instagram is having issues; your inbox will catch up automatically."
 5. After recovery: verify backfill checkpoints advanced (`IngestionCheckpoint.lastBackfillAt`), spot-check one account's thread count vs IG app.

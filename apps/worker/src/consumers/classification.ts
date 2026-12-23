@@ -64,6 +64,24 @@ export function startClassificationWorker() {
       // the same confidence gate as any text message.
       const transcript = message.contentType === "audio" ? message.transcript?.trim() ?? "" : "";
       if (message.contentType !== "text" && !transcript) {
+        // In a money conversation it's part of that conversation: sending it to
+        // Check would take the whole conversation out of the inbox with it.
+        if (message.threadLabel) {
+          await saveClassification(orgId, {
+            messageId: message.id,
+            label: message.threadLabel,
+            confidence: 1,
+            language: "en",
+            valueMinMinor: null,
+            valueMaxMinor: null,
+            rationale: "Part of a conversation you already have.",
+            modelVersion: "content-flag",
+            promptVersion: "n/a",
+            routedTo: "inbox",
+            source: data.source,
+          });
+          return { flagged: message.contentType, label: message.threadLabel };
+        }
         // Audio/attachments can't be read by the text model, so they are
         // confidence-0 and MUST route to the Review Queue like any other
         // sub-threshold item (PRD §6.2 / §7.4) — never straight to the inbox.
@@ -74,7 +92,7 @@ export function startClassificationWorker() {
           language: "en",
           valueMinMinor: null,
           valueMaxMinor: null,
-          rationale: "Voice note / attachment — needs your ear.",
+          rationale: message.contentType === "audio" ? "It's a voice note. Listen to it to decide." : "There are no words in it to sort by.",
           modelVersion: "content-flag",
           promptVersion: "n/a",
           routedTo: "review_queue",
@@ -124,7 +142,7 @@ export function startClassificationWorker() {
         throw err instanceof Error ? err : new Error("classify failed");
       }
 
-      const routed = routeClassification(result, transcript || message.text);
+      const routed = routeClassification(result, transcript || message.text, message.threadLabel);
       result = routed.result;
       const routedTo = routed.routedTo;
 
