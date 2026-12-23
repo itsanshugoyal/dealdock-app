@@ -60,7 +60,7 @@ npm run start -w @dealdock/worker  # terminal 1: ingestion consumer
 node scripts/demo-ingest.mjs      # terminal 2: 200+ fixture DMs → queue → Postgres
 ```
 
-The CI integration job configures PostgreSQL/Redis service containers and mandates database, ingestion/load, privacy and browser gates. A configured workflow is not proof of a hosted CI pass. For local runs, point `TEST_DATABASE_URL` and `REDIS_URL` at disposable loopback services and run `npm run test:integration`, then `npm run test:browser`. Use a separate disposable `SHADOW_DATABASE_URL` for migration drift checks. The database must be UTF8.
+The CI integration job configures PostgreSQL/Redis service containers and mandates database, ingestion/load, privacy and browser gates; the demo UI gate runs beside it, split over six machines (`UI_SHARD`). A configured workflow is not proof of a hosted CI pass. For local runs, point `TEST_DATABASE_URL` and `REDIS_URL` at disposable loopback services and run `npm run test:integration`, then `npm run test:browser`. Use a separate disposable `SHADOW_DATABASE_URL` for migration drift checks. The database must be UTF8.
 
 ### Auth
 

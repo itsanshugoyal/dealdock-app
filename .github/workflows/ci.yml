@@ -103,8 +103,29 @@ jobs:
         run: npx playwright install chromium --with-deps
       - name: Real infrastructure browser gate
         run: node scripts/run-browser-gate.mjs
+
+  # Browser-only fictional data, so the specs split safely over machines; every spec still runs on desktop and phone.
+  demo-ui:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the packages the web app imports
+        run: npx turbo run build --filter='@dealdock/web^...'
+      - name: Install browser
+        run: npx playwright install chromium --with-deps
       - name: Fictional demo UI regression gate
         run: npm run test:ui
+        env:
+          UI_SHARD: ${{ matrix.shard }}
 
   claude-quality:
     if: github.event_name == 'workflow_dispatch' && inputs.run_claude_quality

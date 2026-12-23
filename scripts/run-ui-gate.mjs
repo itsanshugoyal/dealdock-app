@@ -15,6 +15,8 @@ const base = new URL(reuse ? process.env.E2E_BASE_URL : "http://127.0.0.1:3101")
 assert.ok(base.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname) && !base.username && !base.password && base.pathname === "/" && !base.search && !base.hash, "E2E_BASE_URL must be a plain loopback HTTP origin");
 assert.ok(!reuse || base.port === "3100", "A reused demo server must use port 3100");
 const origin = base.origin;
+const shard = process.env.UI_SHARD; // "2/6" in CI: one machine's part of the specs. Unset runs them all.
+assert.ok(!shard || /^\d+\/\d+$/.test(shard), "UI_SHARD must look like 2/6");
 const safeEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/(CLERK|ANTHROPIC|OPENAI|META|FACEBOOK|INSTAGRAM|GRAPH|RAZORPAY|STRIPE|ELEVEN|GOOGLE|API|SECRET|TOKEN|PASSWORD|CREDENTIAL|VAPID|DATABASE|REDIS|(^|_)KEY($|_))/i.test(key)));
 const env = {
   ...safeEnv,
@@ -106,7 +108,7 @@ try {
   await warm();
   await verifyDemo();
   console.log(`Verified fictional DealDock Demo at ${origin}; starting UI regressions (no API/provider proof).`);
-  const test = start("Playwright", [join(root, "node_modules", "@playwright", "test", "cli.js"), "test", "--config", join(root, "playwright.demo.config.ts")]);
+  const test = start("Playwright", [join(root, "node_modules", "@playwright", "test", "cli.js"), "test", "--config", join(root, "playwright.demo.config.ts"), ...(shard ? [`--shard=${shard}`] : [])]);
   exitCode = await new Promise((resolve) => { test.once("error", () => resolve(1)); test.once("exit", (code) => resolve(code ?? 1)); });
 } catch (error) {
   console.error(error);
