@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { CURRENCY_SYMBOL, DEFAULT_LOCALE, formatMoneyExact, parseMoneyInput, type CurrencyCode } from "@dealdock/core";
 import { ArrowLeft, ArrowRight, AudioLines, Camera, Check, CheckCheck, ChevronDown, ChevronRight, Eye, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
-import { atHandle, compactCount } from "../../lib/format";
+import { atHandle, compactCount, zoneText } from "../../lib/format";
 import { EMAIL_ERRORS, PILOT_CONTACT, currencyForTimeZone, friendlyConnectError, nextStep, pilotInviteHelp, progressIndex, progressSteps, stepFromQuery, type Step } from "../../lib/onboarding-flow";
 import { errorMessage } from "../../lib/snapshot";
 import { IS_DEMO_MODE, appStore, useApp, useEmailAccounts, useFeature, useKnowledge, useMoneyContext, useOnboarding } from "../../lib/use-demo";
@@ -201,7 +201,7 @@ function Welcome({ onNext }: { onNext: () => void }) {
               <label className="mt-3 block">
                 <span className="mb-1.5 block text-label font-semibold text-ink">Time zone</span>
                 <select value={timezone} onChange={(event) => setTimezone(event.target.value)} className="dd-input">
-                  {zones.map((zone) => <option key={zone} value={zone}>{zone.replace(/_/g, " ")}</option>)}
+                  {zones.map((zone) => <option key={zone} value={zone}>{zoneText(zone)}</option>)}
                 </select>
                 <span className="mt-1.5 block text-caption text-ink-3">Reply windows, months and the weekly summary follow this.</span>
               </label>

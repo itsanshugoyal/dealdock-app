@@ -150,7 +150,7 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
   return (
     <section aria-labelledby="draft-step" className="overflow-hidden rounded-card bg-surface shadow-card">
       <header className="flex items-center gap-3 border-b border-hairline px-4 py-3 md:px-5">
-        <Avatar handle={view.handle} name={view.participant?.name ?? null} size={44} />
+        <Avatar handle={view.handle} name={view.participant?.name ?? null} src={view.participant?.avatarUrl ?? row?.participant?.avatarUrl ?? null} size={44} />
         <div className="min-w-0 flex-1">
           <h2 id="draft-step" ref={heading} tabIndex={-1} className="truncate text-[17px] font-semibold text-ink outline-none">{name}</h2>
           <p className="truncate text-caption text-ink-3">

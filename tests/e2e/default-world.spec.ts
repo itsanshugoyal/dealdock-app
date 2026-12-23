@@ -18,6 +18,19 @@ test.describe("the demo with the default features", () => {
     await expect(rail.getByRole("link", { name: /^Docky/ })).toHaveAttribute("href", "/docky");
   });
 
+  test("Settings opens every page after it has been open a while", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { name: "Connections", level: 2 })).toBeVisible({ timeout: 30_000 });
+    for (const [id, name] of [["workspace", "Workspace"], ["preferences", "Preferences"], ["selling", "Your business"], ["connections", "Connections"]] as const) {
+      // Past the 30 seconds a loaded slice counts as fresh: the next page still has the settings it was given.
+      await page.clock.fastForward(40_000);
+      await page.evaluate((hash) => { window.location.hash = hash; }, id);
+      await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+      await expect(page.getByText("Something broke on our side.")).toHaveCount(0);
+    }
+  });
+
   for (const [path, heading] of [
     ["/", null],
     ["/inbox", null],

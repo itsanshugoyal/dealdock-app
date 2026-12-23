@@ -23,7 +23,7 @@ test.describe("Today redesign in the demo", () => {
   test("every part is there with the previews on, in reading order, and passes axe", async ({ page }) => {
     await previews(page, ALL);
     await page.goto("/");
-    const tonight = page.getByRole("region", { name: /^Tonight/ });
+    const tonight = page.getByRole("region", { name: /^(Tonight|For today)/ });
     await expect(tonight.getByRole("heading", { name: "Reply to Tiffin Theory" })).toBeVisible({ timeout: 30_000 });
     // Tonight: the amber late chips say "late" in words, not colour alone.
     await expect(tonight).toContainText("6 days late");
@@ -76,7 +76,7 @@ test.describe("Today redesign in the demo", () => {
   test("Remind on an overdue payment drafts it and never sends by itself", async ({ page }) => {
     await previews(page, ALL);
     await page.goto("/");
-    const tonight = page.getByRole("region", { name: /^Tonight/ });
+    const tonight = page.getByRole("region", { name: /^(Tonight|For today)/ });
     await tonight.getByRole("button", { name: "Remind TeaLeaf" }).click();
     await expect(tonight.getByText(/A quick nudge on the ₹70,800/)).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: /Sending to/ })).toHaveCount(0);
@@ -145,7 +145,7 @@ test.describe("Today redesign in the demo", () => {
     await page.getByRole("radiogroup", { name: "Start with" }).getByRole("radio", { name: "A new account" }).click();
     await page.goto("/");
     await expect(page.getByText("Welcome to DealDock. Connect Instagram and I'll find the DMs that could pay, and draft your replies in your voice.")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("heading", { name: "Once Instagram is connected, I'll plan your evenings." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Once Instagram is connected, I'll plan your day." })).toBeVisible();
     await expect(page.getByRole("link", { name: "Connect Instagram", exact: true })).toHaveCount(1);
     await expect(page.getByText("No payments yet this month")).toBeVisible();
     await expect(page.getByText("Your first payment starts the line")).toBeVisible();

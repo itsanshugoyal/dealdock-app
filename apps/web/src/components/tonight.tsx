@@ -55,8 +55,10 @@ const doneHere = new Set<string>();
  * tonightPlan() gives three things when a reply leads and up to five otherwise; with fewer, the room
  * left says that's everything rather than leaving a gap beside the money card.
  */
-export function TonightCard({ items, deals, now, ctx, loading = false, firstRun = false, className }: {
+export function TonightCard({ items, when = "tonight", deals, now, ctx, loading = false, firstRun = false, className }: {
   items: readonly BriefItem[];
+  /** The card's word for the plan: "tonight" beside "Good evening", "today" beside "Good morning". */
+  when?: "today" | "tonight";
   /** Open deals, for a late payment's reminder and Mark paid, and a deal to-do's button. */
   deals: readonly DealDto[];
   now: number;
@@ -117,13 +119,13 @@ export function TonightCard({ items, deals, now, ctx, loading = false, firstRun 
   return (
     <section aria-labelledby="tonight-title" className={cx("flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-card md:p-5", className)}>
       <div className="flex items-center gap-2">
-        <h2 id="tonight-title" className="text-heading text-ink">Tonight</h2>
+        <h2 id="tonight-title" className="text-heading text-ink">{when === "today" ? "For today" : "Tonight"}</h2>
         {count > 0 && <span className="rounded-full bg-inset px-2 text-caption font-semibold text-ink-2"><span className="sr-only">, </span>{count}<span className="sr-only"> to do</span></span>}
         <span className="ml-auto inline-flex items-center gap-1 text-caption text-ink-3"><Lock aria-hidden size={11} className="shrink-0" />Nothing sends without you</span>
       </div>
       {held.waiting > 0 && !loading && (
         <button type="button" onClick={() => setSnapshot(keys)} className="dd-press mt-3 inline-flex h-7 items-center gap-1.5 self-start rounded-full bg-docky-tint px-3 text-label font-semibold text-docky-ink">
-          {held.waiting} new for tonight
+          {held.waiting} new for {when}
         </button>
       )}
       {firstRun && !loading ? (
@@ -154,17 +156,17 @@ export function TonightCard({ items, deals, now, ctx, loading = false, firstRun 
           </ul>
         </div>
       )}
-      {room && <AllForTonight />}
+      {room && <AllForTonight when={when} />}
     </section>
   );
 }
 
 /** The room left when tonight has fewer things than the card holds (desks, beside the money card): that's everything. */
-function AllForTonight() {
+function AllForTonight({ when }: { when: "today" | "tonight" }) {
   return (
     <div className="mt-4 hidden min-h-[88px] flex-1 flex-col items-center justify-center gap-1 rounded-xl bg-[color-mix(in_oklab,var(--dd-docky-tint)_60%,var(--dd-surface))] px-4 py-4 text-center lg:flex">
       <DockyMark mood="wink" size={40} className="bg-surface shadow-control" />
-      <p className="mt-1.5 text-label font-semibold text-ink">That&apos;s everything for tonight</p>
+      <p className="mt-1.5 text-label font-semibold text-ink">That&apos;s everything for {when}</p>
       <p className="text-caption text-ink-3">I&apos;ll add anything new that could pay, right here.</p>
       <Link href="/inbox" className="dd-hit mt-1.5 inline-flex items-center gap-0.5 text-caption font-semibold text-brand hover:text-brand-strong">Open inbox<ChevronRight aria-hidden size={13} /></Link>
     </div>
@@ -176,7 +178,7 @@ function FirstRunTonight() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center">
       <DockyMark mood="happy" size={52} />
-      <h3 className="mt-1 text-[18px] font-bold leading-6 tracking-[-0.025em] text-ink">Once Instagram is connected, I&apos;ll plan your evenings.</h3>
+      <h3 className="mt-1 text-[18px] font-bold leading-6 tracking-[-0.025em] text-ink">Once Instagram is connected, I&apos;ll plan your day.</h3>
       <p className="max-w-[320px] text-[13px] leading-[18px] text-ink-3">Replies to send, payments to chase and posts to check will line up here.</p>
     </div>
   );

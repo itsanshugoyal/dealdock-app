@@ -53,7 +53,7 @@ async function ready(url, child) {
 }
 async function warm() {
   const assets = new Set();
-  for (const path of ["/", "/inbox", "/thread/t-monsoon", "/thread/t-saffron", "/ledger", "/settings", "/review", "/onboarding", "/voice", "/offers", "/roster"]) {
+  for (const path of ["/", "/inbox", "/thread/t-monsoon", "/thread/t-saffron", "/ledger", "/settings", "/review", "/onboarding", "/voice", "/offers", "/roster", "/deals", "/docky", "/drafts", "/about-you", "/activity"]) {
     const response = await fetch(`${origin}${path}`, { signal: AbortSignal.timeout(60000) });
     assert.ok(response.ok, `Development route failed to compile: ${path} (${response.status})`);
     const html = await response.text();

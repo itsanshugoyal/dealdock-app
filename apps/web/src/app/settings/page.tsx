@@ -6,7 +6,7 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CURRENCY_SYMBOL, DEFAULT_LOCALE, TIER_LIMITS, parseMoneyInput } from "@dealdock/core";
 import { Activity, AlertTriangle, AtSign, AudioLines, Bell, BookUser, ChevronRight, CreditCard, Database, Download, Globe2, LogOut, Mail, Moon, MoreHorizontal, Pencil, Plus, Tags, Target, Trash2, Unplug, UserPlus, UsersRound, X, type LucideIcon } from "lucide-react";
 import { businessFacts, creatorAnswers, profileFor, withCreatorProfile, type BusinessFacts } from "../../lib/business-profile";
-import { agoText, formatDate, pluralize, roleText, tierText } from "../../lib/format";
+import { agoText, formatDate, pluralize, roleText, tierText, zoneText } from "../../lib/format";
 import { useMinuteClock } from "../../lib/keyboard";
 import { SETTINGS_GROUPS, settingsGroupFor, visibleSettingsSections, type SettingsGroupId } from "../../lib/settings-sections";
 import { errorMessage } from "../../lib/snapshot";
@@ -672,7 +672,11 @@ function RegionSection() {
   const zones = useMemo(() => {
     let list: string[] = FALLBACK_ZONES;
     try { list = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.("timeZone") ?? FALLBACK_ZONES; } catch { /* older browsers */ }
-    return list.includes(settings.timezone) ? list : [settings.timezone, ...list];
+    // Browsers list India by its old name; a workspace may hold either. One row for it, under the name people know.
+    const saved = settings.timezone;
+    const india = saved === "Asia/Calcutta" ? saved : "Asia/Kolkata";
+    list = [...new Set(list.map((zone) => (zone === "Asia/Calcutta" || zone === "Asia/Kolkata" ? india : zone)))];
+    return list.includes(saved) ? list : [saved, ...list];
   }, [settings.timezone]);
   const update = (body: Parameters<typeof appStore.updateRegion>[0], done: string) => void toastAction(() => appStore.updateRegion(body), { success: done, fallback: "Couldn't save that. Try again." });
   const delay = [2, 3, 5, 7].includes(settings.nudgeDelayDays) ? String(settings.nudgeDelayDays) : "3";
@@ -694,7 +698,7 @@ function RegionSection() {
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label="Time zone" value={settings.timezone} disabled={!canManage} onChange={(event) => update({ timezone: event.target.value }, "Time zone saved.")}>
-            {zones.map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+            {zones.map((zone) => <option key={zone} value={zone}>{zoneText(zone)}</option>)}
           </Select>
           <Select label="Number format" value={settings.locale} disabled={!canManage} onChange={(event) => update({ locale: event.target.value }, "Number format saved.")}>
             {(LOCALES.some((item) => item.value === settings.locale) ? LOCALES : [{ value: settings.locale, label: settings.locale }, ...LOCALES]).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}

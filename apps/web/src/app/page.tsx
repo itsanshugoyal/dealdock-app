@@ -5,7 +5,7 @@ import { useState } from "react";
 import { byDealUrgency, isDealOpen, knowledgeSections, taxPercentOf, withInstagramProfile } from "@dealdock/core";
 import { Link2, Plus } from "lucide-react";
 import { accountBigOneThreshold, byValueDesc, displayName, followUpDue, formatDate, formatTime, isBigOne, needsYou, pluralize, toCheck } from "../lib/format";
-import { dockyBrief, justWon, replyTimer, timeLeftWords, todayLine, todayMood, tonightPlan } from "../lib/docky-brief";
+import { dayPart, dockyBrief, justWon, replyTimer, timeLeftWords, todayLine, todayMood, tonightPlan } from "../lib/docky-brief";
 import { setupChecklist } from "../lib/setup-checklist";
 import { lastVisit, nothingNew, sinceLastVisit } from "../lib/since-last-visit";
 import { nextReply } from "../lib/today-priority";
@@ -169,8 +169,10 @@ export default function Today() {
   ].filter((part): part is string => Boolean(part)) : [];
   const replyThread = plan[0]?.id === "reply" ? threads.find((thread) => thread.id === plan[0]!.threadId) : undefined;
   const timer = replyThread ? replyTimer(replyThread.replyWindow, now) : null;
+  const when = clock ? dayPart(hourIn(now, timezone)) : "tonight";
   const line = todayLine({
     loading: firstLoad,
+    when,
     goal: goal?.monthlyGoalMinor && earnedMinor !== null && series ? { pct: (earnedMinor / goal.monthlyGoalMinor) * 100, month: monthName, daysLeft: daysLeft(series) } : null,
     earned: earnedMinor ? { text: compact(earnedMinor), month: monthName } : null,
     since: changes,
@@ -219,7 +221,7 @@ export default function Today() {
       />
 
       <div className="grid gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-stretch">
-        <TonightCard items={plan} deals={allDeals} now={now} ctx={{ now, timeZone: timezone, money, locale }} loading={firstLoad} firstRun={firstRun} />
+        <TonightCard items={plan} when={when} deals={allDeals} now={now} ctx={{ now, timeZone: timezone, money, locale }} loading={firstLoad} firstRun={firstRun} />
         <MoneyCard
           month={monthName}
           monthShort={monthShort}

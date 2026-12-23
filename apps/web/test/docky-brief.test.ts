@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DealDto } from "@dealdock/core";
 import type { LatePayment } from "../src/lib/today-deals";
 import { computeReplyWindow } from "@dealdock/core";
-import { dockyBrief, justWon, remindedRecently, replyTimer, timeLeftWords, timerText, timerTone, todayLine, todayMood, tonightPlan } from "../src/lib/docky-brief";
+import { dayPart, dockyBrief, justWon, remindedRecently, replyTimer, timeLeftWords, timerText, timerTone, todayLine, todayMood, tonightPlan } from "../src/lib/docky-brief";
 import { setupChecklist, setupProgress } from "../src/lib/setup-checklist";
 import type { DemoThread } from "../src/lib/types";
 
@@ -141,6 +141,8 @@ describe("Docky's sentence on Today", () => {
   it("is calm with nothing to do, and honest on a first visit", () => {
     expect(text(todayLine(base))).toBe("Nothing needs you right now.");
     expect(text(todayLine({ ...base, finds: 1, away: false }))).toBe("Nothing needs you tonight, and I found **1 thing** for you.");
+    expect(text(todayLine({ ...base, finds: 1, away: false, when: "today" }))).toBe("Nothing needs you today, and I found **1 thing** for you.");
+    expect([4, 5, 16, 17].map(dayPart)).toEqual(["tonight", "today", "today", "tonight"]);
     expect(text(todayLine({ ...base, goal: { pct: 104, month: "May", daysLeft: 0 } }))).toBe("You've passed **May's goal**. Nothing needs you right now.");
     expect(todayLine({ ...base, loading: true })).toEqual(["Reading your conversations…"]);
     expect(text(todayLine({ ...base, firstRun: true }))).toMatch(/^Welcome to DealDock\. Connect Instagram/);

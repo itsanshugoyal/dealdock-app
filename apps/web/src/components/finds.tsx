@@ -419,6 +419,9 @@ function PitchRow({ renewal, onPitch }: { renewal: RenewalDto; onPitch: () => vo
 /** What a message can be instead, behind "Something else". */
 const OTHER: readonly ClassificationLabel[] = ["coaching_lead", "course_inquiry", "other_commerce", "fan", "personal"];
 
+/** The preview names what was shared ("Shared a reel"): Docky's words, so no quote marks. */
+const wordless = (thread: DemoThread) => !!thread.messages.at(-1)?.shared && !thread.messages.at(-1)?.text.trim();
+
 /** Messages Docky isn't sure of, each answered in a tap with Undo (06 · C). It files the message; nothing is drafted or sent. */
 export function TeachRows({ threads, limit, now }: { threads: readonly DemoThread[]; limit?: number; now: number }) {
   const { locale, timezone } = useMoneyContext();
@@ -451,7 +454,7 @@ export function TeachRows({ threads, limit, now }: { threads: readonly DemoThrea
             <Avatar handle={thread.handle} name={thread.participant.name} src={thread.participant.avatarUrl} size={32} />
             <div className="min-w-0 flex-1 basis-56">
               <p className="truncate text-[13.5px] font-[650] leading-5 text-ink"><Link href={`/thread/${encodeURIComponent(thread.id)}`} className="rounded hover:underline"><bdi>{name}</bdi></Link><span className="font-normal text-ink-3"> · {agoText(thread.lastMessageAt, now, locale, timezone)}</span></p>
-              <p lang={textLang(thread.preview)} className="truncate text-[12.5px] leading-[18px] text-ink-3">&ldquo;<bdi>{thread.preview}</bdi>&rdquo;</p>
+              <p lang={textLang(thread.preview)} className="truncate text-[12.5px] leading-[18px] text-ink-3">{!thread.preview ? "A message without text" : wordless(thread) ? thread.preview : <>&ldquo;<bdi>{thread.preview}</bdi>&rdquo;</>}</p>
             </div>
             <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
               {canSort ? (

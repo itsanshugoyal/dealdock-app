@@ -134,6 +134,11 @@ export function tonightPlan(items: readonly BriefItem[]): BriefItem[] {
   return kept.slice(0, kept[0]?.id === "reply" ? 3 : PLAN_MAX);
 }
 
+/** What the plan is for at this hour: beside "Good morning" it's today's, from the evening until 5 am it's tonight's. */
+export function dayPart(hour: number): "today" | "tonight" {
+  return hour >= 5 && hour < 17 ? "today" : "tonight";
+}
+
 /** How long a reminder keeps a late payment off tonight's plan: the brand gets a few days to pay. */
 export const REMINDED_DAYS = 3;
 
@@ -249,6 +254,8 @@ export function todayLine(input: {
   since: readonly string[];
   /** Things on tonight's plan (the calm line doesn't count) and the first reply's time left, in words. */
   plan: { count: number; closesIn: string | null };
+  /** What the plan is for (dayPart). */
+  when?: "today" | "tonight";
   finds: number;
   /** Docky knows when the last visit was: "while you were away" then reads true. */
   away: boolean;
@@ -260,6 +267,7 @@ export function todayLine(input: {
   if (input.loading) return ["Reading your conversations…"];
   if (input.firstRun) return ["Welcome to DealDock. Connect Instagram and I'll find the DMs that could pay, and draft your replies in your voice."];
   const parts: LinePart[] = [];
+  const when = input.when ?? "tonight";
   const goal = input.goal;
   if (goal) {
     if (goal.pct >= 100) parts.push("You've passed ", { strong: `${goal.month}'s goal` }, goal.daysLeft > 0 ? ` with ${goal.daysLeft} ${pluralize(goal.daysLeft, "day")} to spare. ` : ". ");
@@ -274,11 +282,11 @@ export function todayLine(input: {
     parts.push(input.todo);
     if (found.length) parts.push(" I found ", ...found);
   } else if (count > 0) {
-    parts.push(`I've lined up ${NUMBER_WORDS[count]} ${pluralize(count, "thing")} for tonight`);
+    parts.push(`I've lined up ${NUMBER_WORDS[count]} ${pluralize(count, "thing")} for ${when}`);
     if (input.plan.closesIn) parts.push(count === 1 ? " that closes in " : ", one closes in ", { strong: input.plan.closesIn });
     parts.push(...(found.length ? [", and I found ", ...found] : ["."]));
   } else {
-    parts.push(...(found.length ? ["Nothing needs you tonight, and I found ", ...found] : ["Nothing needs you right now."]));
+    parts.push(...(found.length ? [`Nothing needs you ${when}, and I found `, ...found] : ["Nothing needs you right now."]));
   }
   // Trailing spaces only ever separate sentences.
   const last = parts[parts.length - 1];

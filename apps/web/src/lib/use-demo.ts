@@ -109,8 +109,10 @@ const lastLoad = new Map<SliceKey, string>();
  * Loads a lazy slice when a screen mounts it, again whenever its inputs
  * change, after every account switch (epoch) and whenever a write marks it
  * stale. A mount skips the load while the slice is fresh (isFresh: ready,
- * not stale, loaded within 30 s) for the same inputs. Returns the slice;
- * check `status`.
+ * not stale, loaded within 30 s) for the same inputs. Data already loaded for
+ * those inputs shows at once, fresh or not, while it reloads: a section that
+ * mounts inside a screen holding the slice gets what the screen has. Returns
+ * the slice; check `status`.
  */
 export function useLazy<K extends SliceKey>(key: K, load: () => Promise<unknown>, deps: unknown[] = [], enabled = true): AppSnapshot[K] {
   const snapshot = useApp();
@@ -121,15 +123,15 @@ export function useLazy<K extends SliceKey>(key: K, load: () => Promise<unknown>
   const current = useRef({ request, generation: 0 });
   if (current.current.request !== request) current.current = { request, generation: current.current.generation + 1 };
   const generation = current.current.generation;
-  const [resolved, setResolved] = useState(() => lastLoad.get(key) === request && isFresh(slice as Slice<unknown>, Date.now()) ? 0 : -1);
+  const [resolved, setResolved] = useState(() => lastLoad.get(key) === request && (slice as Slice<unknown>).data !== null ? 0 : -1);
   useEffect(() => {
     if (!enabled) return;
     if (lastLoad.get(key) === request && isFresh(appStore.getSnapshot()[key] as Slice<unknown>, Date.now())) {
       setResolved(generation);
       return;
     }
-    // An unmounted request must not leave the previous inputs marked fresh.
-    lastLoad.delete(key);
+    // An unmounted request must not leave the previous inputs marked as what the slice holds.
+    if (lastLoad.get(key) !== request) lastLoad.delete(key);
     let active = true;
     const finish = () => {
       if (!active || current.current.generation !== generation) return;

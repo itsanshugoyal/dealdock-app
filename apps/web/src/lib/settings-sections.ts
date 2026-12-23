@@ -14,7 +14,7 @@ import type { FeatureFlags } from "@dealdock/core";
 /** Settings' four pages. A link to a group (/settings#selling) or to any of its sections opens it. */
 export const SETTINGS_GROUPS = [
   { id: "connections", label: "Connections", description: "Instagram, Gmail, comments and the tools that report back" },
-  { id: "selling", label: "Your business", description: "What you sell, invoices, your goal and region" },
+  { id: "selling", label: "Your business", description: "What you sell, your goal and region" },
   { id: "preferences", label: "Preferences", description: "Notifications, people to skip and how the app looks" },
   { id: "workspace", label: "Workspace", description: "You, your team, your plan and your data" },
 ] as const;

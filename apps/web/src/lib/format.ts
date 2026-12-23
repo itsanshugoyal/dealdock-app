@@ -395,3 +395,6 @@ export function valueBreakdown(threads: ReadonlyArray<Pick<DemoThread, "topLabel
   if (rest.length) out.push({ label: null, text: "Other", minor: rest.reduce((sum, group) => sum + group.minor, 0), count: rest.reduce((sum, group) => sum + group.count, 0) });
   return out;
 }
+
+/** A time zone as people know it: "Asia/Kolkata" for the old "Asia/Calcutta", and no underscores. */
+export const zoneText = (zone: string) => (zone === "Asia/Calcutta" ? "Asia/Kolkata" : zone.replaceAll("_", " "));

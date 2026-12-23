@@ -258,7 +258,7 @@ test.describe("demo product UI regressions", () => {
     await page.goto("/");
     await expect(page.getByRole("region", { name: "Where the money is" })).toContainText("In talks");
     // Tonight: the closing reply in focus, its draft inline, a calm clock. A count beside the title, no carousel dots.
-    const tonight = page.getByRole("region", { name: /^Tonight/ });
+    const tonight = page.getByRole("region", { name: /^(Tonight|For today)/ });
     await expect(tonight.getByRole("heading", { name: "Reply to Tiffin Theory" })).toBeVisible();
     await expect(tonight).toContainText(/left · closes/);
     await expect(tonight).toContainText("Nothing sends without you");
@@ -281,7 +281,7 @@ test.describe("demo product UI regressions", () => {
   test("Docky briefs Today, rests on an empty list and asks for help on Check", async ({ page }) => {
     await page.goto("/");
     // At most three things, most urgent first, each done right there; the broken connection waits under Up next.
-    const tonight = page.getByRole("region", { name: /^Tonight/ });
+    const tonight = page.getByRole("region", { name: /^(Tonight|For today)/ });
     await expect(tonight.getByRole("button", { name: /^Approve & send your reply to Tiffin Theory/ })).toBeVisible();
     await expect(tonight.getByRole("button", { name: "Reconnect @ira.wanders" })).toBeVisible();
     // Remind opens in place: Docky drafts the reminder from the deal. TeaLeaf wrote 14 minutes ago (the Inbox's looks-paid case),

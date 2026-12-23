@@ -377,7 +377,7 @@ const TRY_CHIPS: DraftChip[] = ["shorter", "warmer", "more_hinglish", "more_form
 const TRY_LABELS: ClassificationLabel[] = ["brand_deal", "coaching_lead", "course_inquiry", "other_commerce"];
 
 /** A message to try: a real one from this creator's inbox, a sample, or one typed in. */
-interface TryMessage { id: string; name: string; handle: string | null; text: string; label: ClassificationLabel; when: string | null }
+interface TryMessage { id: string; name: string; handle: string | null; text: string; label: ClassificationLabel; when: string | null; avatar?: string | null }
 
 /** Sounds like you (Workbench, left): the habit score, how it moved, and how it reads per kind of message. */
 function ScoreCard({ studio }: { studio: VoiceStudio }) {
@@ -433,7 +433,7 @@ function TryIt({ studio, onOpen }: { studio: VoiceStudio; onOpen: (pane: StudioP
     .sort((a, b) => Number(a.nextStep === "answer_yourself") - Number(b.nextStep === "answer_yourself") || Number(b.draftReady && b.unreplied) - Number(a.draftReady && a.unreplied) || Number(b.unreplied) - Number(a.unreplied) || b.lastMessageAt - a.lastMessageAt)
     .slice(0, 6)
     .map((thread) => ({
-      id: thread.id, name: thread.participant.name?.trim() || `@${thread.handle}`, handle: thread.handle, text: thread.preview,
+      id: thread.id, name: thread.participant.name?.trim() || `@${thread.handle}`, handle: thread.handle, avatar: thread.participant.avatarUrl, text: thread.preview,
       label: TRY_LABELS.includes(thread.topLabel!) ? thread.topLabel! : "other_commerce",
       when: now ? agoText(thread.lastMessageAt, now, locale, timezone) : null,
     })), [threads, studio.igAccountId, now, locale, timezone]);
@@ -496,13 +496,13 @@ function TryIt({ studio, onOpen }: { studio: VoiceStudio; onOpen: (pane: StudioP
           align="start"
           header={recent.length ? "From your inbox" : undefined}
           items={[
-            ...recent.map((item) => ({ label: item.name, leading: <Avatar handle={item.handle ?? item.name} name={item.name} size={24} />, note: item.when ?? undefined, checked: picked.id === item.id, onSelect: () => choose(item.id) })),
+            ...recent.map((item) => ({ label: item.name, leading: <Avatar handle={item.handle ?? item.name} name={item.name} src={item.avatar} size={24} />, note: item.when ?? undefined, checked: picked.id === item.id, onSelect: () => choose(item.id) })),
             ...samples.map((item, index) => ({ label: item.name, icon: MessageSquareQuote, checked: picked.id === item.id, onSelect: () => choose(item.id) })),
             { label: "Type a message…", icon: Pencil, checked: typing, onSelect: () => choose("own") },
           ]}
           trigger={(props) => (
             <button {...props} type="button" className="dd-press flex w-full items-center gap-3 rounded-xl bg-surface px-3 py-2.5 text-left shadow-[inset_0_0_0_1px_var(--dd-border),var(--dd-shadow-control)] hover:bg-inset">
-              {picked.handle ? <Avatar handle={picked.handle} name={picked.name} size={32} /> : <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-inset text-ink-2">{typing ? <Pencil size={15} /> : <MessageSquareQuote size={15} />}</span>}
+              {picked.handle ? <Avatar handle={picked.handle} name={picked.name} src={"avatar" in picked ? picked.avatar : null} size={32} /> : <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-inset text-ink-2">{typing ? <Pencil size={15} /> : <MessageSquareQuote size={15} />}</span>}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-semibold text-ink">{picked.name}</span>
                 <span className="block truncate text-[12.5px] text-ink-3">{typing ? "Paste or type what a brand or follower might send" : picked.text}</span>
@@ -521,7 +521,7 @@ function TryIt({ studio, onOpen }: { studio: VoiceStudio; onOpen: (pane: StudioP
           </div>
         ) : (
           <div className="mt-4 flex items-end gap-2">
-            {picked.handle ? <Avatar handle={picked.handle} name={picked.name} size={28} /> : <span aria-hidden className="w-7" />}
+            {picked.handle ? <Avatar handle={picked.handle} name={picked.name} src={"avatar" in picked ? picked.avatar : null} size={28} /> : <span aria-hidden className="w-7" />}
             <p className="dd-bubble-in max-w-[85%] whitespace-pre-wrap px-4 py-2.5 text-message text-ink">{picked.text}</p>
           </div>
         )}
