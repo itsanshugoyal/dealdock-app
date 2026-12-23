@@ -24,7 +24,7 @@ test.describe("live product critical path", () => {
   test("human draft approval sends once and records a paid deal", async ({ page }, testInfo) => {
     await page.goto("/inbox");
     await page.locator("a[data-thread-row]").filter({ hasText: `@e2e.${testInfo.project.name}` }).click();
-    const generate = page.getByRole("button", { name: /Generate draft|Regenerate draft/ });
+    const generate = page.getByRole("button", { name: /Ask Docky for a draft|Regenerate draft/ });
     await generate.click();
     const reply = page.getByLabel("Review and edit before sending");
     await expect(reply).toBeEnabled();

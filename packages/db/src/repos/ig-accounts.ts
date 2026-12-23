@@ -1,4 +1,4 @@
-import { DomainError } from "@dealdock/core";
+import { DomainError, can } from "@dealdock/core";
 import { prisma } from "../client";
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "../audit-log";
@@ -11,6 +11,70 @@ import type { OrgId } from "../org-id";
  * inside the repository layer, when building a ConnectedAccount for an adapter.
  */
 
+/**
+ * Appended to a released row's platform id (`<igUserId>#released:<row id>`), so the
+ * unique (platform, igUserId) frees up for the workspace that took the account over.
+ * Webhooks and syncs match the exact id, so they never reach a released row; Meta's
+ * data-deletion callbacks still find it by this prefix (meta-deletion.ts).
+ */
+export const RELEASED_MARK = "#released:";
+
+type LinkedElsewhere = { id: string; orgId: string; platform: string; igUserId: string; status: string; disconnectedAt: Date | null };
+
+/**
+ * An account (Instagram or Gmail) already linked to another workspace moves only when
+ * that link no longer counts: it was disconnected there, that workspace is being
+ * deleted, or the person connecting runs both workspaces (a seat that can manage
+ * settings in each). Otherwise account_connected_to_other_org, so nothing moves
+ * between tenants silently. The old row stays with the old workspace as history:
+ * its threads, deals and money keep pointing at it; only its platform id is marked
+ * released and its tokens are dropped.
+ */
+async function releaseFromOtherWorkspace(tx: Prisma.TransactionClient, existing: LinkedElsewhere, claimantClerkUserId?: string) {
+  const owner = await tx.organization.findUnique({ where: { id: existing.orgId }, select: { deletionRequestedAt: true } });
+  let released = existing.status === "disconnected" || Boolean(owner?.deletionRequestedAt);
+  if (!released && claimantClerkUserId) {
+    const seat = await tx.seat.findFirst({ where: { orgId: existing.orgId, user: { clerkUserId: claimantClerkUserId } }, select: { role: true } });
+    released = Boolean(seat && can(seat.role, "manage_settings"));
+  }
+  if (!released) throw new DomainError("account_connected_to_other_org", 409);
+  await tx.igAccount.update({
+    where: { id: existing.id },
+    data: {
+      igUserId: `${existing.igUserId}${RELEASED_MARK}${existing.id}`,
+      status: "disconnected",
+      disconnectedAt: existing.disconnectedAt ?? new Date(),
+      accessTokenEnc: null,
+      refreshTokenEnc: null,
+    },
+  });
+  await writeAudit(tx, {
+    orgId: existing.orgId,
+    seatId: null,
+    action: existing.platform === "email" ? "email.released" : "ig.released",
+    entityType: "ig_account",
+    entityId: existing.id,
+  });
+}
+
+const LINK_FIELDS = { id: true, orgId: true, platform: true, igUserId: true, status: true, disconnectedAt: true } as const;
+
+/**
+ * Connects run serializable so the plan cap holds. Postgres aborts one of two
+ * transactions that touch the same rows at once (Prisma P2034); the work rolled
+ * back, so running it again is safe. Without this, a busy moment reads as a failed connect.
+ */
+async function serializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (err) {
+      if (attempt < 3 && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2034") continue;
+      throw err;
+    }
+  }
+}
+
 export async function connectGraphAccount(
   orgId: OrgId,
   input: {
@@ -22,19 +86,24 @@ export async function connectGraphAccount(
     expiresIn?: number | null;
     /** The id Meta's deauthorize / data-deletion callbacks may carry (see IgAccount.metaUserId). */
     metaUserId?: string | null;
+    /** Who started the connect: if they also run the workspace the account is linked to, it moves here. */
+    claimantClerkUserId?: string;
   }
 ) {
   const accessTokenEnc = encryptToken(input.accessToken);
   const tokenExpiresAt = input.expiresIn === null ? null : new Date(Date.now() + (input.expiresIn ?? 60 * 86400) * 1000);
-  return prisma.$transaction(async (tx) => {
+  return serializable(async (tx) => {
     // Serialize tier-cap decisions per organization. Count-then-create without
     // this lock lets two simultaneous OAuth callbacks exceed Solo/Roster caps.
     await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${orgId} FOR UPDATE`;
-    const existing = await tx.igAccount.findFirst({
+    let existing = await tx.igAccount.findFirst({
       where: { platform: "instagram", igUserId: input.igUserId },
-      select: { id: true, orgId: true },
+      select: LINK_FIELDS,
     });
-    if (existing && existing.orgId !== orgId) throw new DomainError("account_connected_to_other_org", 409);
+    if (existing && existing.orgId !== orgId) {
+      await releaseFromOtherWorkspace(tx, existing, input.claimantClerkUserId);
+      existing = null;
+    }
     // The free days (billing.ts FREE_DAYS) count from the first Instagram connect; a reconnect never restarts them.
     await tx.subscription.updateMany({ where: { orgId, activeUseStartedAt: null }, data: { activeUseStartedAt: new Date() } });
     if (existing) {
@@ -57,7 +126,8 @@ export async function connectGraphAccount(
     const org = await tx.organization.findUnique({ where: { id: orgId }, select: { tier: true } });
     if (!org) throw new DomainError("org_not_found", 404);
     const cap = org.tier === "roster" ? 5 : 1;
-    const accountCount = await tx.igAccount.count({ where: { orgId, platform: "instagram" } });
+    // An account that moved to another workspace no longer takes a place on this plan.
+    const accountCount = await tx.igAccount.count({ where: { orgId, platform: "instagram", NOT: { igUserId: { contains: RELEASED_MARK } } } });
     if (accountCount >= cap) throw new DomainError(`ig_account_limit:${cap}`, 409);
     const account = await tx.igAccount.create({
       data: {
@@ -94,7 +164,7 @@ export async function connectGraphAccount(
       }
     }
     return account;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  });
 }
 
 /**
@@ -132,7 +202,7 @@ export async function connectEmailAccount(
     tokenRefreshedAt: new Date(),
     tokenExpiresAt: new Date(Date.now() + input.expiresIn * 1000),
   };
-  return prisma.$transaction(async (tx) => {
+  return serializable(async (tx) => {
     // Same per-org lock as connectGraphAccount: two callbacks must not both pass the one-inbox check.
     await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${orgId} FOR UPDATE`;
     const owner = input.ownerAccountId
@@ -142,11 +212,15 @@ export async function connectEmailAccount(
     // No owner only while the workspace has no Instagram: connectGraphAccount adopts the inbox later.
     if (!owner && (await tx.igAccount.count({ where: { orgId, platform: "instagram" } })) > 0) throw new DomainError("ig_account_required", 400);
     const ownerId = owner?.id ?? null;
-    const existing = await tx.igAccount.findFirst({
+    let existing = await tx.igAccount.findFirst({
       where: { platform: "email", igUserId },
-      select: { id: true, orgId: true, ownerAccountId: true, status: true },
+      select: { ...LINK_FIELDS, ownerAccountId: true },
     });
-    if (existing && existing.orgId !== orgId) throw new DomainError("account_connected_to_other_org", 409);
+    // The Gmail callback doesn't know who started it, so only a link that no longer counts moves.
+    if (existing && existing.orgId !== orgId) {
+      await releaseFromOtherWorkspace(tx, existing);
+      existing = null;
+    }
     if (existing?.ownerAccountId && existing.ownerAccountId !== ownerId && existing.status !== "disconnected") {
       throw new DomainError("email_connected_to_other_creator", 409);
     }
@@ -168,7 +242,7 @@ export async function connectEmailAccount(
     await tx.ingestionCheckpoint.create({ data: { orgId, igAccountId: account.id } });
     await tx.voiceProfile.create({ data: { orgId, igAccountId: account.id, enabled: false, sampleMessageIds: [] } });
     return account;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  });
 }
 
 /** Settings → Email: the org's live inboxes (disconnected ones are history, not accounts). */

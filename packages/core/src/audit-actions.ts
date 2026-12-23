@@ -134,6 +134,9 @@ export const AUDIT_ACTIONS = [
   // System (no seat): Meta's deauthorize and data-deletion callbacks
   "ig.deauthorized",
   "ig.data_deleted",
+  // System (no seat): the account was connected in another workspace that could take it over
+  "ig.released",
+  "email.released",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

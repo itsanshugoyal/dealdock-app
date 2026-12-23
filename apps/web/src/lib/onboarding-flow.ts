@@ -80,6 +80,9 @@ export function friendlyConnectError(code: string): string {
   if (/denied|cancel/i.test(code)) return "Instagram didn't give access. Try again when you're ready.";
   if (/ig_account_limit/.test(code)) return "Your plan's Instagram accounts are all connected. Disconnect one in Settings, or change plan, to add another.";
   if (/invalid_state/.test(code)) return "That connection link expired. Start again here.";
+  if (/account_connected_to_other_org/.test(code)) return "This Instagram account is connected to another DealDock workspace. Disconnect it there in Settings → Instagram, then connect it here.";
+  if (/instagram_subscribe_failed/.test(code)) return "Instagram didn't let DealDock receive this account's messages just now. Try again in a minute.";
+  if (/org_not_found/.test(code)) return "This workspace couldn't be found. Sign in again, then connect Instagram.";
   return "Instagram didn't finish connecting. Try again.";
 }
 
@@ -92,8 +95,9 @@ export const EMAIL_ERRORS: Record<string, string> = {
   connection_failed: "Gmail couldn't be connected. Try again.",
   email_account_limit: "Your plan can't connect another inbox. Disconnect one first.",
   email_connected_to_other_creator: "That inbox is already connected for another creator.",
-  account_connected_to_other_org: "That inbox is connected to another DealDock workspace.",
+  account_connected_to_other_org: "That inbox is connected to another DealDock workspace. Disconnect it there in Settings → Email, then connect it here.",
   ig_account_not_in_org: "That creator isn't in this workspace any more.",
+  ig_account_required: "Choose which creator this inbox is for, then connect it.",
 };
 
 /**
