@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { CreatorKnowledgeSchema, instagramFills, knowledgeSections, withInstagramProfile, type CreatorKnowledge, type KnowledgeResponse, type ProfileField } from "@dealdock/core";
 import { CalendarDays, ChevronDown, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ABOUT_SECTIONS, countFrom, listFrom, type AboutSectionId } from "../../lib/about-you";
-import { formatDate } from "../../lib/format";
+import { formatDate, pluralize } from "../../lib/format";
 import { appStore, useApp, useCan, useFeature, useKnowledge, useMoneyContext } from "../../lib/use-demo";
 import { Group, LargeTitle, Tag } from "../../components/kit";
 import { StudioTabs } from "../../components/studio-tabs";
@@ -154,8 +154,8 @@ function Sections({ data, canEdit, onEdit }: { data: KnowledgeResponse; canEdit:
           ["Usage included", defaults.usageIncluded],
           ["Revisions included", defaults.revisionsIncluded === null ? null : String(defaults.revisionsIncluded)],
           ["Advance", defaults.advancePercent === null ? null : `${defaults.advancePercent}% upfront`],
-          ["Paid within", defaults.paymentDays === null ? null : `${defaults.paymentDays} days`],
-          ["Turnaround", defaults.turnaroundDays === null ? null : `${defaults.turnaroundDays} days from brief to draft`],
+          ["Paid within", defaults.paymentDays === null ? null : `${defaults.paymentDays} ${pluralize(defaults.paymentDays, "day")}`],
+          ["Turnaround", defaults.turnaroundDays === null ? null : `${defaults.turnaroundDays} ${pluralize(defaults.turnaroundDays, "day")} from brief to draft`],
           ["Barter", barter],
         ]} />
       </Group>
@@ -418,14 +418,16 @@ function WontDoSheet({ data, onClose }: { data: KnowledgeResponse; onClose: () =
 
 function BusySheet({ data, onClose }: { data: KnowledgeResponse; onClose: () => void }) {
   type Row = { from: string; to: string; note: string };
+  const blank: Row = { from: "", to: "", note: "" };
+  const saved = data.knowledge.busy.map((range) => ({ from: range.from, to: range.to, note: range.note ?? "" }));
   return (
     <SectionSheet<{ rows: Row[] }>
       title="Busy dates"
       description="Drafts won't offer these days for shoots or posts."
-      initial={{ rows: data.knowledge.busy.map((range) => ({ from: range.from, to: range.to, note: range.note ?? "" })) }}
+      initial={{ rows: saved.length ? saved : [blank] }}
       onClose={onClose}
       onSave={async (form) => {
-        const rows = form.rows.filter((row) => row.from || row.to);
+        const rows = form.rows.filter((row) => row.from || row.to || row.note.trim());
         if (rows.some((row) => !row.from || (row.to && row.to < row.from))) return "Each range needs a start, and its end can't be before it.";
         const busy = rows.map((row) => ({ from: row.from, to: row.to || row.from, note: text(row.note.slice(0, 60)) })).sort((a, b) => a.from.localeCompare(b.from));
         const ok = await save(data, { ...data.knowledge, busy }, "Saved.");
@@ -449,7 +451,7 @@ function BusySheet({ data, onClose }: { data: KnowledgeResponse; onClose: () => 
             );
           })}
           {error && <p role="alert" className="text-caption font-semibold text-danger">{error}</p>}
-          {form.rows.length < 10 && <Button variant="secondary" icon={Plus} onClick={() => set({ rows: [...form.rows, { from: "", to: "", note: "" }] })}>Add dates</Button>}
+          {form.rows.length < 10 && <Button variant="secondary" icon={Plus} onClick={() => set({ rows: [...form.rows, blank] })}>Add dates</Button>}
         </>
       )}
     </SectionSheet>

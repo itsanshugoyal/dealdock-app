@@ -218,9 +218,9 @@ export function agreedWords(deal: DealDto, ctx: MoneyWordsContext, taxPercent: n
   const fee = deal.amountMinor > 0 ? `${rupees(deal.amountMinor, ctx)}${tax}` : "No fee";
   const advance = terms.advancePercent;
   const days = terms.paymentDays;
-  const payment = advance && days ? `${advance}% advance, rest in ${days} days`
+  const payment = advance && days ? `${advance}% advance, rest in ${days} ${pluralize(days, "day")}`
     : advance ? `${advance}% advance`
-    : days ? `${days} days after invoice`
+    : days ? `${days} ${pluralize(days, "day")} after invoice`
     : "Not agreed";
   const names = deal.terms.deliverables.map((item) => item.label.replace(/^(?:1|one|a|an)\s+/i, ""));
   const pieces = names.length === 0 ? "None listed" : names.join(", ");

@@ -81,7 +81,7 @@ export function KnowsList({ studio, pane, onPick, account }: { studio: VoiceStud
         <NavRow icon={ListChecks} label="Rules" note={`${live} on`} active={pane === "rules"} onClick={() => onPick("rules")} />
         {candidates > 0 && <NavRow icon={MessageSquareQuote} label="From your edits" note={`${candidates} to confirm`} warn active={pane === "noticed"} onClick={() => onPick("noticed")} />}
         <NavRow icon={BookOpen} label="Learns from" note={`${used} ${used === 1 ? "reply" : "replies"}`} active={pane === "samples"} onClick={() => onPick("samples")} />
-        <NavRow icon={Mic} label="Speaking voice" note={speaking} active={pane === "speaking"} onClick={() => onPick("speaking")} />
+        {(studio.speechAvailable || studio.speaking.status === "ready" || studio.speaking.status === "pending") && <NavRow icon={Mic} label="Speaking voice" note={speaking} active={pane === "speaking"} onClick={() => onPick("speaking")} />}
         <NavRow icon={AudioLines} label="Learning" note={studio.learningPaused ? "Paused" : "On"} warn={studio.learningPaused} active={pane === "learning"} onClick={() => onPick("learning")} />
       </NavGroup>
       <NavGroup title="What you sell">

@@ -41,7 +41,7 @@ import { commentLeadRoutes } from "./routes/comment-leads";
 import { startGraphMaintenance } from "./graph-maintenance";
 import { startEmailSync } from "./email-sync";
 import { faultFields, isDomainError } from "@dealdock/core";
-import { GroqRateLimitError } from "@dealdock/ai";
+import { AiProviderError, GroqRateLimitError } from "@dealdock/ai";
 import { checkDatabaseReadiness, setOutboxTraceSource } from "@dealdock/db";
 import { getIngestionQueue } from "./queues";
 import { bootstrapRoutes } from "./routes/bootstrap";
@@ -128,7 +128,8 @@ export function buildServer() {
       if (error.retryAfterMs !== null) reply.header("retry-after", String(Math.ceil(error.retryAfterMs / 1000)));
       return reply.code(429).send({ error: "ai_busy" });
     }
-    const { status, body } = errorResponse(error);
+    // Any other AI failure is reported like a fault, but the person hears that Docky can't write, not a number.
+    const { status, body } = error instanceof AiProviderError ? { status: 503, body: { error: "ai_unavailable" } } : errorResponse(error);
     // Fastify stops logging errors once a handler is set, so server faults are logged and reported here.
     if (status >= 500) {
       req.log.error({ fault: faultFields(error) }, "request failed");

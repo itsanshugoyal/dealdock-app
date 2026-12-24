@@ -1529,7 +1529,8 @@ const FRIENDLY_CODES: Record<string, string> = {
   insights_unavailable: "Instagram didn't share this post's results. Type them in from its insights.",
   instagram_reconnect_required: "Reconnect Instagram in Settings, then try again.",
   instagram_busy: "Instagram is busy right now. Try again in a minute.",
-  ai_busy: "Drafting is busy right now. Try again in a minute.",
+  ai_busy: "Docky has written a lot just now and needs a break. Try again in a few minutes, or write this one yourself.",
+  ai_unavailable: "Docky can't write right now. Try again in a few minutes, or write this one yourself.",
   review_needs_a_label: "Pick what this message is, or skip it for now.",
   billing_profile_required: "Add your billing details in Settings before making an invoice.",
   deal_has_no_advance: "This deal has no advance. Make a full invoice instead.",
@@ -1578,7 +1579,7 @@ function httpError(status: number, code: string, detail: string, fields?: unknow
   else if (status === 409) message = FRIENDLY_CODES[code] ?? (plain || "This action is no longer available. Refresh and try again.");
   else if (status === 429) message = FRIENDLY_CODES[code] ?? "DealDock is temporarily rate limited. Wait a moment, then try again.";
   else if (status === 400) message = FRIENDLY_CODES[code] ?? (plain || "Something here wasn't accepted, so nothing was saved. Check what you filled in, then try again.");
-  else message = FRIENDLY_CODES[code] ?? (plain || `DealDock could not complete that request (${status}).`);
+  else message = FRIENDLY_CODES[code] ?? (plain || "Something went wrong on our side. Try again in a minute.");
   return Object.assign(new Error(message), { status, code: code || detail, ...(fields === undefined ? {} : { detail: fields }) });
 }
 function jsonInit(method: string, body: unknown): RequestInit {

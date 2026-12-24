@@ -8,7 +8,7 @@ import { atHandle, dayKey, dealTypeForLabel, dealTypeText } from "../../lib/form
 import { withoutErrors } from "../../lib/form-errors";
 import { dealMoneyPreview, splitPieces } from "../../lib/record-deal";
 import { errorMessage } from "../../lib/snapshot";
-import { appStore, useBillingProfile, useCan, useMoneyContext, type DemoThread } from "../../lib/use-demo";
+import { appStore, useBillingProfile, useCan, useMoneyContext, type DemoThread, useFeature } from "../../lib/use-demo";
 import { CoverTile } from "../deal/cover-tile";
 import { Docky } from "../docky";
 import { paidWords } from "../pipeline";
@@ -186,7 +186,10 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
   const [auto, setAuto] = useState(true);
   const [tds, setTds] = useState(inr);
   const [tdsOpen, setTdsOpen] = useState(false);
+  const invoicing = useFeature("invoices");
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Beside the button that failed: the form's own error sits at its end, out of sight from here.
+  const [fillError, setFillError] = useState<string | null>(null);
   const idempotency = useRef("");
   const formRef = useRef<HTMLFormElement>(null);
   const [advanceCustom, setAdvanceCustom] = useState(false);
@@ -226,7 +229,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
   const fill = async () => {
     if (!thread) return;
     setFilling(true);
-    setSaveError(null);
+    setFillError(null);
     try {
       const suggestion = await appStore.suggestDeal(thread.id);
       const terms = suggestion.terms;
@@ -263,7 +266,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
       setFromChat(got);
       setMissing(suggestion.missing);
     } catch (failure) {
-      setSaveError(errorMessage(failure, "Couldn't read the terms from this chat. Fill them in yourself."));
+      setFillError(errorMessage(failure, "Couldn't read the terms from this chat. Fill them in yourself."));
     } finally {
       setFilling(false);
     }
@@ -403,7 +406,10 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
     >
       <form ref={formRef} className="flex flex-col gap-6" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         {thread && !editing && (missing === null ? (
-          <Button variant="secondary" size="sm" icon={MessageSquareText} loading={filling} loadingLabel="Reading the chat…" className="self-start" onClick={() => void fill()}>Fill from conversation</Button>
+          <div className="flex flex-col items-start gap-2">
+            <Button variant="secondary" size="sm" icon={MessageSquareText} loading={filling} loadingLabel="Reading the chat…" onClick={() => void fill()}>Fill from conversation</Button>
+            <SaveError message={fillError} />
+          </div>
         ) : (
           <div role="status" className="flex items-start gap-3 rounded-2xl bg-docky-tint px-4 py-3 text-[14px] leading-5 text-ink-2">
             <Docky mood="happy" size={36} variant="head" className="shrink-0" />
@@ -485,7 +491,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
               <Choice label="Advance" hint="Share paid before the work" value={advanceKind} options={advanceOptions} onChange={(id) => { setAdvanceCustom(id === "custom"); if (id !== "custom") set("advance", id); }} orange={filled("advance")} />
               {advanceKind === "custom" && <TextField label="Advance (%)" inputMode="numeric" value={form.advance} error={errors.advance} placeholder="40" onChange={(event) => set("advance", digits(event.target.value))} />}
               <div className={cx("grid gap-4 sm:grid-cols-2", dockyField(filled("paymentDays")))}>
-                <TextField label="Pay within (days)" inputMode="numeric" value={form.paymentDays} error={errors.paymentDays} helper="Of each invoice" onChange={(event) => set("paymentDays", digits(event.target.value))} />
+                <TextField label="Pay within (days)" inputMode="numeric" value={form.paymentDays} error={errors.paymentDays} helper={invoicing ? "Of each invoice" : "Counted from when you bill them"} onChange={(event) => set("paymentDays", digits(event.target.value))} />
                 {inr && <Switch checked={tds} onChange={setTds} label="They hold TDS" description={`10% of the fee, for the sums below only`} />}
               </div>
               {feeMinor > 0 && (

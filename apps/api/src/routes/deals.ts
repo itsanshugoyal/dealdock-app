@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { APPROVED_BY_HAND, BRIEF_ITEM_IDS, DEAL_TYPES, DELIVERABLE_STATUSES, DealBriefSchema, DealTermsPatchSchema, isStoryDeliverable, withStatus, type DealDto, type DealSuggestion, type DealsResponse } from "@dealdock/core";
-import { createPipeline } from "@dealdock/ai";
+import { APPROVED_BY_HAND, BRIEF_ITEM_IDS, DEAL_TYPES, DELIVERABLE_STATUSES, DealBriefSchema, DealTermsPatchSchema, isStoryDeliverable, withStatus, faultFields, type DealDto, type DealSuggestion, type DealsResponse } from "@dealdock/core";
+import { createPipeline, HEURISTIC_MODEL_VERSION, suggestDealHeuristically } from "@dealdock/ai";
 import {
   createDeal, deleteDeal, getConnectedAccount, getCreatorContext, getDeal, getDealConversation, isIgnoredHandle, listDeals, markDealPaid, setUsageHandled, updateDeal, updateDeliverable,
 } from "@dealdock/db";
@@ -217,11 +217,12 @@ export async function dealRoutes(app: FastifyInstance) {
       isIgnoredHandle(orgId, conversation.igAccountId, conversation.participantHandle),
     ]);
     if (ignored) return reply.code(409).send({ error: "handle_ignored" });
-    return (await createPipeline().suggestDeal({
-      threadHistory: conversation.threadHistory,
-      creator,
-      now: new Date(),
-      timezone: conversation.timezone,
+    const input = { threadHistory: conversation.threadHistory, creator, now: new Date(), timezone: conversation.timezone };
+    // The rules read most terms on their own, and the creator checks every field: a provider that is down or
+    // rate-limited still fills what they find, stamped as theirs.
+    return (await createPipeline().suggestDeal(input).catch((error: unknown) => {
+      req.log.warn({ fault: faultFields(error) }, "deal terms read by the rules: the AI provider failed");
+      return suggestDealHeuristically(input, HEURISTIC_MODEL_VERSION);
     })) satisfies DealSuggestion;
   });
 }

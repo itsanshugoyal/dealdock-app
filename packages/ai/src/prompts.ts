@@ -255,13 +255,20 @@ function draftToChange(input: DraftInput): string | null {
 }
 
 /** "my price for all of it is 75k", "quote 60k": an amount the creator told Docky to name, not one they only mention. */
-const NAME_PRICE = /\b(?:(?:my|our)\s+(?:\p{L}+\s+){0,2}?(?:price|rate|fee|charge)s?|quote|charge|ask (?:her |him |them )?for|(?:price|rate|fee) (?:is|of))\b/iu;
+const NAME_PRICE = /\b(?:(?:my|our)\s+(?:\p{L}+\s+){0,2}?(?:price|rate|fee|charge|total)s?|(?<!\b(?:their|your|his|her)\s)total (?:is|of|for|comes to)|quote|charge|ask (?:her |him |them )?for|(?:price|rate|fee) (?:is|of))\b/iu;
+const THEIR_MONEY = /\b(?:their|they|your|you|budget|offer(?:ed)?|advance|upfront)\b/i;
 const NOT_NAMED = /\b(?:don'?t|do not|never|not|without|remove|drop|instead of)\b/i;
 export function notePrices(note: string | null | undefined, currencyCode: string): number[] {
-  return [...new Set((note ?? "").replace(/[’‘]/g, "'").split(/[.;!?\n]|,(?!\d)|\b(?:but|and)\b/i).flatMap((clause) => {
-    const at = NAME_PRICE.exec(clause);
-    if (!at || NOT_NAMED.test(clause)) return [];
-    return moneyAmounts(clause.slice(at.index), currencyCode).slice(0, 1);
+  return [...new Set((note ?? "").replace(/[’‘]/g, "'").split(/[.;!?\n]|\bbut\b/i).flatMap((sentence) => {
+    // "total for the reel, rights & exclusivity ₹75,000": the figure can come a clause after the word for it.
+    let named = false;
+    return sentence.split(/,(?!\d)|\band\b/i).flatMap((clause) => {
+      const at = NAME_PRICE.exec(clause);
+      if (NOT_NAMED.test(clause) || (!at && (!named || THEIR_MONEY.test(clause)))) return [];
+      const [amount] = moneyAmounts(at ? clause.slice(at.index) : clause, currencyCode);
+      named = amount === undefined;
+      return amount === undefined ? [] : [amount];
+    });
   }))];
 }
 
@@ -583,7 +590,7 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
       : current
       ? [
           `Change <current_draft>, the creator's ${scope === "nudge" ? "follow-up" : "reply"} to THEM${label ? ` (type: ${LABEL_WORDS[label] ?? label})` : ""}, the way the steering below says.`,
-          "Change only what the steering needs. Keep the rest of what it says: every price, date, term and question that the steering doesn't replace. Add nothing else: no new terms, no thanks, no closing line. Drop a question once the steering, or the draft itself, answers it (don't ask for payment terms when the steering gives them).",
+          "Change only what the steering needs. Keep the rest of what it says: every price, date, term and question that the steering doesn't replace. Add nothing else: no new terms, no new questions, no thanks, no closing line. Never ask for what THEM already said. Drop a question once the steering, or the draft itself, answers it (don't ask for payment terms when the steering gives them).",
         ]
       : [
           scope === "nudge"

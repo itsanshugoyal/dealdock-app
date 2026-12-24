@@ -114,6 +114,7 @@ export const AUDIT_ACTIONS = [
   "organization.created",
   "onboarding.profile_saved",
   "settings.region_changed",
+  "settings.follow_up_changed",
   "settings.goal_changed",
   "settings.ignore_list_changed",
   "settings.comment_keywords_changed",
@@ -142,4 +143,10 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 export function isAuditAction(value: string): value is AuditAction {
   return (AUDIT_ACTIONS as readonly string[]).includes(value);
+}
+
+/** The name for a saved region form: the follow-up delay has its own, so Activity doesn't call it a region change. */
+export function regionAuditAction(input: { currencyCode?: unknown; locale?: unknown; timezone?: unknown; nudgeDelayDays?: unknown }): AuditAction {
+  const region = input.currencyCode !== undefined || input.locale !== undefined || input.timezone !== undefined;
+  return !region && input.nudgeDelayDays !== undefined ? "settings.follow_up_changed" : "settings.region_changed";
 }

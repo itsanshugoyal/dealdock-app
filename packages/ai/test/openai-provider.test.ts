@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPipeline, withFallback } from "../src/index";
+import { AiProviderError, createPipeline, GroqRateLimitError, withFallback } from "../src/index";
 import { GroqPipeline } from "../src/groq-pipeline";
 import type { AiPipeline, CreatorContext } from "../src/types";
 
@@ -70,5 +70,16 @@ describe("withFallback", () => {
     const primary = stub(vi.fn().mockRejectedValue(new Error("primary down")));
     const fallback = stub(vi.fn().mockRejectedValue(new Error("fallback down")));
     await expect(withFallback(primary, fallback).classify(input)).rejects.toThrow("primary down");
+  });
+
+  it("waits for a rate limit when the primary is broken, and logs the primary's status either way", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const broken = stub(vi.fn().mockRejectedValue(new AiProviderError("OpenAI request failed (HTTP 401)", 401)));
+    const limited = stub(vi.fn().mockRejectedValue(new GroqRateLimitError("30")));
+    await expect(withFallback(broken, limited).classify(input)).rejects.toBeInstanceOf(GroqRateLimitError);
+    expect(JSON.parse(warn.mock.calls[0]![0] as string)).toMatchObject({ level: "warn", name: "AiProviderError", status: 401 });
+    // The other way round, the primary's own limit is the one to wait for.
+    await expect(withFallback(limited, broken).classify(input)).rejects.toBeInstanceOf(GroqRateLimitError);
+    warn.mockRestore();
   });
 });

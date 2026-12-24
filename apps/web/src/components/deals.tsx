@@ -107,7 +107,7 @@ export function RequestSheet({ deal, onClose }: { deal: DealDto | null; onClose:
           min={today}
           value={due}
           onChange={(event) => setDue(event.target.value)}
-          helper={shown?.terms.paymentDays != null ? `You agreed on payment within ${shown.terms.paymentDays} days.` : "Add it to see when a payment is late."}
+          helper={shown?.terms.paymentDays != null ? `You agreed on payment within ${shown.terms.paymentDays} ${pluralize(shown.terms.paymentDays, "day")}.` : "Add it to see when a payment is late."}
         />
         <SaveError message={saveError} />
       </form>

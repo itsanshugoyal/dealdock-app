@@ -30,6 +30,16 @@ export class GroqRateLimitError extends Error {
   }
 }
 
+/** Any other failed call: the provider refused it, didn't answer, or answered badly. Carries the HTTP status only, never the body. */
+export class AiProviderError extends Error {
+  readonly status: number | null;
+  constructor(message: string, status: number | null = null) {
+    super(message);
+    this.name = "AiProviderError";
+    this.status = status;
+  }
+}
+
 /** Convert the existing tool schema to Groq's strict JSON-schema subset. */
 export function strictSchema(input: Schema): Schema {
   const out: Schema = {};
@@ -79,7 +89,7 @@ export async function groqStructured(options: {
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       signal: AbortSignal.timeout(vendor.timeoutMs),
       body,
-    });
+    }).catch(() => { throw new AiProviderError(`${vendor.label} didn't answer`); });
     // Groq can occasionally return this transient generation error even with
     // strict constrained decoding. Retry the exact same strict schema at most
     // twice; never retry other 400s or log the provider's response body.
@@ -91,14 +101,14 @@ export async function groqStructured(options: {
     } catch { /* A malformed error is not safe to retry as a generation failure. */ }
     if (code !== "json_validate_failed") break;
   }
-  if (!response) throw new Error(`${vendor.label} request failed`);
+  if (!response) throw new AiProviderError(`${vendor.label} request failed`);
   if (response.status === 429) throw new GroqRateLimitError(response.headers.get("retry-after"), vendor.label);
-  if (!response.ok) throw new Error(`${vendor.label} request failed (HTTP ${response.status})`);
+  if (!response.ok) throw new AiProviderError(`${vendor.label} request failed (HTTP ${response.status})`, response.status);
   const data = await response.json() as { choices?: Array<{ finish_reason?: string; message?: { content?: unknown; refusal?: unknown } }> };
   const choice = data.choices?.[0];
   if (!choice || choice.finish_reason !== "stop" || choice.message?.refusal || typeof choice.message?.content !== "string") {
-    throw new Error(`${vendor.label} returned an incomplete or refused structured response`);
+    throw new AiProviderError(`${vendor.label} returned an incomplete or refused structured response`);
   }
   try { return JSON.parse(choice.message.content); }
-  catch { throw new Error(`${vendor.label} returned invalid structured JSON`); }
+  catch { throw new AiProviderError(`${vendor.label} returned invalid structured JSON`); }
 }

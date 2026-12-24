@@ -1,3 +1,4 @@
+import { pluralize } from "./format";
 import {
   daysOverdue,
   dealTypeForLabel,
@@ -753,9 +754,9 @@ export function dealDraft(purpose: DraftPurpose, deal: DealDto, ctx: MoneyContex
     case "gentle":
       return `Heyy! Hope all's well 🙏 A quick nudge on the ${amount} for ${deal.title}${due ? `, due ${due}` : ""}. Could you let me know when it'll go out? ${SIGNOFF}`;
     case "firm":
-      return `Hi! Following up on the ${amount} for ${deal.title}.${due ? ` It was due on ${due}${late > 0 ? ` and is now ${late} days late` : ""}.` : ""} Could you confirm the payment date this week? ${SIGNOFF}`;
+      return `Hi! Following up on the ${amount} for ${deal.title}.${due ? ` It was due on ${due}${late > 0 ? ` and is now ${late} ${pluralize(late, "day")} late` : ""}.` : ""} Could you confirm the payment date this week? ${SIGNOFF}`;
     default:
-      return `Hi, this is my final reminder about the ${amount} for ${deal.title}${due ? `, due on ${due}${late > 0 ? ` and now ${late} days late` : ""}` : ""}. Please clear it within 7 days, or tell me what's holding it up. ${SIGNOFF}`;
+      return `Hi, this is my final reminder about the ${amount} for ${deal.title}${due ? `, due on ${due}${late > 0 ? ` and now ${late} ${pluralize(late, "day")} late` : ""}` : ""}. Please clear it within 7 days, or tell me what's holding it up. ${SIGNOFF}`;
   }
 }
 

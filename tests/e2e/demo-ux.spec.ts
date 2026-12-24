@@ -92,6 +92,8 @@ test.describe("demo product UI regressions", () => {
     const rows = page.locator("[data-thread-row]");
     await expect(rows.first()).toBeVisible();
     for (const row of await rows.all()) await expect(row).toContainText(/@(diya\.moves|rohan\.cooks|ira\.wanders)/);
+    // A desk opens the top conversation by itself: scan the screen that ends up there, not the one on its way.
+    if ((page.viewportSize()?.width ?? 0) >= 1024) await expect(page.getByRole("button", { name: "Approve & send" })).toBeEnabled();
     await noHorizontalOverflow(page);
     await noAxeViolations(page);
     await page.goto("/thread/t-saffron");

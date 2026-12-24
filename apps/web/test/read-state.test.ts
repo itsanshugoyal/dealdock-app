@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DealReadDto, ReadCheck } from "@dealdock/core";
 import { readState } from "../src/lib/read-state";
+import { dateWords } from "../src/components/thread/read-card";
 
 const checks = (...texts: string[]): ReadCheck[] => texts.map((text) => ({ text, state: "miss" }));
 const read = (patch: Partial<DealReadDto> = {}): DealReadDto =>
@@ -29,5 +30,13 @@ describe("Docky's read after a reply", () => {
 
   it("ignores stop words and short words when matching", () => {
     expect(readState(read(), [{ at: 2_000, text: "and how long is the long and how" }], READ_AT)).toMatchObject({ text: "You replied" });
+  });
+});
+
+describe("a date on Docky's read", () => {
+  it("says what a bare \"today\" is for, and leaves a real date alone", () => {
+    expect(dateWords({ label: "Brief", text: "today" })).toBe("Brief: today");
+    expect(dateWords({ label: "Go live", text: "by 15 January" })).toBe("By 15 January");
+    expect(dateWords({ label: "Call", text: "this week" })).toBe("This week");
   });
 });

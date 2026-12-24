@@ -155,6 +155,7 @@ import {
   type LeaveToMe,
   type LeaveToMeResponse,
   type LeaveTopic,
+  regionAuditAction,
 } from "@dealdock/core";
 import {
   applyChip, applyInstruction, asEmail, baseDraft, SIGNOFF, DAY, dealDraft, DEMO_ACCOUNT_ID, DEMO_ACCOUNTS, DEMO_BILL_TO, DEMO_BILLING, DEMO_CREATOR, DEMO_EMAIL_INBOX, DEMO_GOAL_MINOR, DEMO_LEAK_BASELINE_MINOR, demoPdf,
@@ -1931,7 +1932,7 @@ class DemoStore implements AppStoreApi {
     const settings = this.s.settings;
     this.s.settings = { ...settings, locale: body.locale ?? settings.locale, timezone: body.timezone ?? settings.timezone, nudgeDelayDays: body.nudgeDelayDays ?? settings.nudgeDelayDays };
     this.s.money = { ...this.s.money, locale: this.s.settings.locale };
-    this.audit("settings.region_changed");
+    this.audit(regionAuditAction(body));
     this.emit();
   }
   async setVoiceConsent(igAccountId: string, consented: boolean) {

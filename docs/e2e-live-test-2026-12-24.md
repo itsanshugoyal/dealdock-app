@@ -88,4 +88,15 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 43 | Drafts, payment terms | One rewrite said "payment is half in advance", which nobody had said. An example in our own prompt had leaked into the reply | The example is gone, and a draft that sets payment terms nobody named is written again |
 | 44 | Docky's read, "Use in reply" | Showed the monthly usage price as one amount and quoted only the base rate | Says "/mo", and the reply names the rate and each add-on they asked about |
 | 45 | Ready drafts, Docky and Today | Counted a reply whose Instagram window had closed as "ready · read each one and send it" | Only replies that can still be sent count; the other stays in its conversation |
+| 46 | "They said yes" | "Okay, ₹75,000 works for us, deal!" wasn't heard as a yes, so Docky suggested "Send your rate" | A price they accept, or "deal!" at the end of a sentence, counts as a yes. "Would 40k work?" and "if 40k works, deal" don't |
+| 47 | Docky's read after a yes | Still offered the rate card price and said "you can quote" | The price is settled: no quote, "Nothing missing: they said yes" |
+| 48 | Docky's read, dates | "I'll send the brief today" showed as "Today" | "Brief: today" |
+| 49 | Rewriting a draft | "Shorter" asked for an add-on price that the draft's total already covered, and added new questions | A total counts as the creator's price, and a rewrite adds no questions |
+| 50 | Record a deal, "Fill from conversation" | When both AI providers failed it ended in "Internal server error" | It fills from the rules instead, and other AI failures say what to do next. The failing provider's status is now logged |
+| 51 | Filling a deal by the rules | Missed the reel in "the reel and 2 stories", the 6 months of ads, "can't work with any other skincare brand" and "the rest within 15 days" | Reads all four |
+| 52 | Opening a conversation | "Approve & send" started dimmed and faded in each time, and could show before we knew whether the creator's writing permission was on. The fade also failed our accessibility check now and then | The button is ready from the first frame, and the reply box waits until the permission is known |
+| 53 | Docky, "Your voice" | "1 replies learned"; a one-day payment term said "1 days" | Singular words for one |
+| 54 | Activity | Changing the follow-up delay was logged as "changed region settings" | "changed when follow-ups are due" |
+| 55 | Studio, Your voice | "Speaking voice · Not set up" opened a page saying voice notes are not switched on | The row shows only when they are, or when a voice exists |
+| 56 | About you, Busy dates | "Add" opened an empty form that needed a second "Add dates", and a note without a date was dropped without a word | It opens with a row ready, and asks for the missing date |
 

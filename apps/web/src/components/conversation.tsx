@@ -224,6 +224,9 @@ export function Conversation({ id }: { id: string }) {
   useEffect(() => { markSeen(id, lastInboundAt); }, [id, lastInboundAt]);
   useEffect(() => { setPhase("editing"); setResult(null); setLearned([]); setActionError(null); setAsVoice(false); setPurposeDeal(null); setBefore([]); setNotSent(false); setCopied(false); }, [id]);
 
+  // Until settings answer, nobody knows whether this creator lets DealDock write: the composer waits, so "Approve & send" never shows and then goes.
+  const permissionKnown = settings.data !== null || settings.status === "error";
+
   // Auto-grow the draft bubble. On phones it shows three lines until focused; "clipped" fades the third only when there's more.
   const [clipped, setClipped] = useState(false);
   useEffect(() => {
@@ -233,7 +236,7 @@ export function Conversation({ id }: { id: string }) {
     node.style.height = `${Math.min(node.scrollHeight, 320)}px`;
     setClipped(node.scrollHeight > node.clientHeight + 1);
     if (revealEnd.current) { revealEnd.current = false; endRef.current?.scrollIntoView({ block: "end" }); }
-  }, [text, phase, typing]);
+  }, [text, phase, typing, permissionKnown]);
 
   const windowInfo = view ? replyWindowInfo(view.replyWindow, now || Date.now(), "header") : null;
   const reviewItem = view?.routedTo === "review_queue";
@@ -252,12 +255,14 @@ export function Conversation({ id }: { id: string }) {
   const brief = view ? dealBrief(view, now || Date.now(), features.dealRead) : null;
   const writingConsent = settings.data?.voiceConsent.find((item) => item.igAccountId === view?.igAccountId)?.consented;
   // A closed conversation still takes a recap or a payment reminder for one of its deals.
-  const canReply = Boolean(view && (view.state !== "closed" || draft?.purpose) && !reviewItem && windowInfo?.canSend && !needsReconnect && writingConsent !== false);
+  const canReply = Boolean(view && permissionKnown && (view.state !== "closed" || draft?.purpose) && !reviewItem && windowInfo?.canSend && !needsReconnect && writingConsent !== false);
   const online = useOnline();
   const voiceSend = asVoice && Boolean(view?.canSendVoice);
   const voiceClipId = voiceClip && voiceClip.draftId === draft?.id && voiceClip.text === text.trim() ? voiceClip.clipId : null;
   // Inbox guide 02: offline, nothing is queued, so sending waits until the person is back. A voice note waits for a listen.
-  const sendDisabled = !text.trim() || !draft || busyChip !== null || Boolean(view?.sendInFlight) || !online || (voiceSend && !voiceClipId);
+  // A draft reaches the field a moment after the composer opens; the send button doesn't start dimmed and fade in for that.
+  const filling = Boolean(draft?.body.trim()) && !text && !edited && phase === "editing";
+  const sendDisabled = (!text.trim() && !filling) || !draft || busyChip !== null || Boolean(view?.sendInFlight) || !online || (voiceSend && !voiceClipId);
   // Docky's read: "Use in reply" rewrites the draft to quote the creator's own price (the API takes the instruction).
   const quoteInReply = canReply && draft && !draft.purpose && phase === "editing" ? (steer: string) => void regenerate("regenerate", false, steer) : null;
 
@@ -485,7 +490,7 @@ export function Conversation({ id }: { id: string }) {
   }
 
   function approve() {
-    if (!view || sendDisabled || phase !== "editing") return;
+    if (!view || sendDisabled || !text.trim() || phase !== "editing") return;
     const finalText = text.trim();
     const handle = view.handle;
     // What is approved is this draft, after reading up to this message; both are checked again when the undo window ends.
@@ -716,7 +721,7 @@ export function Conversation({ id }: { id: string }) {
           timezone={timezone}
           readMessageId={readMessageId}
           inboxAddress={inbox?.address ?? null}
-          read={<ReadCard key={view.id} thread={view} brief={brief} readAt={readAt} replies={replies} onUseQuote={quoteInReply} />}
+          read={<ReadCard key={view.id} thread={view} brief={brief} readAt={readAt} replies={replies} agreed={Boolean(view.dealSignal && view.dealSignal.messageId === readMessageId) || view.deals.some(isDealOpen)} onUseQuote={quoteInReply} />}
         />
         {/* One deal, one place: with Deals on the strip carries it; the old card remains only for the flag-off fallback. */}
         {thread && !features.dealsWorkspace && <ConversationDeals thread={thread} now={now || Date.now()} drafting={drafting} onDraft={(deal, purpose, invoiceId) => void draftFor(deal, purpose, invoiceId)} />}
@@ -764,6 +769,8 @@ export function Conversation({ id }: { id: string }) {
             drafting
               ? <p role="status" className="py-2 text-center text-[14px] text-ink-2">Writing it in your voice…</p>
               : <p className="py-2 text-center text-[14px] text-ink-2">This conversation is closed. <button type="button" className="font-semibold text-brand" onClick={() => void moveTo("open")}>Reopen</button></p>
+          ) : !permissionKnown && phase === "editing" ? (
+            <Skeleton className="h-[168px] rounded-card" />
           ) : needsReconnect ? (
             <div role="status" className="rounded-2xl bg-waiting-tint p-4">
               <p className="text-label font-semibold text-ink">Reconnect {email ? <bdi>{inbox?.address}</bdi> : <>@{accountConnection?.handle}</>} to reply.</p>

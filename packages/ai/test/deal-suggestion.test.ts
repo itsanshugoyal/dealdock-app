@@ -83,6 +83,25 @@ describe("heuristic deal suggestion", () => {
     });
   });
 
+  it("keeps what was settled when a later message only names it", () => {
+    const deal = suggest([
+      ["them", "We'd love 1 reel + 2 stories for our new face serum. Budget is ₹40,000."],
+      ["them", "Also, usage: we'd want to run the reel as paid ads for 6 months and you can't work with any other skincare brand for 3 months. Deal?"],
+      ["me", "My rate is ₹75,000 for the reel and 2 stories. Paid ads and exclusivity are extra."],
+      ["them", "Okay, ₹75,000 works for us, deal! 50% advance is fine and the rest within 15 days of posting."],
+    ]);
+    expect(deal.title).toBe("1 reel + 2 stories");
+    expect(deal.amountMinor).toBe(7_500_000);
+    expect(deal.terms).toMatchObject({ usage: "Paid ads, 6 months", exclusivity: "No other skincare brands, 3 months", advancePercent: 50, paymentDays: 15 });
+    // A new list replaces the old one, and a term that changed isn't filled from the old one.
+    const changed = suggest([
+      ["them", "1 reel + 2 stories, paid ads for 6 months, exclusivity for 3 months."],
+      ["them", "Let's do 1 carousel instead, organic only and no exclusivity."],
+    ]);
+    expect(changed.title).toBe("1 carousel");
+    expect(changed.terms).toMatchObject({ usage: "Organic only", exclusivity: "None" });
+  });
+
   it("reads a Hinglish deal: counts, advance, payment days and dates", () => {
     const result = suggest([
       ["them", "Hi! Humein ek reel aur do stories chahiye, budget 50k hai."],

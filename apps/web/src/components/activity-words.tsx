@@ -95,6 +95,7 @@ const ACTIONS: Record<AuditAction, Described> = {
   "organization.created": { kind: "settings", text: () => "set up the workspace" },
   "onboarding.profile_saved": { kind: "settings", text: () => "set up the business profile" },
   "settings.region_changed": { kind: "settings", text: () => "changed region settings" },
+  "settings.follow_up_changed": { kind: "settings", text: () => "changed when follow-ups are due" },
   "settings.goal_changed": { kind: "settings", text: () => "changed the monthly goal" },
   "settings.ignore_list_changed": { kind: "settings", text: () => "updated people to skip" },
   "settings.comment_keywords_changed": { kind: "settings", text: () => "changed the comment keywords" },

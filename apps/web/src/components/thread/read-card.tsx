@@ -29,6 +29,12 @@ function Icon({ state, date = false }: { state: ReadCheck["state"]; date?: boole
 
 type Item = ReadCheck & { date?: boolean };
 
+/** "By 15 January"; a word that says nothing alone keeps what it's for: "Brief: today". */
+export function dateWords(date: { label: string; text: string }): string {
+  const text = date.text.trim();
+  return /^(?:today|tonight|tomorrow|now|asap|soon)$/i.test(text) && date.label.trim() ? `${date.label.trim()}: ${text.toLowerCase()}` : text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** One column, its items one line each, with "N more" under it when the read holds more than three. */
 function Column({ title, items, more = 0, onMore, empty }: { title: string; items: readonly Item[]; more?: number; onMore?: () => void; empty?: string }) {
   if (items.length === 0 && !empty) return null;
@@ -53,12 +59,14 @@ function Column({ title, items, more = 0, onMore, empty }: { title: string; item
  * never pinned. Open it is one short card (three lines a column at most, "N more" for the rest); once a reply goes after
  * the message it folds to one line saying what the reply covered. Only the creator sees it.
  */
-export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
+export function ReadCard({ thread, brief, readAt, replies, agreed, onUseQuote }: {
   thread: DemoThread;
   brief: DealBrief | null;
   /** When the message it reads was sent. */
   readAt: number;
   replies: ReadonlyArray<{ at: number; text: string }>;
+  /** They said yes, or the deal is recorded: the price is settled, so the card stops offering one. */
+  agreed: boolean;
   onUseQuote: ((instruction: string) => void) | null;
 }) {
   const { money: ctx } = useMoneyContext();
@@ -106,11 +114,11 @@ export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
   }
 
   const cap = (items: readonly Item[]) => ({ shown: expanded ? items : items.slice(0, READ_COLUMN_CAP), more: expanded ? 0 : Math.max(0, items.length - READ_COLUMN_CAP) });
-  const wants = cap([...read.asks, ...read.dates.map((date) => ({ text: date.text.charAt(0).toUpperCase() + date.text.slice(1), state: "ok" as const, date: true }))]);
+  const wants = cap([...read.asks, ...read.dates.map((date) => ({ text: dateWords(date), state: "ok" as const, date: true }))]);
   const missing = cap(read.missing);
   const flags = expanded ? read.flags : read.flags.slice(0, 1);
   const moreFlags = read.flags.length - flags.length;
-  const quote = read.quote;
+  const quote = agreed ? null : read.quote;
   const price = quote ? formatMoney(quote.minMinor, quote.maxMinor, "range", ctx) : null;
   const addOns = quote ? addOnsShort(quote.addOns, ctx) : null;
   const steer = quote && price ? quoteInstruction(quote, price, ctx) : "";
@@ -139,7 +147,7 @@ export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
       </div>
       <div className={cx("mt-2 grid gap-x-5 gap-y-2 max-sm:hidden", quote ? "grid-cols-[minmax(0,1.1fr)_minmax(0,1.15fr)_minmax(0,1fr)]" : "grid-cols-2")}>
         <Column title="They want" items={wants.shown} more={wants.more} onMore={open} />
-        <Column title="Still to ask" items={missing.shown} more={missing.more} onMore={open} empty="Nothing missing: you can quote" />
+        <Column title="Still to ask" items={missing.shown} more={missing.more} onMore={open} empty={agreed ? "Nothing missing: they said yes" : "Nothing missing: you can quote"} />
         {quote && price && (
           <div className="min-w-0">
             <p className={FIGURE_LABEL}>{quote.exact ? "Your price" : "Closest on your rate card"}</p>

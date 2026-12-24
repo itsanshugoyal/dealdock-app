@@ -169,12 +169,19 @@ export function deliverablesIn(text: string): Counted[] {
   return [...found.values()];
 }
 
-/** The newest list of deliverables; a list with real counts beats a later passing "a story". */
+/**
+ * The newest list of deliverables; a list with real counts beats a later passing "a story". A later message that names
+ * one without its count ("₹75,000 for the reel and 2 stories") keeps the count it had.
+ */
 function pickDeliverables(texts: readonly string[]): Counted[] {
   let picked: Counted[] = [];
   for (const text of texts) {
     const items = deliverablesIn(text);
-    if (items.some((item) => item.strong) || (items.length > 0 && !picked.some((item) => item.strong))) picked = items;
+    if (items.some((item) => item.strong) || (items.length > 0 && !picked.some((item) => item.strong))) {
+      const named = new Set(kindsIn(text));
+      const counted = new Set(items.map((item) => item.kind));
+      picked = [...picked.filter((item) => named.has(item.kind) && !counted.has(item.kind)), ...items];
+    }
   }
   return picked;
 }
@@ -238,6 +245,16 @@ export function latest<T>(texts: readonly string[], read: (clause: string) => T 
   return null;
 }
 
+/** The newest statement of a term, or the fuller one it repeats: "Paid ads" said after "Paid ads, 6 months" is the same term. */
+function fullest(texts: readonly string[], read: (clause: string) => string | null, repeats: (short: string, full: string) => boolean): string | null {
+  const newest = latest(texts, read);
+  if (newest === null || newest.includes(",")) return newest;
+  return latest(texts, (clause) => {
+    const value = read(clause);
+    return value !== null && value !== newest && repeats(newest, value) ? value : null;
+  }) ?? newest;
+}
+
 function advanceIn(s: string): number | null {
   const m =
     /(\d{1,3})\s?(?:%|percent|per cent)\s*(?:of the (?:fee|amount|payment)\s*)?(?:as\s+|in\s+)?(?:advance|upfront|up[- ]front|pehle)/.exec(s) ??
@@ -254,9 +271,12 @@ const PAY_WITHIN = new RegExp(
   "u",
 );
 
-/** "net 30", "payment within 30 days", "payment 30 din mein". */
+/** The part of the fee an advance leaves: "the rest within 15 days of posting". */
+const REMAINDER = new RegExp(`${B}(?:the rest|balance|remaining|remainder|baaki|baki)${E}`, "u");
+
+/** "net 30", "payment within 30 days", "payment 30 din mein", "the rest within 15 days of posting". */
 function paymentDaysIn(s: string): number | null {
-  const m = NET_DAYS.exec(s) ?? (PAYMENT_WORD.test(s) ? PAY_WITHIN.exec(s) : null);
+  const m = NET_DAYS.exec(s) ?? (PAYMENT_WORD.test(s) || REMAINDER.test(s) ? PAY_WITHIN.exec(s) : null);
   const days = m ? Number(m[1] ?? m[2]) : NaN;
   return days >= 0 && days <= 365 ? days : null;
 }
@@ -348,10 +368,20 @@ function endOf(messages: ReadonlyArray<{ text: string; today: number }>, keyword
   return null;
 }
 
+/** "you can't work with any other skincare brand". */
+const NO_OTHER_WORK = new RegExp(`${B}(?:can['’]?t|cannot|can not|won['’]?t|don['’]?t|do not|not)\\s+(?:to\\s+)?work with\\s+(?:any\\s+)?(?:other|competing|competitor)\\s+((?:[\\p{L}-]+\\s+){0,2}?)brands?${E}`, "u");
+
 /** "No other skincare brands, 30 days", "Exclusivity, 1 month", or "None" when they said so. */
 export function exclusivityIn(s: string): string | null {
   if (new RegExp(`${B}(?:no exclusivity|non[- ]exclusive)${E}`, "u").test(s)) return "None";
   const category = new RegExp(`${B}no (?:other|competing|competitor)\\s+((?:[\\p{L}-]+\\s+){0,2}?)brands?${E}`, "u").exec(s);
+  const work = category ? null : NO_OTHER_WORK.exec(s);
+  if (work) {
+    // Its length follows the brands: "paid ads for 6 months and you can't work with any other skincare brand for 3 months".
+    const length = durationNear(s, work.index + work[0].length);
+    const rule = `No other ${work[1]}brands`.replace(/\s+/g, " ");
+    return length ? `${rule}, ${length}` : rule;
+  }
   const keyword = category ?? new RegExp(`${B}exclusiv\\w*`, "u").exec(s);
   if (!keyword) return null;
   const span = durationNear(s, keyword.index);
@@ -439,9 +469,9 @@ export function suggestDealHeuristically(input: DealSuggestionInput, modelVersio
   const endIso = (day: number | null) => (day === null ? null : endOfDayIso(day, timeZone));
   const terms: DealTerms = {
     deliverables: items.map((item, i) => ({ id: `d${i + 1}`, label: item.label, dueAt: item.day === null ? null : endOfDayIso(item.day, timeZone), done: false })),
-    usage: latest(texts, usageIn),
+    usage: fullest(texts, usageIn, (short, full) => full.startsWith(`${short},`)),
     usageEndsAt: endIso(endOf(messages, USAGE_WORD, monthFirst)),
-    exclusivity: latest(texts, exclusivityIn),
+    exclusivity: fullest(texts, exclusivityIn, (short, full) => full.startsWith(`${short},`) || (short === "Exclusivity" && full.startsWith("No other "))),
     exclusivityEndsAt: endIso(endOf(messages, EXCLUSIVITY_WORD, monthFirst)),
     revisionsIncluded: latest(texts, revisionsIn),
     advancePercent,

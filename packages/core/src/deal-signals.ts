@@ -38,6 +38,11 @@ const HINGLISH_SUBJECT = "payment|pyment|paymnt|paise|paisa|pese|pesa|amount|fee
 const HINGLISH_DONE =
   "(?:kar|kr|bhej|transfer kar|transfer kr|daal|dal|de|jama kar|jama kr) ?(?:diya|diye|dia|di|diyaa)|ho ?(?:gaya|gayi|gya|gyi|gaye|gye)|hogaya|hogya";
 
+/** "₹75,000", "75k": a figure that can only be money. */
+const MONEY_WORDS = "(?:₹|rs\\.?|inr|\\$|£|€|aed) ?\\d[\\d,.]*(?: ?(?:k|l|lakhs?|lacs?))?|\\d[\\d,.]* ?(?:k|l|lakhs?|lacs?|\\/-)";
+const PRICE_NAMED = "(?:your |ur |the |this |that )?(?:price|rate|quote|fees?|amount|terms)";
+const FINE_WITH_IT = "(?:works|is (?:fine|ok|okay|good|approved|acceptable)|sounds good)";
+
 /** Ordered most-specific first; the first unvetoed match wins. */
 const SIGNALS: RegExp[] = [
   // English payment confirmations.
@@ -63,6 +68,9 @@ const SIGNALS: RegExp[] = [
   phrase(`let'?s (?:proceed|go ahead|lock (?:it|this|that)(?: in)?|close (?:it|this)|do (?:it|this)|move ahead|move forward|get started|finali[sz]e)|let us proceed`),
   phrase(`(?:please|pls|plz|kindly|you can|we can) (?:proceed|go ahead)`),
   phrase(`lock(?:ed)? it in|consider it (?:done|locked|confirmed)|it'?s a deal|done deal|we have a deal|we'?ve got a deal|(?:we'?re )?good to go`),
+  // They take the price: "₹75,000 works for us", "your rate is fine with us", "we agree to the terms".
+  phrase(`(?:${MONEY_WORDS}|${PRICE_NAMED}) ${FINE_WITH_IT} (?:for|with|by) (?:us|me)`),
+  phrase(`(?:we|i)(?:'re|'m| are| am)? (?:agree(?:d)? (?:to|on|with)|accept|(?:okay|ok|fine|happy|good) with) (?:${MONEY_WORDS}|${PRICE_NAMED})`),
   phrase(`deal (?:done|locked|sealed|closed|confirmed|final|finali[sz]ed|fixed|pakka|hai)`),
   phrase(`(?:i|we) confirm|confirmed(?! (?:${CONFIRMED_NOT_AGREEMENT}))`),
   phrase(`(?:bought|purchased)(?: your| ur| the)? (?:course|program(?:me)?|package|plan|ebook|e-book|guide|preset|template|coaching|session|membership|slot)`),
@@ -83,6 +91,8 @@ const SIGNALS: RegExp[] = [
 
 /** A bare "Deal!" / "ok deal 🤝" as the whole sentence (not "brand deal", "what's the deal", or an offer ending in "Deal?"). */
 const BARE_DEAL = /^(?:(?:ok|okay|okk|cool|sure|perfect|fine|alright|haan|han|yes|yeah|yep|done)[^\p{L}\p{N}]+)?deal[^\p{L}\p{N}?]*$/u;
+/** The same at the end of a sentence: "₹75k works, deal!". A comma before it, so "a great deal" isn't one. */
+const CLOSING_DEAL = /(?:[,;–—]|\s-)\s*(deal)[^\p{L}\p{N}?]*$/u;
 
 const NEGATION = new Set([
   "not", "no", "never", "nope", "yet", "pending", "almost", "nearly",
@@ -144,6 +154,8 @@ export function detectDealSignal(text: string): DealSignalMatch | null {
   const segments = normalized.split(/(?<=[!?।])|(?<=\.)(?=\s|$)|\n+/u).map((s) => s.trim()).filter(Boolean);
   for (const segment of segments) {
     if (BARE_DEAL.test(segment)) return { phrase: "deal" };
+    const closing = CLOSING_DEAL.exec(segment);
+    if (closing && !vetoed(segment, closing.index, segment.length) && !tokens(segment).some((t) => NEGATION.has(t) || HYPOTHETICAL.has(t))) return { phrase: "deal" };
     for (const pattern of SIGNALS) {
       const match = pattern.exec(segment);
       if (!match) continue;

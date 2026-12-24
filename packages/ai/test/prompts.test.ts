@@ -229,6 +229,12 @@ describe("draft prompt v2", () => {
     expect(notePrices("My rate is ₹1,20,000", "INR")).toEqual([12_000_000]);
     // What "Use in reply" on the read sends (apps/web/src/lib/quote-text.ts): every add-on price in it has to reach the reply (a range is never read as one amount).
     expect(notePrices("Say my rate for Reel + 2 stories is ₹45K–₹60K. My usage rights price is ₹9,000 per month. My exclusivity price is ₹10,000 per month.", "INR")).toEqual([900_000, 1_000_000]);
+    // A draft's own words for it, so "Shorter" keeps the price and doesn't ask for add-on prices it already covers.
+    expect(notePrices("₹40k doesn't cover it; total for Reel + 2 stories, rights & exclusivity ₹75,000, half upfront.", "INR")).toEqual([7_500_000]);
+    expect(notePrices("my total for the reel is ₹75,000", "INR")).toEqual([7_500_000]);
+    expect(notePrices("their total is 40k", "INR")).toEqual([]);
+    expect(notePrices("my price is higher, their 40k is too low", "INR")).toEqual([]);
+    expect(notePrices("say my rate depends on the brief, 50k advance", "INR")).toEqual([]);
     expect(notePrices("remove my price of 60k", "INR")).toEqual([]);
     expect(notePrices("their 40k is too low", "INR")).toEqual([]);
     expect(notePrices("mention I'm free next week", "INR")).toEqual([]);

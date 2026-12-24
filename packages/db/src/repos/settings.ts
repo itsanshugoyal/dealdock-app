@@ -1,4 +1,4 @@
-import { DomainError } from "@dealdock/core";
+import { DomainError, regionAuditAction } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
@@ -39,7 +39,7 @@ export async function updateRegion(
     await writeAudit(tx, {
       orgId,
       seatId,
-      action: "settings.region_changed",
+      action: regionAuditAction(input),
       entityType: "organization",
       entityId: orgId,
       detail: input as never,

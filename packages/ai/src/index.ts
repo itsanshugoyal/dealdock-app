@@ -9,7 +9,8 @@ export { PROMPT_VERSION, buildDraftPrompt, type DraftPrompt } from "./prompts";
 export { ClaudePipeline } from "./claude-pipeline";
 export { GroqPipeline } from "./groq-pipeline";
 export { configuredFallbackProvider, configuredModelProvider, DEFAULT_GROQ_MODEL, DEFAULT_OPENAI_MODEL } from "./provider";
-export { GroqRateLimitError } from "./groq-client";
+export { AiProviderError, GroqRateLimitError } from "./groq-client";
+export { suggestDealHeuristically } from "./deal-suggestion";
 export { HeuristicPipeline, HEURISTIC_MODEL_VERSION } from "./heuristic-pipeline";
 export {
   distillEditRules,
@@ -28,6 +29,7 @@ export * from "./comment-reply";
 export { LEAVE_TO_ME_MODEL, withLeaveToMe } from "./leave-to-me";
 
 import { ClaudePipeline } from "./claude-pipeline";
+import { AiProviderError, GroqRateLimitError } from "./groq-client";
 import { HeuristicPipeline } from "./heuristic-pipeline";
 import { GroqPipeline } from "./groq-pipeline";
 import { withLeaveToMe } from "./leave-to-me";
@@ -40,15 +42,23 @@ function pipelineFor(provider: ModelProvider): AiPipeline {
 
 /**
  * The fallback answers only when the primary call fails (outage, rate limit, bad output). Every result
- * carries its own model stamp, so which provider answered stays visible. If both fail, the primary's
- * error is the one reported.
+ * carries its own model stamp, so which provider answered stays visible, and each primary failure is
+ * logged with its status: a dead key would otherwise go unseen behind the fallback. If both fail, a rate
+ * limit wins, because it passes and the job can wait for it; else the primary's error is the one reported.
  */
 export function withFallback(primary: AiPipeline, fallback: AiPipeline): AiPipeline {
   const attempt = async <T>(run: (pipeline: AiPipeline) => Promise<T>): Promise<T> => {
     try {
       return await run(primary);
     } catch (error) {
-      try { return await run(fallback); } catch { throw error; }
+      const failure = error as { name?: string; status?: number | null };
+      const status = error instanceof GroqRateLimitError ? 429 : error instanceof AiProviderError ? error.status : failure.status ?? null;
+      console.warn(JSON.stringify({ level: "warn", msg: "main AI provider failed, asking the fallback", name: failure.name ?? "Error", status, at: new Date().toISOString() }));
+      try {
+        return await run(fallback);
+      } catch (second) {
+        throw second instanceof GroqRateLimitError && !(error instanceof GroqRateLimitError) ? second : error;
+      }
     }
   };
   return {

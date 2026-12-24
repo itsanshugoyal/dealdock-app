@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GroqRateLimitError } from "@dealdock/ai";
+import { AiProviderError, GroqRateLimitError } from "@dealdock/ai";
 import { buildServer } from "../src/index";
 
 // The global error handler only: a throwing route stands in for any handler.
@@ -25,6 +25,14 @@ describe("API error handler", () => {
     const response = await app.inject({ method: "GET", url: "/__throws" });
     expect(response.statusCode).toBe(429);
     expect(response.headers["retry-after"]).toBeUndefined();
+    await app.close();
+  });
+
+  it("says Docky can't write when the provider fails, without its status or message", async () => {
+    const app = await serverThrowing(new AiProviderError("OpenAI request failed (HTTP 401)", 401));
+    const response = await app.inject({ method: "GET", url: "/__throws" });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: "ai_unavailable" });
     await app.close();
   });
 
