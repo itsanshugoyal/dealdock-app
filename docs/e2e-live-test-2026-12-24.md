@@ -85,4 +85,6 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 40 | Docky's read | Product-only offers had no red flag when the model missed it | The rules' red flags always show |
 | 41 | Decline politely | Made up a reason ("I'm booked") | No reason unless the creator gave one |
 | 42 | "Docky put in" | Listed the brand's own brief and payment terms as the creator's to fill in | Only what the creator can answer |
+| 43 | Drafts, payment terms | One rewrite said "payment is half in advance", which nobody had said. An example in our own prompt had leaked into the reply | The example is gone, and a draft that sets payment terms nobody named is written again |
+| 44 | Docky's read, "Use in reply" | Showed the monthly usage price as one amount and quoted only the base rate | Says "/mo", and the reply names the rate and each add-on they asked about |
 

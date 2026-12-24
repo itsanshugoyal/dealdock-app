@@ -47,7 +47,7 @@ function input(over: Partial<DraftInput> = {}): DraftInput {
 
 describe("draft prompt v2", () => {
   it("bumps the prompt version", () => {
-    expect(PROMPT_VERSION).toBe("2.8.0-pipeline");
+    expect(PROMPT_VERSION).toBe("2.9.0-pipeline");
   });
 
   it("orders static → voice → examples → lessons → thread → task", () => {
@@ -196,6 +196,19 @@ describe("draft prompt v2", () => {
     expect(lintDraft("Got your payment, thank you!", buildDraftPrompt(input({ threadHistory: paid, instruction: "say I received the payment" })).lint)).toEqual([]);
   });
 
+  it("never lets a draft set payment terms nobody named", () => {
+    const ask = [{ direction: "inbound" as const, text: "We'd like one reel. Budget 40k, works?", contentType: "text", transcript: null }];
+    const { lint } = buildDraftPrompt(input({ threadHistory: ask }));
+    for (const text of ["My rate is ₹45k; payment is half in advance.", "I take 50% upfront.", "Payment is net 30."]) expect(lintDraft(text, lint)[0]).toMatch(/Don't set payment terms/);
+    expect(lintDraft("Do you pay half in advance?", lint)).toEqual([]);
+    expect(lintDraft("What are your payment terms? I'm fully booked in advance till March", lint)).toEqual([]);
+    // The creator said it, or the brand did.
+    expect(lintDraft("Payment is half in advance.", buildDraftPrompt(input({ threadHistory: ask, instruction: "say half in advance" })).lint)).toEqual([]);
+    expect(lintDraft("50% upfront works.", buildDraftPrompt(input({ threadHistory: [{ ...ask[0]!, text: "We pay 50% advance, rest after" }] })).lint)).toEqual([]);
+    // Changing a draft never teaches the model a term of its own.
+    expect(buildDraftPrompt(input({ threadHistory: ask, instruction: "shorter", current: "My rate is ₹45k." })).user).not.toMatch(/in advance/);
+  });
+
   it("follows them into Hinglish without guessing the creator's gender", () => {
     const history = (own: string | null) => [
       ...(own ? [{ direction: "outbound" as const, text: own, contentType: "text", transcript: null }] : []),
@@ -214,6 +227,8 @@ describe("draft prompt v2", () => {
   it("takes only a price the note names as theirs", () => {
     expect(notePrices("quote 60k plus gst", "INR")).toEqual([6_000_000]);
     expect(notePrices("My rate is ₹1,20,000", "INR")).toEqual([12_000_000]);
+    // What "Use in reply" on the read sends (apps/web/src/lib/quote-text.ts): every add-on price in it has to reach the reply (a range is never read as one amount).
+    expect(notePrices("Say my rate for Reel + 2 stories is ₹45K–₹60K. My usage rights price is ₹9,000 per month. My exclusivity price is ₹10,000 per month.", "INR")).toEqual([900_000, 1_000_000]);
     expect(notePrices("remove my price of 60k", "INR")).toEqual([]);
     expect(notePrices("their 40k is too low", "INR")).toEqual([]);
     expect(notePrices("mention I'm free next week", "INR")).toEqual([]);

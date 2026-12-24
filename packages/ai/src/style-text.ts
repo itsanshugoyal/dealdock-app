@@ -96,6 +96,13 @@ export function saysMoneyArrived(text: string): boolean {
   return text.replace(/[’‘]/g, "'").split(/(?<=[.!?\n])/).some((sentence) => { const at = MONEY_ARRIVED.exec(sentence); return at !== null && !NOT_YET.test(sentence.slice(0, at.index)); });
 }
 
+/** "half in advance", "50% upfront", "net 30": says when they pay. */
+const PAYMENT_TERMS = /\b(?:(?:half\b|full\b|\d{1,3}\s?(?:%|percent\b))[^.!?\n]{0,24}\b(?:advance|up\s?-?front)|(?:advance|up\s?-?front) (?:payment )?of \d{1,3}\s?(?:%|percent)|50[-/]50|net[ -]?\d{2}\b|(?:aadha|adha) (?:payment )?(?:advance|pehle))/i;
+/** The draft sets payment terms; a question about them ("do you pay half upfront?") doesn't. */
+export function setsPaymentTerms(text: string): boolean {
+  return text.split(/(?<=[.!?\n])/).some((sentence) => PAYMENT_TERMS.test(sentence) && !sentence.trim().endsWith("?"));
+}
+
 const HINDI_F = /\b\p{L}+(?:ungi|oongi)\b|\b\p{L}+ti (?:hoon|hun|hu|hoo)\b|\b(?:rahi|gayi|gyi) (?:hoon|hun|hu)\b|[\p{L}\p{M}]+(?:ूंगी|ूँगी)|ती हूं|ती हूँ/iu;
 const HINDI_M = /\b\p{L}+(?:unga|oonga)\b|\b\p{L}+ta (?:hoon|hun|hu|hoo)\b|\b(?:raha|gaya|gya) (?:hoon|hun|hu)\b|[\p{L}\p{M}]+(?:ूंगा|ूँगा)|ता हूं|ता हूँ/iu;
 /** How the creator's own Hindi speaks of themselves: "f", "m", or null when nothing shows it. */
@@ -176,6 +183,7 @@ export const AI_TELLS: readonly string[] = [
   "feel free to",
   "looking forward to hearing from you",
   "don't hesitate to",
+  "let me know if you have any questions",
   "absolutely!",
   "great question",
   "—",

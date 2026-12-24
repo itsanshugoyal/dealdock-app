@@ -21,6 +21,7 @@ import {
   guessesGender,
   languageOf,
   saysMoneyArrived,
+  setsPaymentTerms,
   greetingOf,
   hasDevanagari,
   hindiShare,
@@ -1118,6 +1119,8 @@ export interface LintOptions {
   mustState?: { money: MoneyContext; minor: readonly number[] };
   /** Nobody has checked that the money came: the draft may not say it did. */
   noReceipt?: boolean;
+  /** Nobody named payment terms (an advance, net 30): the draft may ask for them, not set them. */
+  noPaymentTerms?: boolean;
   /** How the creator's own Hindi speaks of themselves; null: nothing shows it, so the draft may not guess. Absent: not checked. */
   hindiVoice?: "f" | "m" | null;
   /** They wrote in Hindi or Hinglish and the reply follows them. */
@@ -1148,6 +1151,7 @@ export function lintDraft(text: string, options: LintOptions): string[] {
     }
   }
   if (options.noReceipt && saysMoneyArrived(text)) violations.push("Don't say the money arrived: thank them and say you'll check and confirm");
+  if (options.noPaymentTerms && setsPaymentTerms(text)) violations.push("Don't set payment terms (an advance, net 30): nobody named any. Ask for theirs instead");
   if (options.hindiVoice !== undefined && guessesGender(text, options.hindiVoice)) {
     violations.push(options.hindiVoice === null
       ? "Don't guess the creator's gender in Hindi: no karta/karti hoon, karunga/karungi; write forms like \"karte hain\", \"bata dete hain\""

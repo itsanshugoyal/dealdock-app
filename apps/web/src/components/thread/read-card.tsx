@@ -5,6 +5,7 @@ import { CalendarDays, Check, ChevronDown, ChevronUp, ChevronRight, CircleX, Eye
 import { formatMoneyExact, type DealReadDto, type ReadCheck } from "@dealdock/core";
 import type { DealBrief } from "../../lib/deal-brief";
 import { labelText } from "../../lib/format";
+import { addOnsShort, addOnsFull, quoteInstruction } from "../../lib/quote-text";
 import { readState, READ_COLUMN_CAP } from "../../lib/read-state";
 import { useMoneyContext, type DemoThread } from "../../lib/use-demo";
 import { DockyMark } from "../docky";
@@ -111,7 +112,8 @@ export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
   const moreFlags = read.flags.length - flags.length;
   const quote = read.quote;
   const price = quote ? formatMoney(quote.minMinor, quote.maxMinor, "range", ctx) : null;
-  const addOn = quote?.addOns[0];
+  const addOns = quote ? addOnsShort(quote.addOns, ctx) : null;
+  const steer = quote && price ? quoteInstruction(quote, price, ctx) : "";
   const open = () => setExpanded(true);
 
   return (
@@ -131,7 +133,7 @@ export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
         {quote && price && (
           <p className="mt-0.5 flex min-w-0 items-center gap-2 text-[13.5px] leading-5 text-ink-2">
             <span className="min-w-0 truncate"><span className="font-semibold text-ink">{quote.exact ? "Your price" : "Closest"}</span> · {quote.offerName} {price}</span>
-            <UsePrice quote={quote} price={price} onUse={onUseQuote} />
+            <UsePrice quote={quote} steer={steer} onUse={onUseQuote} />
           </p>
         )}
       </div>
@@ -143,8 +145,8 @@ export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
             <p className={FIGURE_LABEL}>{quote.exact ? "Your price" : "Closest on your rate card"}</p>
             <div className="mt-1 rounded-[10px] bg-surface px-2.5 py-1.5 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
               <p className="truncate text-[13.5px] font-semibold leading-[19px] text-ink" title={quote.offerName}>{quote.offerName}</p>
-              <p className="truncate text-[12.5px] leading-[17px] text-ink-2">{price}{quote.exact && " · an exact match"}{addOn && <> · {addOn.label} +{formatMoneyExact(addOn.minor, ctx)}</>}</p>
-              <UsePrice quote={quote} price={price} onUse={onUseQuote} />
+              <p className="truncate text-[12.5px] leading-[17px] text-ink-2" title={addOns ? `${price}, plus ${addOnsFull(quote.addOns, ctx)}` : undefined}>{price}{addOns ? ` · ${addOns}` : quote.exact && " · an exact match"}</p>
+              <UsePrice quote={quote} steer={steer} onUse={onUseQuote} />
             </div>
           </div>
         )}
@@ -166,7 +168,7 @@ export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
 }
 
 /** Put the creator's own price into the draft. It changes the draft and nothing else (06 · C). */
-function UsePrice({ quote, price, onUse }: { quote: NonNullable<DealReadDto["quote"]>; price: string; onUse: ((instruction: string) => void) | null }) {
+function UsePrice({ quote, steer, onUse }: { quote: NonNullable<DealReadDto["quote"]>; steer: string; onUse: ((instruction: string) => void) | null }) {
   if (!onUse) return quote.holdBack ? <span className="block shrink-0 text-[12.5px] leading-[18px] text-ink-3">Your rule holds it back</span> : null;
-  return <button type="button" onClick={() => onUse(`Say my rate for ${quote.offerName} is ${price}.`)} className="dd-hit inline-flex shrink-0 items-center gap-0.5 text-[12.5px] font-semibold leading-[18px] text-brand hover:text-brand-strong">{quote.holdBack ? "Quote anyway" : "Use in reply"}<ChevronRight aria-hidden size={13} /></button>;
+  return <button type="button" onClick={() => onUse(steer)} className="dd-hit inline-flex shrink-0 items-center gap-0.5 text-[12.5px] font-semibold leading-[18px] text-brand hover:text-brand-strong">{quote.holdBack ? "Quote anyway" : "Use in reply"}<ChevronRight aria-hidden size={13} /></button>;
 }
