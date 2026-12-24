@@ -88,6 +88,27 @@ export function languageOf(text: string): TextLanguage {
   return hindiShare(text) >= 0.2 ? "hinglish" : "en";
 }
 
+/** "Payment received", "got your payment", "payment mil gaya": says money arrived. */
+const MONEY_ARRIVED = /\b(?:(?:i'?ve |i have |we'?ve |have )?(?:received|got)(?: your| the| ur)? (?:payment|money|transfer|amount|advance)|(?:payment|money|amount|transfer|advance) (?:is |has been |was )?(?:received|credited|come through|came through|landed|arrived)|(?:payment|paise|paisa|amount) (?:mil|aa) (?:gaya|gayi|gaye|gya|gyi|gye))\b/i;
+/** Asked or still to come: "once the payment is received", "let me check if I got the payment". */
+const NOT_YET = /\b(?:once|when|after|if|whether|until|check|confirm(?:ing)? (?:if|whether|once)|not|haven'?t|hasn'?t|jab|agar|nahi)\b[^.!?\n]*$/i;
+export function saysMoneyArrived(text: string): boolean {
+  return text.replace(/[’‘]/g, "'").split(/(?<=[.!?\n])/).some((sentence) => { const at = MONEY_ARRIVED.exec(sentence); return at !== null && !NOT_YET.test(sentence.slice(0, at.index)); });
+}
+
+const HINDI_F = /\b\p{L}+(?:ungi|oongi)\b|\b\p{L}+ti (?:hoon|hun|hu|hoo)\b|\b(?:rahi|gayi|gyi) (?:hoon|hun|hu)\b|[\p{L}\p{M}]+(?:ूंगी|ूँगी)|ती हूं|ती हूँ/iu;
+const HINDI_M = /\b\p{L}+(?:unga|oonga)\b|\b\p{L}+ta (?:hoon|hun|hu|hoo)\b|\b(?:raha|gaya|gya) (?:hoon|hun|hu)\b|[\p{L}\p{M}]+(?:ूंगा|ूँगा)|ता हूं|ता हूँ/iu;
+/** How the creator's own Hindi speaks of themselves: "f", "m", or null when nothing shows it. */
+export function hindiGender(texts: readonly string[]): "f" | "m" | null {
+  const f = texts.filter((text) => HINDI_F.test(text)).length;
+  const m = texts.filter((text) => HINDI_M.test(text)).length;
+  return f === m ? null : f > m ? "f" : "m";
+}
+/** A first-person Hindi verb in a gender the creator's own messages don't show. */
+export function guessesGender(text: string, known: "f" | "m" | null): boolean {
+  return (known !== "f" && HINDI_F.test(text)) || (known !== "m" && HINDI_M.test(text));
+}
+
 const CLAUSE_END = /[,!?.;:\n—–]|\s-\s/;
 const GREETING_WORD = /^(hi+|hey+|hello+|helo+|hiya|heya|yo+|namaste|namaskar|hola|dear|gm|sup)$/;
 

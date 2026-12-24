@@ -31,12 +31,12 @@ describe("Groq pipeline", () => {
     expect((await pipeline.classify({ messageText: "Great content", senderHandle: "example", creator })).valueRange).toBeNull();
   });
   it("returns a draft for review with its provenance", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(reply({ drafts: ["Hey! Could you share a little more?"], missingFacts: ["the brief"] }));
+    const fetchImpl = vi.fn().mockResolvedValue(reply({ drafts: ["Hey! Could you share a little more?"], missingFacts: ["your turnaround time"] }));
     const pipeline = new GroqPipeline({ apiKey: "test", fetchImpl });
     const result = await pipeline.draft({ kind: "reply", classificationLabel: "brand_deal", threadHistory: [], creator, voiceConsent: true });
     expect(result.body).toContain("Could you share");
     expect(result.modelVersion).toBe("groq:openai/gpt-oss-120b");
-    expect(result.context?.missingFacts).toEqual(["the brief"]);
+    expect(result.context?.missingFacts).toEqual(["your turnaround time"]);
   });
   it("passes an unrounded saved offer price to the provider", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(reply({ drafts: ["The course is ₹5,999."], missingFacts: [] }));

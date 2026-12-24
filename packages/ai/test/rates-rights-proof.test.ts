@@ -53,6 +53,11 @@ describe("add-on prices in drafts", () => {
       .toEqual(["your usage-rights price per month", "your exclusivity price per month", "your base brand-deal rate", "your usual usage terms"]);
   });
 
+  it("leaves out what only the brand can say", () => {
+    expect(mergeMissingFacts([], ["the creative brief", "payment terms", "the campaign timeline", "your usual payment terms", "your turnaround time"])).toEqual(["your usual payment terms", "your turnaround time"]);
+    expect(mergeMissingFacts([], ["your price for these deliverables"])).toEqual(["your price for these deliverables"]);
+  });
+
   it("hears exclusivity without the word", () => {
     expect(addOnsAsked("you can't work with any other skincare brand for 3 months")).toEqual(["exclusivityPerMonthMinor"]);
     expect(addOnsAsked("we work with other brands too")).toEqual([]);

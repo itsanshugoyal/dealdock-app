@@ -3,12 +3,14 @@ import {
   buildClassifySystem,
   buildDraftPrompt,
   missingOfferFacts,
+  notePrices,
   offerDealTypeFor,
   offerPrice,
   parseDraftToolInput,
   promptRules,
   PROMPT_VERSION,
 } from "../src/prompts";
+import { lintDraft } from "../src/style-learning";
 import type { CreatorContext, DraftInput, VoiceRuleContext } from "../src/types";
 
 const creator: CreatorContext = {
@@ -45,7 +47,7 @@ function input(over: Partial<DraftInput> = {}): DraftInput {
 
 describe("draft prompt v2", () => {
   it("bumps the prompt version", () => {
-    expect(PROMPT_VERSION).toBe("2.7.0-pipeline");
+    expect(PROMPT_VERSION).toBe("2.8.0-pipeline");
   });
 
   it("orders static → voice → examples → lessons → thread → task", () => {
@@ -160,6 +162,61 @@ describe("draft prompt v2", () => {
     expect(task).toContain(`Creator's note: "mention I'm free next week"`);
     expect(task).toContain("Write 3 clearly different versions");
     expect(prompt.variants).toBe(3);
+  });
+
+  it("a chip or a note changes the draft on screen instead of starting over", () => {
+    const current = "Thanks Riya! My rate for all of it is ₹75,000, half in advance. When do you need the draft?";
+    const shorter = buildDraftPrompt(input({ chips: ["shorter"], current }));
+    expect(shorter.user).toContain(`<current_draft>\n${current}\n</current_draft>`);
+    expect(shorter.user).toContain("Change only what the steering needs");
+    expect(shorter.user).not.toContain("Structure:");
+    expect(shorter.targetWords).toBeLessThan(14);
+    expect(buildDraftPrompt(input({ instruction: "add that I'm free Friday", current })).user).toContain("<current_draft>");
+    expect(lintDraft("Thanks Riya! When do you need the draft?", shorter.lint)).toEqual(["State the creator's own price: ₹75,000"]);
+    // "Regenerate", a decline and "wrong facts" want a new reply.
+    expect(buildDraftPrompt(input({ current })).user).not.toContain("<current_draft>\n");
+    expect(buildDraftPrompt(input({ chips: ["decline_politely"], current })).user).not.toContain("<current_draft>\n");
+    expect(buildDraftPrompt(input({ chips: ["wrong_facts"], current })).user).not.toContain("<current_draft>\n");
+  });
+
+  it("a price in the creator's note has to be in the draft", () => {
+    const instruction = "tell her 40k doesn't cover 6 months of ads plus exclusivity, my price for all of it is 75k, half in advance";
+    const prompt = buildDraftPrompt(input({ instruction }));
+    expect(prompt.system[0]).toContain("Say all of them exactly as given, even when no offer lists them");
+    expect(prompt.targetWords).toBeGreaterThanOrEqual(35);
+    expect(lintDraft("₹40k won't cover ads and exclusivity. Could you share the payment terms?", prompt.lint)).toEqual(["State the creator's own price: ₹75,000"]);
+    expect(lintDraft("₹40k won't cover all of that. My price is 75k, half in advance.", prompt.lint)).toEqual([]);
+  });
+
+  it("never lets a draft say the money arrived, unless the creator said so", () => {
+    const paid = [{ direction: "inbound" as const, text: "Payment done, UTR 412345678901. Please confirm", contentType: "text", transcript: null }];
+    const { lint } = buildDraftPrompt(input({ threadHistory: paid }));
+    expect(lintDraft("Got it, I've received the payment!", lint)).toEqual(["Don't say the money arrived: thank them and say you'll check and confirm"]);
+    expect(lintDraft("Thanks! I'll check and confirm once the payment is received.", lint)).toEqual([]);
+    expect(lintDraft("Got your payment, thank you!", buildDraftPrompt(input({ threadHistory: paid, instruction: "say I received the payment" })).lint)).toEqual([]);
+  });
+
+  it("follows them into Hinglish without guessing the creator's gender", () => {
+    const history = (own: string | null) => [
+      ...(own ? [{ direction: "outbound" as const, text: own, contentType: "text", transcript: null }] : []),
+      { direction: "inbound" as const, text: "Hi, humein apne brand ke liye ek reel chahiye. Kya aap karoge?", contentType: "text", transcript: null },
+    ];
+    const unknown = buildDraftPrompt(input({ threadHistory: history(null) })).lint;
+    expect(lintDraft("Haan, main reels karti hoon, details bhej do", unknown)[0]).toMatch(/Don't guess the creator's gender/);
+    expect(lintDraft("Haan ji, reels karte hain, details bhej do", unknown)).toEqual([]);
+    expect(lintDraft("Sure, could you share the brief and the date?", unknown)).toEqual(["They wrote in Hinglish: reply in Hinglish, mixing Hindi and English the way they do"]);
+    expect(lintDraft("Sure, could you share the brief and the date?", buildDraftPrompt(input({ threadHistory: history(null), chips: ["more_english"] })).lint)).toEqual([]);
+    const woman = buildDraftPrompt(input({ threadHistory: history("Kal bata dungi, abhi shoot pe hoon") })).lint;
+    expect(lintDraft("Haan, main karti hoon, details bhej do", woman)).toEqual([]);
+    expect(lintDraft("Haan, main karta hoon, details bhej do", woman)[0]).toMatch(/as a woman/);
+  });
+
+  it("takes only a price the note names as theirs", () => {
+    expect(notePrices("quote 60k plus gst", "INR")).toEqual([6_000_000]);
+    expect(notePrices("My rate is ₹1,20,000", "INR")).toEqual([12_000_000]);
+    expect(notePrices("remove my price of 60k", "INR")).toEqual([]);
+    expect(notePrices("their 40k is too low", "INR")).toEqual([]);
+    expect(notePrices("mention I'm free next week", "INR")).toEqual([]);
   });
 
   it("targets length from overrides, rules, measured habits and chips", () => {

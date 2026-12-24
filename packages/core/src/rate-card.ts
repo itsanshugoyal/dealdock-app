@@ -12,7 +12,7 @@ export const OFFER_ADD_ONS = [
   // `missing` is how a draft flags it when a brand asks and no price is set.
   { key: "usagePerMonthMinor", label: "Usage rights", unit: "per month", hint: "Typical: 15–35% of your fee per 30 days (in India often about 30%).", percent: [15, 35],
     missing: "your usage-rights price per month",
-    asked: /(?<![\p{L}])(?:usage(?: rights?)?|rights? to (?:use|run|repost)|repost(?:ing)?|re-?use|licen[cs](?:e|ing))(?![\p{L}])/iu },
+    asked: /(?<![\p{L}])(?:usage(?: rights?)?|rights? to (?:use|run|repost)|repost(?:ing)?|re-?use|own(?:ing)? (?:the |all |your |this )?(?:content|reels?|videos?|footage)|ownership of|licen[cs](?:e|ing))(?![\p{L}])/iu },
   { key: "partnershipAdsPerMonthMinor", label: "Partnership ads", unit: "per month", hint: "Typical: 20–40% of your fee per 30 days (India quotes often 30–50%).", percent: [20, 40],
     missing: "your partnership-ads price per month",
     asked: /(?<![\p{L}])(?:white-?list\w*|partnership ads?|spark ads?|boost(?:ing|ed)?|dark posts?|paid ads?|ad rights|run (?:it |this |them )?(?:as|in) (?:an )?ads?|ads? (?:from|on|through) your (?:handle|account|page))(?![\p{L}])/iu },

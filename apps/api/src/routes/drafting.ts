@@ -27,6 +27,8 @@ const DraftBody = z
   .object({
     chips: z.array(z.enum(DRAFT_CHIPS)).max(4).optional(),
     instruction: z.string().trim().max(200).optional(),
+    // The draft on the creator's screen, which the chips or the instruction change.
+    current: z.string().trim().max(4_000).optional(),
     variants: z.number().int().min(1).max(3).optional(),
     purpose: z.enum(DRAFT_PURPOSES).optional(),
     dealId: z.string().min(1).max(64).optional(),
@@ -88,7 +90,7 @@ export async function draftingRoutes(app: FastifyInstance) {
     const thread = await getDraftThreadContext(auth.orgId, id);
     if (!thread) return reply.code(404).send({ error: "not_found" });
 
-    const { chips = [], instruction, variants = 1, purpose, dealId, invoiceId, answerAnyway = false } = parsed.data;
+    const { chips = [], instruction, current, variants = 1, purpose, dealId, invoiceId, answerAnyway = false } = parsed.data;
     if (invoiceId && !isFeatureEnabled("invoices")) return reply.code(404).send(FEATURE_DISABLED);
     // The remaining reads are independent; retrieval reuses the consent the
     // creator context already loaded instead of reading the profile again.
@@ -136,6 +138,7 @@ export async function draftingRoutes(app: FastifyInstance) {
       ...retrieveVoiceContext(query, pools),
       chips,
       instruction,
+      current: current || null,
       variants,
       purpose,
       deal: deal ?? undefined,

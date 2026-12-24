@@ -96,6 +96,8 @@ const PROGRAM = /\b(\d{1,2})[- ](month|week)s?[- ](ambassador(?:ship)?|partnersh
 const PAYMENT_TERMS = /\b(?:advance|upfront|net\s?-?\d+|payment (?:in|within|after|on)|paid (?:in|within|after|on)|invoice)\b/i;
 const GIFTED = /\b(?:gift(?:ed|ing)?|barter|free (?:products?|stay|samples?|hamper)|in exchange for|product(?:s)? (?:in exchange|only)|no budget|complimentary)\b/i;
 const PAID = /\bpaid\b|\bbudget\b|\bfee\b|\bretainer\b|\brates?\b/i;
+/** "No budget right now" isn't an offer to pay. */
+const NO_BUDGET = /\b(?:no|not? (?:have )?(?:a |any )?|without (?:a |any )?|don'?t have (?:a |any )?)\s*(?:\w+ )?(?:budget|fee)\b/gi;
 /** A clause that offers money ("our budget is…", "we can pay…"), not one reporting a payment made. */
 const BUDGET_CLAUSE = /\bbudget|\boffer(?:ing)?\b|\bfee\b|\bpay(?:ing)? (?:you|up to|around|about)|compensat|\bfor (?:a|an|the|this|\d)/i;
 const PAYMENT_MADE = /\b(?:sent|transferred|received|credited|deposited)\b|\b(?:payment|paid)(?:'s| is| has been)? (?:done|sent|made|complete)|\bhave paid\b|\bpaid you\b/i;
@@ -124,7 +126,7 @@ export function readDealHeuristically(input: DealReadInput): DealReadExtract | n
   // A budget is one amount, named where they offer it; a payment they report sending is not a budget.
   const offered = [...new Set(body.split(/(?<=[.!?])\s+|\n+|\s[—–-]\s/).filter((clause) => BUDGET_CLAUSE.test(clause) && !PAYMENT_MADE.test(clause)).flatMap((clause) => moneyAmounts(clause, input.currencyCode)))];
   const budgetMinor = amounts.length === 1 && offered.length === 1 ? offered[0]! : null;
-  const giftingOnly = brand && GIFTED.test(lower) && amounts.length === 0 && !PAID.test(lower);
+  const giftingOnly = brand && GIFTED.test(lower) && amounts.length === 0 && !PAID.test(lower.replace(NO_BUDGET, " "));
   const dates = datesIn(body);
   const program = PROGRAM.exec(body);
   const ambassador = /\bambassador|\bretainer\b|\blong[- ]term\b/i.test(lower);
@@ -218,6 +220,21 @@ const FIELDS = {
   dates: DealReadExtractSchema.shape.dates,
 } as const;
 
+/** What each red flag is about, so the reader's own isn't added beside the model's wording of it. */
+const FLAG_TOPICS = [/forever|perpetu|unlimited|lifetime|all media|own(?:s|ership)?\b/i, /product|gift|barter|unpaid|no (?:fee|budget|pay)/i, /commission|affiliate/i, /exposure/i, /\b\d{2,3} days\b|net ?\d/i];
+
+/** The model's flags plus the severe ones the rules found: a red flag a model misses or plays down is still a red flag. */
+function withSevere(flags: DealReadExtract["flags"], found: DealReadExtract["flags"]): DealReadExtract["flags"] {
+  const merged = flags.map((flag) => ({ ...flag }));
+  const added: DealReadExtract["flags"] = [];
+  for (const flag of found.filter((item) => item.severe)) {
+    const topic = FLAG_TOPICS.find((pattern) => pattern.test(flag.text));
+    const same = merged.find((item) => (topic ? topic.test(item.text) : item.text === flag.text));
+    if (same) same.severe = true; else added.push(flag);
+  }
+  return [...added, ...merged].slice(0, 6);
+}
+
 /**
  * A model's deal_read, field by field: a field that fails validation keeps the
  * heuristic reading, and a budget counts only when the message names that
@@ -239,12 +256,12 @@ export function mergeDealRead(raw: unknown, fallback: DealReadExtract | null, in
     summary: pick("summary", "summary") ?? fallback?.summary,
     asks: pick("asks", "asks") ?? fallback?.asks ?? [],
     missing: pick("missing", "missing") ?? fallback?.missing ?? [],
-    flags: pick("flags", "flags") ?? fallback?.flags ?? [],
+    flags: withSevere(pick("flags", "flags") ?? fallback?.flags ?? [], fallback?.flags ?? []),
     deliverables: pick("deliverables", "deliverables") ?? fallback?.deliverables ?? [],
     usage: pick("usage", "usage") ?? fallback?.usage ?? null,
     exclusivity: pick("exclusivity", "exclusivity") ?? fallback?.exclusivity ?? null,
     budgetMinor,
-    giftingOnly: pick("giftingOnly", "gifting_only") ?? fallback?.giftingOnly ?? false,
+    giftingOnly: fallback?.giftingOnly || (pick("giftingOnly", "gifting_only") ?? false),
     dates: pick("dates", "dates") ?? fallback?.dates ?? [],
   };
   const parsed = DealReadExtractSchema.safeParse(merged);

@@ -130,6 +130,12 @@ export interface DraftInput {
   chips?: DraftChip[];
   /** Free-text steering, ≤ 200 chars. */
   instruction?: string | null;
+  /**
+   * The draft on the creator's screen that the chips or the note change
+   * ("Shorter", "Ask Docky to change something"). Without it, or with neither, a
+   * new reply is written. Ignored with `purpose` and `comment`.
+   */
+  current?: string | null;
   /** 1 (default) to 3 versions. */
   variants?: number;
   /**

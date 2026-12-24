@@ -75,4 +75,14 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 30 | Docky's read | Asked for the date again when it came one message earlier | What they said in the last 14 days, since the last recorded deal, carries over |
 | 31 | "Docky put in" | Five missing prices, some of them the same one in other words | Each once, in one line with one way to set them |
 | 32 | Settings, Your data | The deal and sale counts include deleted ones without saying so | It says so |
+| 33 | Composer | It folded to one line by itself after a rewrite, hiding the new draft | Only scrolling up folds it |
+| 34 | Shorter, Warmer, Ask Docky | Each wrote a new reply from scratch, so what the last one said was lost | They change the draft on screen |
+| 35 | Ask Docky | A price the creator gave ("my price is 75k, half in advance") was dropped without a word | The creator's note counts as fact, and a draft without their price is written again |
+| 36 | Drafts, a payment message | "I've received the payment", which nobody had checked | Thanks them and says you'll check |
+| 37 | Drafts, courses and family | Said a course was open and made up travel plans | Never answers for the creator; says they'll check or tell them |
+| 38 | Drafts in Hindi | Guessed the creator's gender, or answered Hinglish in English | Neutral forms unless their own messages show it; Hinglish gets Hinglish |
+| 39 | Drafts, product-only and "we own it forever" offers | Accepted warmly, with no word about pay or usage | Says work is paid and usage is priced for a set time |
+| 40 | Docky's read | Product-only offers had no red flag when the model missed it | The rules' red flags always show |
+| 41 | Decline politely | Made up a reason ("I'm booked") | No reason unless the creator gave one |
+| 42 | "Docky put in" | Listed the brand's own brief and payment terms as the creator's to fill in | Only what the creator can answer |
 

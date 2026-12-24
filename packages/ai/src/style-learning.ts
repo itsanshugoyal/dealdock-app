@@ -18,6 +18,9 @@ import {
   codeMixingIndex,
   containsPhrase,
   emojiCount,
+  guessesGender,
+  languageOf,
+  saysMoneyArrived,
   greetingOf,
   hasDevanagari,
   hindiShare,
@@ -1042,7 +1045,7 @@ export const CHIP_INSTRUCTIONS: Readonly<Record<DraftChip, string>> = {
   no_emoji: "Don't use any emojis.",
   ask_budget: "Ask about their budget.",
   quote_rate: "Quote the creator's rate from their offers; if no rate is listed, ask about their budget instead of inventing one.",
-  decline_politely: "Politely decline, keeping the door open for future work.",
+  decline_politely: "Politely decline, keeping the door open for future work. Give no reason the creator hasn't given: never say they are booked, busy or away.",
   wrong_facts: "Do not state any price, date or availability that isn't in the thread or the creator's offers and business context.",
 };
 
@@ -1111,6 +1114,14 @@ export interface LintOptions {
   targetWords: number | null;
   /** Recaps and payment reminders: the only amounts the draft may state (the deal amount, and its advance). */
   amounts?: { money: MoneyContext; allowedMinor: readonly number[] };
+  /** The creator's own prices, from their note or the draft it changes: the new draft must name them. */
+  mustState?: { money: MoneyContext; minor: readonly number[] };
+  /** Nobody has checked that the money came: the draft may not say it did. */
+  noReceipt?: boolean;
+  /** How the creator's own Hindi speaks of themselves; null: nothing shows it, so the draft may not guess. Absent: not checked. */
+  hindiVoice?: "f" | "m" | null;
+  /** They wrote in Hindi or Hinglish and the reply follows them. */
+  language?: "hinglish" | "hi";
   /** Email drafts: no subject line in the body, no emoji spam. */
   email?: boolean;
 }
@@ -1135,6 +1146,19 @@ export function lintDraft(text: string, options: LintOptions): string[] {
         ? `State money exactly as the deal has it: ${allowedMinor.map((minor) => formatMoneyExact(minor, money)).join(" or ")}, and no other amount`
         : "Don't state any amount of money");
     }
+  }
+  if (options.noReceipt && saysMoneyArrived(text)) violations.push("Don't say the money arrived: thank them and say you'll check and confirm");
+  if (options.hindiVoice !== undefined && guessesGender(text, options.hindiVoice)) {
+    violations.push(options.hindiVoice === null
+      ? "Don't guess the creator's gender in Hindi: no karta/karti hoon, karunga/karungi; write forms like \"karte hain\", \"bata dete hain\""
+      : `The creator writes about themselves as a ${options.hindiVoice === "f" ? "woman (karti hoon, karungi)" : "man (karta hoon, karunga)"} in Hindi`);
+  }
+  if (options.language && languageOf(text) === "en") violations.push("They wrote in Hinglish: reply in Hinglish, mixing Hindi and English the way they do");
+  if (options.mustState) {
+    const { money, minor } = options.mustState;
+    const stated = moneyAmounts(text, money.currency);
+    const left = minor.filter((amount) => !stated.includes(amount));
+    if (left.length) violations.push(`State the creator's own price: ${left.map((amount) => formatMoneyExact(amount, money)).join(" and ")}`);
   }
   if (options.email && /^[ \t]*subject[ \t]*:/im.test(text)) violations.push("Don't write a subject line; the email already has one");
   if (options.email && emojiCount(text) > 1) violations.push("Keep emoji out of the email (one at most)");

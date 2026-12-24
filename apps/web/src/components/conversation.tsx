@@ -149,7 +149,9 @@ export function Conversation({ id }: { id: string }) {
       // Scrolling while typing in the composer (a phone keyboard, reaching its own buttons) isn't reading back.
       const active = document.activeElement;
       const working = Boolean(active && composerRef.current?.contains(active) && active.matches("textarea, input"));
-      if (top < previous - 4 && !working) { readingRef.current = true; setReadingBack(true); }
+      // Still at the very end: the page got shorter (a rewrite, a shorter draft) and the browser moved it, nobody scrolled up.
+      const pulled = top >= bottom(target) - 2;
+      if (top < previous - 4 && !working && !pulled) { readingRef.current = true; setReadingBack(true); }
       else if (top > previous && top >= bottom(target) - 8) reopen();
     };
     // At the very end a wheel turn moves nothing, so it sends no scroll event: treat it as "back to the reply".
@@ -291,11 +293,13 @@ export function Conversation({ id }: { id: string }) {
     setBusyChip(chip);
     setActionError(null);
     const was = text;
+    // A chip or a note changes the words on screen (an undone rewrite included); "Regenerate" writes a new reply.
+    const changes = (chip !== "regenerate" || Boolean(steer)) && !left && !draft?.purpose && was.trim().length > 0 && was.trim().length <= 4_000;
     // Steering a recap, reminder or invoice note keeps its job, its deal and its invoice.
     const dealId = draftInvoice?.dealId ?? draft?.dealId ?? purposeDeal ?? thread?.deals.find(isDealOpen)?.id;
     const job = draft?.purpose && dealId ? { purpose: draft.purpose, dealId, ...(draft.invoiceId ? { invoiceId: draft.invoiceId } : {}) } : {};
     try {
-      await appStore.generateDraft(view.id, { ...(chip === "regenerate" ? {} : { chips: [chip] }), ...(steer ? { instruction: steer.slice(0, 200) } : {}), ...(answerAnyway ? { answerAnyway } : {}), ...job });
+      await appStore.generateDraft(view.id, { ...(chip === "regenerate" ? {} : { chips: [chip] }), ...(steer ? { instruction: steer.slice(0, 200) } : {}), ...(changes ? { current: was.trim() } : {}), ...(answerAnyway ? { answerAnyway } : {}), ...job });
       if (steer) setInstruction("");
       if (draft && was.trim()) setBefore((items) => [...items, was]);
     } catch (failure) {

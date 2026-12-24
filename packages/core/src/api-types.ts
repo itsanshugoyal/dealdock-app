@@ -318,6 +318,8 @@ export interface DraftRequest {
   chips?: DraftChip[];
   /** Free-text steering, max 200 chars ("mention I'm free next week"). */
   instruction?: string;
+  /** With chips or an instruction: the draft on screen that they change, max 4000 chars. Without it a new reply is written. */
+  current?: string;
   /** 1 (default) or up to 3 alternates. */
   variants?: number;
   /** Draft with a job: restate a deal's agreed terms, or ask for its payment. Needs dealId. */

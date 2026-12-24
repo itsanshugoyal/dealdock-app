@@ -157,6 +157,16 @@ describe("usage-rights drafts", () => {
     delete process.env.DEALDOCK_AI_MODE;
   });
 
+  it("hands the draft on screen to the rewrite, and refuses one too long to be a draft", async () => {
+    const { HeuristicPipeline } = await import("@dealdock/ai");
+    const draft = vi.spyOn(HeuristicPipeline.prototype, "draft");
+    const current = "Thanks Riya! My rate is ₹75,000, half in advance.";
+    expect((await post("/threads/thread_1/draft", { chips: ["shorter"], current })).statusCode).toBe(200);
+    expect(draft.mock.calls[0]?.[0]).toMatchObject({ chips: ["shorter"], current });
+    draft.mockRestore();
+    expect((await post("/threads/thread_1/draft", { chips: ["shorter"], current: "x".repeat(4_001) })).statusCode).toBe(400);
+  });
+
   it("drafts for a paid deal, since rights outlast the payment, but never for a cancelled one", async () => {
     vi.mocked(db.getDeal).mockResolvedValue(deal({ terms: { ...EMPTY_DEAL_TERMS, usageEndsAt: "2026-12-03T18:29:59.000Z" } }));
     const drafted = await post("/threads/thread_1/draft", { purpose: "usage_renewal", dealId: "deal_1" });

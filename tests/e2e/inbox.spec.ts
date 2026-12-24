@@ -224,6 +224,21 @@ test.describe("the conversation, in the demo", () => {
     await expect(page.getByText("Docky wrote a new reply.")).toHaveCount(0);
   });
 
+  test("a rewrite that makes the draft shorter leaves the composer open, with the new words on screen", async ({ page }) => {
+    await page.goto("/thread/t-kesar");
+    const box = page.getByLabel("Review and edit before sending");
+    await expect(box).toBeVisible({ timeout: 30_000 });
+    const before = await box.inputValue();
+    for (const chip of ["Shorter", "Warmer"]) {
+      await page.getByRole("group", { name: "Steer the draft" }).getByRole("button", { name: chip, exact: true }).click();
+      await expect(page.getByRole("button", { name: "Undo change" })).toBeVisible({ timeout: 20_000 });
+      await page.waitForTimeout(1_000);
+      await expect(box).toBeVisible();
+      await expect(page.getByText(/^Reply ready/)).toHaveCount(0);
+    }
+    expect(await box.inputValue()).not.toBe(before);
+  });
+
   test("they write again inside the undo window: nothing is sent, and the composer has the new reply", async ({ page }) => {
     await page.goto("/thread/t-kesar");
     const box = page.getByLabel("Review and edit before sending");

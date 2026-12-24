@@ -279,6 +279,8 @@ test.describe("demo product UI regressions", () => {
   });
 
   test("Docky briefs Today, rests on an empty list and asks for help on Check", async ({ page }) => {
+    // Three pages, each compiled on its first visit on a cold CI server.
+    test.setTimeout(120_000);
     await page.goto("/");
     // At most three things, most urgent first, each done right there; the broken connection waits under Up next.
     const tonight = page.getByRole("region", { name: /^(Tonight|For today)/ });

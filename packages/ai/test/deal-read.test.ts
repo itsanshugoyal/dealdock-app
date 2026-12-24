@@ -80,6 +80,15 @@ describe("a model's read", () => {
     expect(merged.budgetMinor).toBe(6_000_000);
   });
 
+  it("keeps a red flag the model missed or played down, once", () => {
+    const text = "We'd love to send you our kurta set in exchange for a reel and 3 stories! No budget right now but great exposure";
+    const gifted = readDealHeuristically({ text, subject: null, label: "brand_deal", currencyCode: "INR" })!;
+    expect(gifted.giftingOnly).toBe(true);
+    const ask = { text, subject: null, label: "brand_deal", currencyCode: "INR" } as const;
+    expect(mergeDealRead({ flags: [], gifting_only: false }, gifted, ask)).toMatchObject({ giftingOnly: true, flags: [{ text: "Product only: no fee mentioned", severe: true }, { text: "Paid in “exposure”", severe: true }] });
+    expect(mergeDealRead({ flags: [{ text: "Product-only offer", severe: false }, { text: "Payment in exposure", severe: false }] }, gifted, ask)!.flags).toEqual([{ text: "Product-only offer", severe: true }, { text: "Payment in exposure", severe: true }]);
+  });
+
   it("refuses a budget the message never named", () => {
     expect(mergeDealRead({ budget_major: 90000 }, fallback, input)!.budgetMinor).toBe(fallback.budgetMinor);
     expect(mergeDealRead({ budget_major: null }, fallback, input)!.budgetMinor).toBeNull();

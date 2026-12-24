@@ -109,8 +109,9 @@ test.describe("the app frame", () => {
 
       // From the keyboard: open, pick a creator, and their inbox opens.
       await page.keyboard.press("Enter");
-      await expect(menu).toBeVisible();
+      await expect(menu.getByRole("menuitem", { name: "All creators" })).toBeFocused();
       await page.keyboard.press("ArrowDown");
+      await expect(menu.getByRole("menuitem", { name: /@diya\.moves/ })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(/\/(inbox|thread\/[^?]+)\?account=ig-demo-diya/, { timeout: 30_000 });
       await expect(menu).toBeHidden();
