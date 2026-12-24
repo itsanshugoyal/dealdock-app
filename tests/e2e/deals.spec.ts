@@ -162,7 +162,8 @@ test.describe("deals in the demo", () => {
     await noAxeViolations(page);
     await noOverflow(page);
     await expo.getByRole("link", { name: /^Open Pune Run Expo/ }).click({ position: { x: 5, y: 5 } });
-    await expect(page).toHaveURL(/\/deals\/deal-expo/);
+    // Often the first visit to a deal page here: the dev server compiles it then.
+    await expect(page).toHaveURL(/\/deals\/deal-expo/, { timeout: 30_000 });
     await page.goBack();
 
     // The board: pieces by where they are; a card moves from its menu, and the move asks for what it needs.
