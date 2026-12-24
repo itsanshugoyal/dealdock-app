@@ -38,6 +38,48 @@ export function parseDealReadExtract(value: unknown): DealReadExtract | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** How far back an earlier message still counts as part of the same ask. */
+export const READ_CARRY_DAYS = 14;
+
+const DAY_MS = 86_400_000;
+/** A day anyone reads the same way later ("15 January", "2/1"), unlike "next week". */
+const FIXED_DATE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b\d{1,2}[/-]\d{1,2}\b/i;
+/** What a `missing` line asks for, and whether a read answers it. Payment terms have no field of their own, so they stay asked. */
+const ANSWERED: ReadonlyArray<[RegExp, (read: DealReadExtract) => boolean]> = [
+  [/\bdeliverables?\b/i, (read) => read.deliverables.length > 0],
+  [/\b(?:timeline|dates?|deadline|go-?live)\b/i, (read) => read.dates.some((date) => date.label !== "Call")],
+  [/\busage\b/i, (read) => read.usage !== null],
+  [/\bexclusiv/i, (read) => read.exclusivity !== null],
+  [/\bbudget\b/i, (read) => read.budgetMinor !== null],
+];
+
+/**
+ * The newest read, with what the same person already said in the messages
+ * before it: a brand that gave the date and then writes about usage isn't
+ * asked for the date again. `reads` is newest first. Only reads of the same
+ * kind, from the last READ_CARRY_DAYS and after the last recorded deal, count.
+ */
+export function readInConversation<R extends { extract: DealReadExtract; label: string; sentAt: Date }>(reads: readonly R[], lastDealAt: Date | null = null): DealReadExtract | null {
+  const [newest, ...older] = reads;
+  if (!newest) return null;
+  const said = older
+    .filter((row) => row.label === newest.label && newest.sentAt.getTime() - row.sentAt.getTime() <= READ_CARRY_DAYS * DAY_MS && (!lastDealAt || row.sentAt > lastDealAt))
+    .map((row) => row.extract);
+  if (said.length === 0) return newest.extract;
+  const own = newest.extract;
+  const dated = own.dates.some((date) => date.label !== "Call");
+  const fixed = dated ? [] : said.map((read) => read.dates.filter((date) => date.label !== "Call" && FIXED_DATE.test(date.text))).find((dates) => dates.length > 0) ?? [];
+  return {
+    ...own,
+    deliverables: own.deliverables.length ? own.deliverables : said.find((read) => read.deliverables.length > 0)?.deliverables ?? [],
+    usage: own.usage ?? said.find((read) => read.usage !== null)?.usage ?? null,
+    exclusivity: own.exclusivity ?? said.find((read) => read.exclusivity !== null)?.exclusivity ?? null,
+    budgetMinor: own.budgetMinor ?? said.find((read) => read.budgetMinor !== null)?.budgetMinor ?? null,
+    dates: [...own.dates, ...fixed].slice(0, 4),
+    missing: own.missing.filter((item) => !ANSWERED.some(([asks, answers]) => asks.test(item) && [own, ...said].some(answers))),
+  };
+}
+
 const B = "(?<![\\p{L}\\p{N}])";
 const E = "(?![\\p{L}\\p{N}])";
 /** The words each format goes by on a rate card or in a brief. */

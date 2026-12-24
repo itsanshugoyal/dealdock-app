@@ -315,7 +315,7 @@ function OfferSheet({ editing, accounts, accountsReady, onClose }: { editing: Ed
     if (form.priceMax && max === null) next.priceMax = MONEY_INPUT_ERROR;
     if (max !== null && min === null) next.priceMin = "Add the starting price too.";
     if (min !== null && max !== null && max < min) next.priceMax = "This should be at least the starting price.";
-    if (form.link && !/^https?:\/\/\S+\.\S+/.test(form.link.trim())) next.link = "Use a full link, starting with https://";
+    if (form.link && !/^https:\/\/\S+\.\S+/i.test(form.link.trim())) next.link = "Use a full link, starting with https://";
     // Add-ons are a brand offer's: blank is "not set", which drafts never quote.
     const brand = form.dealType === "brand";
     const addOnPrices = Object.fromEntries(OFFER_ADD_ONS.map(({ key }) => [key, brand && form.addOns[key] ? parseMoneyInput(form.addOns[key]) : null])) as unknown as OfferAddOns;
@@ -335,7 +335,6 @@ function OfferSheet({ editing, accounts, accountsReady, onClose }: { editing: Ed
       availability: form.availability.trim() || null,
       addOns: OFFER_ADD_ONS.some(({ key }) => addOnPrices[key] !== null) ? addOnPrices : null,
       active: form.active,
-      sortOrder: offer?.sortOrder ?? Date.now() % 100_000,
     };
     setBusy(true);
     try {

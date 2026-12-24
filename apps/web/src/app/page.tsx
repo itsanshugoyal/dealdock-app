@@ -12,7 +12,7 @@ import { nextReply } from "../lib/today-priority";
 import { accountActiveFor, rowNextStep } from "../lib/next-step";
 import { foundMinor as sumFound } from "../lib/today-finds";
 import { useFinds } from "../lib/use-finds";
-import { daysLeft, monthKey, monthSeries, previousMonthKey, stripFigures } from "../lib/today-money";
+import { daysLeft, monthKey, monthSeries, paceMinor, previousMonthKey, stripFigures } from "../lib/today-money";
 import { weekDays, weekRows } from "../lib/today-week";
 import { dealTodoForTonight, dealWorkSentence, latePayments, remindedLately } from "../lib/today-deals";
 import { nextUpRows } from "../lib/next-up-rows";
@@ -163,7 +163,7 @@ export default function Today() {
   const change = since !== null ? sinceLastVisit(threads, allDeals, since) : null;
   const changes = change && !nothingNew(change) ? [
     change.messages > 0 && `${change.messages} new money ${pluralize(change.messages, "message")}`,
-    change.payments > 0 && `${compact(change.paidMinor)} paid`,
+    change.payments > 0 && `${compact(change.paidMinor)} reached you`,
     change.approved > 0 && `${change.approved} ${pluralize(change.approved, "draft")} approved by brands`,
     change.live > 0 && `${change.live} ${pluralize(change.live, "post")} live`,
   ].filter((part): part is string => Boolean(part)) : [];
@@ -230,7 +230,7 @@ export default function Today() {
           sales={dashboard?.mtdDealCount ?? 0}
           team={multiCreator}
           series={series}
-          goal={goal ? { goalMinor: goal.monthlyGoalMinor, pct: goal.pct, projectedMinor: goal.projectedMinor } : null}
+          goal={goal ? { goalMinor: goal.monthlyGoalMinor, pct: goal.pct, projectedMinor: goal.projectedMinor !== null && series && earnedMinor !== null ? paceMinor(earnedMinor, series) : null } : null}
           lastMonthMinor={lastMonthMinor}
           foundMinor={found}
           loading={firstLoad}

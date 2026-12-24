@@ -522,14 +522,14 @@ function TryIt({ studio, onOpen }: { studio: VoiceStudio; onOpen: (pane: StudioP
         ) : (
           <div className="mt-4 flex items-end gap-2">
             {picked.handle ? <Avatar handle={picked.handle} name={picked.name} src={"avatar" in picked ? picked.avatar : null} size={28} /> : <span aria-hidden className="w-7" />}
-            <p className="dd-bubble-in max-w-[85%] whitespace-pre-wrap px-4 py-2.5 text-message text-ink">{picked.text}</p>
+            <p className="dd-bubble-in max-w-[85%] whitespace-pre-wrap break-words px-4 py-2.5 text-message text-ink">{picked.text}</p>
           </div>
         )}
 
         {shown ? (
           <div className="dd-rise mt-4" aria-live="polite">
             <p className="mb-1.5 flex items-center justify-end gap-1.5 text-[12px] text-ink-3"><Docky mood="happy" size={18} still />Docky&apos;s draft · {labelText(picked.label)} · {shown.body.trim().split(/\s+/).length} words</p>
-            <p className="whitespace-pre-wrap rounded-2xl px-4 py-3 text-message text-ink shadow-[inset_0_0_0_1.5px_var(--dd-ink)]"><NumberedDraft body={shown.body} facts={facts} lit={lit} over={over} onPoint={point} onOver={setOver} /></p>
+            <p className="whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-message text-ink shadow-[inset_0_0_0_1.5px_var(--dd-ink)]"><NumberedDraft body={shown.body} facts={facts} lit={lit} over={over} onPoint={point} onOver={setOver} /></p>
             <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Change this preview">
               {TRY_CHIPS.map((chip) => <Chip key={chip} pressed={chips.includes(chip)} disabled={busy} onClick={() => steer(chip)}>{chipText(chip)}</Chip>)}
             </div>

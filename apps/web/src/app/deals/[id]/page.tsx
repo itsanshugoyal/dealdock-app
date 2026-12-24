@@ -114,7 +114,7 @@ function DealView({ dealId }: { dealId: string }) {
 
   const accounts = settings.data?.accounts ?? [];
   const creator = accounts.length > 1 ? accounts.find((item) => item.id === deal.igAccountId)?.handle ?? null : null;
-  const ctx: MoneyWordsContext = { now, timeZone: timezone, money, locale };
+  const ctx: MoneyWordsContext = { now, timeZone: timezone, money, locale, invoices: invoicesOn };
   const fact = moneyFactOf(deal, now, taxPercent);
   const pill = dealPill(deal, now);
   const position = dealPosition(deals.data, deal.id);

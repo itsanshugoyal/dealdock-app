@@ -93,7 +93,7 @@ export function MoneySection({ deal, fact, ctx, taxPercent, hint, onReminder, ma
         ) : (
           <div className="flex flex-col gap-3 px-[18px] py-4">
             <MoneyBar fact={fact} />
-            <p className="text-[13px] text-ink-2">{invoicesOn ? "Nothing is invoiced yet." : "Invoices are turned off. Paid or not is marked by you."}</p>
+            {(invoicesOn || !settled) && <p className="text-[13px] text-ink-2">{invoicesOn ? "Nothing is invoiced yet." : "Mark it paid when the money arrives."}</p>}
           </div>
         )}
         {!settled && (kinds.length > 0 || rows.length === 0) && (

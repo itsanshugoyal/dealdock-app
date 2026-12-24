@@ -42,7 +42,7 @@ export function pieceSteps(deal: DealDto, item: DealDeliverable, ctx: StepContex
   if (!isContentDeliverable(item)) {
     return finish([
       { id: "booked", label: "Booked", when: day(deal.agreedAt), done: true },
-      { id: "happens", label: "Happens", when: item.dueAt ? weekdayDateTime(item.dueAt, locale, ctx.timeZone).replace(/, 12 pm$/, "") : null, done: posted },
+      { id: "happens", label: "Happens", when: item.dueAt ? weekdayDateTime(item.dueAt, locale, ctx.timeZone) : null, done: posted },
       { id: "done", label: "Done", when: posted ? day(item.postedAt ?? item.dueAt) : "mark it done", done: posted },
     ]);
   }

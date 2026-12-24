@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EMPTY_DEAL_TERMS, type DealDto, type PublicRateCard } from "@dealdock/core";
+import { EMPTY_DEAL_TERMS, type DealDto, type OfferInput, type PublicRateCard } from "@dealdock/core";
 import * as db from "@dealdock/db";
 import { MOCK_INSIGHTS } from "@dealdock/messaging";
 import { buildServer } from "../src/index";
@@ -60,6 +60,15 @@ describe("add-on prices on offers", () => {
     for (const addOns of [{ usagePerMonthMinor: -1 }, { rushMinor: 1.5 }, { rawFootageMinor: "500" }]) {
       expect((await post("/offers", { name: "Reel", dealType: "brand", addOns })).statusCode, JSON.stringify(addOns)).toBe(400);
     }
+  });
+
+  it("accepts exactly what the Add an offer form sends, with no place in the list: the API puts it last", async () => {
+    const form: OfferInput = {
+      igAccountId: "ig_1", name: "Reel + stories", dealType: "brand", priceMinMinor: 45_000_00, priceMaxMinor: 60_000_00, link: null, details: "1 reel and 2 stories", availability: null,
+      addOns: { usagePerMonthMinor: null, partnershipAdsPerMonthMinor: null, exclusivityPerMonthMinor: 10_000_00, extraRevisionMinor: null, rushMinor: null, rawFootageMinor: null }, active: true,
+    };
+    expect((await post("/offers", form)).statusCode).toBe(201);
+    expect(vi.mocked(db.createOffer).mock.calls[0]![2]).toEqual(form);
   });
 
   it("are for brand offers only", async () => {

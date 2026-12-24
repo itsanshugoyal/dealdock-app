@@ -16,6 +16,14 @@ describe("draftNotes", () => {
     expect(notes[1]).toEqual({ tone: "used", text: "1 rule from Your voice" });
   });
 
+  it("says several missing prices once, with one way to set them", () => {
+    const facts = ["your usage-rights price per month", "your partnership-ads price per month", "your exclusivity price per month", "your base brand-deal rate"];
+    expect(draftNotes({ ...empty, missingFacts: [...facts, "your usual turnaround"] }, "Hi")).toEqual([
+      { tone: "missing", text: "No prices yet: usage rights, partnership ads, exclusivity +1 more", fix: { label: "Add prices", href: "/offers" } },
+      { tone: "missing", text: "No usual turnaround yet", fix: { label: "Add", href: "/voice" } },
+    ]);
+  });
+
   it("keeps 'check …' facts as things to confirm, with no fix link", () => {
     const [note] = draftNotes({ ...empty, missingFacts: ["check this brand doesn't compete with your exclusivity with @nykaa (until 3 Jan)."] }, "Hi");
     expect(note).toEqual({ tone: "check", text: "Check this brand doesn't compete with your exclusivity with @nykaa (until 3 Jan)" });

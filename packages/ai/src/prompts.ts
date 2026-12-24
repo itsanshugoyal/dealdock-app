@@ -315,9 +315,15 @@ function exclusivityWith(note: ExclusivityNote): string {
   return note.threadId ? `@${note.counterpartyHandle.replace(/^@/, "")}` : note.counterpartyName?.trim() || note.counterpartyHandle;
 }
 
+const PRICE_WORDS = /\b(?:price|fee|rate|cost|charge)s?\b/i;
+/** One per rate-card add-on (OFFER_ADD_ONS), as both the flags and a model name them. */
+const ADD_ON_TOPICS = [/\busage\b/i, /\b(?:partnership|paid)[- ]ads?\b|\bboost|\bwhite-?list/i, /\bexclusiv/i, /\brevision/i, /\brush\b/i, /\braw\b/i];
+
 /** Facts a reply flags for the creator however the model answers, plus the model's own, each once (first five). */
 export function mergeMissingFacts(flagged: readonly string[], fromModel: readonly string[]): string[] {
-  return [...new Set([...flagged, ...fromModel])].slice(0, 5);
+  // The model words an add-on's price its own way ("your paid ad usage fee"): once that add-on is flagged, it's the same gap.
+  const again = (fact: string) => PRICE_WORDS.test(fact) && flagged.some((known) => ADD_ON_TOPICS.some((topic) => topic.test(known) && topic.test(fact)));
+  return [...new Set([...flagged, ...fromModel.filter((fact) => !again(fact))])].slice(0, 5);
 }
 
 /** Extracted card with the creator's hand edits on top. */

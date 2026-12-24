@@ -1577,6 +1577,7 @@ function httpError(status: number, code: string, detail: string, fields?: unknow
   else if (status === 404) message = FRIENDLY_CODES[code] ?? "This isn't available. It may belong to another account or have been removed.";
   else if (status === 409) message = FRIENDLY_CODES[code] ?? (plain || "This action is no longer available. Refresh and try again.");
   else if (status === 429) message = FRIENDLY_CODES[code] ?? "DealDock is temporarily rate limited. Wait a moment, then try again.";
+  else if (status === 400) message = FRIENDLY_CODES[code] ?? (plain || "Something here wasn't accepted, so nothing was saved. Check what you filled in, then try again.");
   else message = FRIENDLY_CODES[code] ?? (plain || `DealDock could not complete that request (${status}).`);
   return Object.assign(new Error(message), { status, code: code || detail, ...(fields === undefined ? {} : { detail: fields }) });
 }

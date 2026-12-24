@@ -9,7 +9,7 @@ import { dayKey } from "../../lib/format";
 import { withoutErrors } from "../../lib/form-errors";
 import { errorMessage } from "../../lib/snapshot";
 import { runUndoable } from "../../lib/undo";
-import { appStore } from "../../lib/use-demo";
+import { appStore, useFeature } from "../../lib/use-demo";
 import { DockyMark } from "../docky";
 import { useLast } from "../sheet-parts";
 import { Button } from "../ui/button";
@@ -45,6 +45,7 @@ function dueOf(paying: MarkPaid): number {
  */
 export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkPaid | null; ctx: MoneyWordsContext; onClose: () => void; /** After an invoice is settled (not after a part payment), before the toast: Revenue holds the row pale green, then folds it. */ onPaid?: (invoiceId: string, paid: { at: string; short: boolean }) => void }) {
   const shown = useLast(paying);
+  const invoicesOn = useFeature("invoices");
   const today = dayKey(ctx.now, ctx.timeZone);
   const invoice = shown?.invoice ?? null;
   const remaining = shown ? dueOf(shown) : 0;
@@ -140,7 +141,7 @@ export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkP
       open={paying !== null}
       onClose={onClose}
       title={shown ? `Mark ${money(remaining)} paid?` : "Mark paid"}
-      description={shown ? <><bdi>{dealWith(shown.deal)}</bdi> · {invoice ? <><bdi>{invoice.number}</bdi>{invoice.kind !== "full" && ` · ${invoice.kind}`}</> : "no invoice"}</> : undefined}
+      description={shown ? <><bdi>{dealWith(shown.deal)}</bdi> · {invoice ? <><bdi>{invoice.number}</bdi>{invoice.kind !== "full" && ` · ${invoice.kind}`}</> : !invoicesOn ? shown.deal.title : "no invoice"}</> : undefined}
       placement="dialog"
       footer={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button variant="money" icon={CheckCheck} disabled={tooMuch} loading={busy} loadingLabel="Saving…" onClick={() => void submit()}>{label}</Button></>}
     >
@@ -172,7 +173,7 @@ export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkP
               />
             )}
           </div>
-          {check.kind === "match" && <Sum tone="good">{check.text}. {invoice ? `${money(revenueMinor)} goes into ${intoMonth}.` : "It's recorded as a sale; no invoice is made."}</Sum>}
+          {check.kind === "match" && <Sum tone="good">{check.text}. {invoice ? `${money(revenueMinor)} goes into ${intoMonth}.` : !invoicesOn ? `It's recorded as a sale in ${intoMonth}.` : "It's recorded as a sale; no invoice is made."}</Sum>}
           {check.kind === "short" && (
             <>
               <Sum tone="short">{invoice ? `${check.text}.` : `${money(gross)} arrived, ${money(check.shortMinor)} less than the fee. Mark paid closes the deal, and only what arrived counts in ${intoMonth}.`}</Sum>

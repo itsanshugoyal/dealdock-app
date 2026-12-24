@@ -76,7 +76,7 @@ function formFor(thread: DemoThread | undefined, deal: DealDto | null | undefine
     creator,
     title,
     amount: moneyFieldText(deal ? deal.amountMinor : thread?.dealSignal?.suggestedAmountMinor),
-    dealType: deal?.dealType ?? thread?.dealSignal?.suggestedDealType ?? dealTypeForLabel(thread?.topLabel),
+    dealType: deal?.dealType ?? thread?.dealSignal?.suggestedDealType ?? (thread ? dealTypeForLabel(thread.topLabel) : "brand"),
     paid: !deal && PAID_PHRASE.test(thread?.dealSignal?.phrase ?? ""),
     tds: "",
     due: day(deal?.dueAt),
@@ -359,7 +359,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
         const subject = thread ? { threadId: thread.id } : { igAccountId: form.creator, ...who! };
         await appStore.createDeal({ ...subject, title: form.title.trim(), dealType: form.dealType, amountMinor, terms, dueAt, ...paid, idempotencyKey: idempotency.current, ...(reported ? { leadEventId: reported.id } : {}) });
         const pieces = deliverables.length;
-        toast(form.paid ? `Deal recorded. ${amount} is in your revenue now.` : `Deal recorded${pieces ? ` · ${pieces} ${pieces === 1 ? "piece" : "pieces"}` : ""}. ${amount} is owed to you.`, { tone: "success" });
+        toast(form.paid ? `Deal recorded. ${amount} is in your revenue now.` : `Deal recorded${pieces ? ` · ${pieces} ${pieces === 1 ? "piece" : "pieces"}` : ""} · ${amount}.`, { tone: "success" });
       }
       onClose();
     } catch (failure) {

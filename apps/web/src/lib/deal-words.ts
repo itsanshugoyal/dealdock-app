@@ -23,10 +23,10 @@ export function weekdayDate(at: string | number, locale: string, timeZone: strin
   return formatDate(at, locale, timeZone, { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
 }
 
-/** "Sat 19 Dec, 6 pm". */
+/** "Sat 19 Dec, 6 pm". A day picked without a time is kept as noon, so noon reads as the day alone: never a time nobody chose. */
 export function weekdayDateTime(at: string | number, locale: string, timeZone: string): string {
   const time = formatDate(at, locale, timeZone, { hour: "numeric", minute: "2-digit" }).replace(":00", "").toLowerCase();
-  return `${weekdayDate(at, locale, timeZone)}, ${time}`;
+  return /^12\s?(?:pm)?$/.test(time) ? weekdayDate(at, locale, timeZone) : `${weekdayDate(at, locale, timeZone)}, ${time}`;
 }
 
 /** What a date chip says: "before Sat 19", "by Fri 18", "on Mon 21", "6 days late". */
@@ -87,6 +87,8 @@ export interface MoneyWordsContext {
   timeZone: string;
   money: MoneyContext;
   locale?: string;
+  /** Flag invoices. Off: the words never mention an invoice. */
+  invoices?: boolean;
 }
 
 const rupees = (minor: number, ctx: MoneyWordsContext) => formatMoneyExact(minor, ctx.money);
@@ -128,7 +130,7 @@ export function moneySentence(fact: DealMoneyFact, deal: DealDto, ctx: MoneyWord
   if (fact.state === "paid") return [{ text: rupees(fact.paidMinor, ctx), tone: "money" }, plain(` is paid in full. ${moneyLineWords(fact, deal, ctx)}.`)];
   const paid: MoneySentencePart[] = fact.paidMinor > 0 ? [{ text: rupees(fact.paidMinor, ctx), tone: "money" }, plain(` of ${rupees(fact.totalMinor, ctx)} is paid. `)] : [plain(`Nothing of ${rupees(fact.totalMinor, ctx)} is paid yet. `)];
   const guess = looksPaid ? ", and Docky thinks it arrived" : "";
-  if (fact.state === "nothing_invoiced") return [...paid, plain("The "), strong(fact.notInvoicedMinor), plain(" left isn\u2019t invoiced yet.")];
+  if (fact.state === "nothing_invoiced") return [...paid, plain("The "), strong(fact.notInvoicedMinor), plain(ctx.invoices === false ? " left isn\u2019t paid yet." : " left isn\u2019t invoiced yet.")];
   const due = fact.nextDue?.dueAt ?? null;
   if (fact.state === "late") {
     const days = due ? Math.max(1, -daysFrom(due, ctx.now, ctx.timeZone)) : 1;
@@ -144,7 +146,7 @@ export function moneyLineWords(fact: DealMoneyFact, deal: DealDto, ctx: MoneyWor
   const due = fact.nextDue?.dueAt ?? null;
   const dueDay = due ? weekdayDate(due, locale, ctx.timeZone) : null;
   switch (fact.state) {
-    case "no_fee": return "Gifted or barter · nothing to invoice";
+    case "no_fee": return ctx.invoices === false ? "Gifted or barter · no fee" : "Gifted or barter · nothing to invoice";
     case "paid": return `${rupees(fact.bankMinor, ctx)} reached you${fact.tdsMinor > 0 ? ` · ${rupees(fact.tdsMinor, ctx)} TDS held` : ""}`;
     case "cancelled": {
       if (fact.owedMinor > 0) {
@@ -153,7 +155,7 @@ export function moneyLineWords(fact: DealMoneyFact, deal: DealDto, ctx: MoneyWor
         return `${rupees(fact.owedMinor, ctx)} still owed on ${kept}${days ? ` · ${days} ${pluralize(days, "day")} late` : dueDay ? ` · due ${dueDay}` : ""}`;
       }
       const voided = (deal.invoices ?? []).filter((invoice) => invoice.status === "void");
-      return fact.voidedMinor > 0 ? `${rupees(fact.voidedMinor, ctx)} voided · ${voided.map((invoice) => invoice.number).join(", ")}` : "Nothing was invoiced";
+      return fact.voidedMinor > 0 ? `${rupees(fact.voidedMinor, ctx)} voided · ${voided.map((invoice) => invoice.number).join(", ")}` : ctx.invoices === false ? "Nothing was paid" : "Nothing was invoiced";
     }
     case "late": {
       const days = due ? Math.max(1, -daysFrom(due, ctx.now, ctx.timeZone)) : 1;
@@ -167,8 +169,9 @@ export function moneyLineWords(fact: DealMoneyFact, deal: DealDto, ctx: MoneyWor
     case "nothing_invoiced": {
       if (fact.paidMinor > 0) return `Balance ${rupees(fact.notInvoicedMinor, ctx)} after ${afterWords(deal)}`;
       const advance = deal.terms.advancePercent;
-      if (advance) return `Advance ${rupees(Math.round((fact.notInvoicedMinor * advance) / 100), ctx)} not invoiced yet`;
-      return `${rupees(fact.notInvoicedMinor, ctx)} not invoiced yet`;
+      const waiting = ctx.invoices === false ? "not paid yet" : "not invoiced yet";
+      if (advance) return `Advance ${rupees(Math.round((fact.notInvoicedMinor * advance) / 100), ctx)} ${waiting}`;
+      return `${rupees(fact.notInvoicedMinor, ctx)} ${waiting}`;
     }
   }
 }
@@ -256,7 +259,7 @@ export function askAboutTerms(open: readonly OpenTerm[], deal: DealDto, contact:
   const pieces = deal.terms.deliverables.filter((item) => !item.done);
   const reels = pieces.length > 0 && pieces.every((item) => /\breels?\b/i.test(item.label));
   const next = pieces.find((item) => item.label.trim()) ?? deal.terms.deliverables[0];
-  const lead = next ? `Before ${next.label.replace(/^(?:1|one|a|an)\s+/i, "")} goes live` : "Before we go further";
+  const lead = next ? `Before ${next.label.replace(/^(?:1|one|a|an)\s+/i, "").replace(/^(?=(?:reel|story|post|carousel|video|short)$)/i, "the ").replace(/^the \w+$/i, (words) => words.toLowerCase())} goes live` : "Before we go further";
   const lines = open.map((id, index) => `${index + 1}. ${QUESTION[id].replace("{pieces}", reels ? "reels" : "pieces").replace("{piece}", reels ? "reel" : "piece").replace("{kind}", exclusivityKind(deal))}`);
   const hello = contact ? `Hi ${contact}!` : "Hi!";
   return `${hello} ${lead}, could we confirm ${open.length === 1 ? "one thing" : open.length === 2 ? "two things" : "three things"}?\n${lines.join("\n")}\nThanks!`;
@@ -474,18 +477,21 @@ export function totalsLine(deal: DealDto, fact: DealMoneyFact, ctx: MoneyWordsCo
   if (fact.paidMinor <= 0 && fact.revenueMinor <= 0) return null;
   const locale = ctx.locale ?? "en-IN";
   const payments = (deal.invoices ?? []).flatMap((invoice) => invoice.payments ?? []).sort((a, b) => Date.parse(a.paidAt) - Date.parse(b.paidAt));
-  const days = [...new Set(payments.map((payment) => weekdayDate(payment.paidAt, locale, ctx.timeZone)))];
+  // Paid without an invoice: the deal's own paid day is the only payment there is.
+  const paidDays = payments.length ? payments.map((payment) => payment.paidAt) : deal.paidAt ? [deal.paidAt] : [];
+  const days = [...new Set(paidDays.map((at) => weekdayDate(at, locale, ctx.timeZone)))];
   const month = (at: string) => new Intl.DateTimeFormat(locale, { month: "long", timeZone: ctx.timeZone }).format(new Date(at));
   const byMonth = new Map<string, number>();
   for (const payment of payments) byMonth.set(month(payment.paidAt), (byMonth.get(month(payment.paidAt)) ?? 0) + payment.revenueMinor);
   const months = [...byMonth.entries()];
   const fee = deal.amountMinor;
   const taxMinor = Math.max(0, fact.totalMinor - fee);
+  const heldPercent = fact.revenueMinor > 0 ? Math.round((fact.tdsMinor * 100) / fact.revenueMinor) : 0;
   return [
     { label: "Deal", minor: fact.totalMinor, sub: taxPercent > 0 && taxMinor > 0 ? `${rupees(fee, ctx)} fee + ${rupees(taxMinor, ctx)} GST` : taxPercent === 0 ? "No GST: you're not registered" : `${rupees(fee, ctx)} fee` },
-    { label: "TDS they held", minor: fact.tdsMinor, sub: fact.tdsMinor > 0 ? "10% · claim it when you file" : "None held" },
+    { label: "TDS they held", minor: fact.tdsMinor, sub: fact.tdsMinor > 0 ? `${heldPercent > 0 ? `${heldPercent}% · ` : ""}claim it when you file` : "None held" },
     { label: "Reached your bank", minor: fact.bankMinor, sub: days.length === 0 ? "Nothing yet" : days.length <= 2 ? days.join(" and ") : `${days[0]} to ${days.at(-1)}` },
-    { label: "Counted as revenue", minor: fact.revenueMinor, tone: "money", sub: months.length <= 1 ? `${months[0]?.[0] ?? month(new Date(ctx.now).toISOString())} · fee only` : months.map(([name, minor]) => `${name.slice(0, 3)} ${rupees(minor, ctx)}`).join(" · ") },
+    { label: "Counted as revenue", minor: fact.revenueMinor, tone: "money", sub: months.length <= 1 ? `${months[0]?.[0] ?? month(deal.paidAt ?? new Date(ctx.now).toISOString())} · fee only` : months.map(([name, minor]) => `${name.slice(0, 3)} ${rupees(minor, ctx)}`).join(" · ") },
   ];
 }
 

@@ -1481,7 +1481,8 @@ class DemoStore implements AppStoreApi {
 
   async loadOffers(): Promise<OfferDto[] | null> { return this.load("offers"); }
   async createOffer(input: OfferInput) {
-    const offer: OfferDto = { ...input, addOns: offerAddOns(input.addOns, input.dealType), id: `offer-${Date.now()}`, currencyCode: this.s.money.currency, updatedAt: new Date().toISOString() };
+    const last = Math.max(-1, ...this.s.offers.map((item) => item.sortOrder));
+    const offer: OfferDto = { ...input, sortOrder: input.sortOrder ?? last + 1, addOns: offerAddOns(input.addOns, input.dealType), id: `offer-${Date.now()}`, currencyCode: this.s.money.currency, updatedAt: new Date().toISOString() };
     this.s.offers.push(offer);
     this.audit("offer.created");
     this.emit();

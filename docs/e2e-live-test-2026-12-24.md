@@ -63,4 +63,16 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 18 | Docky's read | "Your reply asks" over things the reply didn't ask | "Still to ask" |
 | 19 | Record a deal, offers, prices, Mark paid | An error stayed in red after the field was filled in | It goes once the field changes; Save checks again |
 | 20 | Side panels | Focusing a lower field could slide the panel's own header off screen | Only the form scrolls |
+| 21 | Offers, Add an offer | Saving failed about nine times in ten: the page sent a made-up sort number above the API's limit | The API places new offers last; links must be https before they're sent |
+| 22 | Any sheet or dialog | An error showed behind the open sheet, and read "(400)" | It shows inside the sheet, in words |
+| 23 | Deal dates | A date picked without a time read "12 pm" | The date alone |
+| 24 | Deals with invoices off | "Invoices are turned off" and "invoice" wording for a feature the account doesn't have | No mention of invoices; paid deals say the day and the TDS rate held |
+| 25 | Today, Revenue | The two screens gave different paces for the month, and the chart's labels overlapped | One calculation; the labels move apart |
+| 26 | Deals, In talks | Counted "brands" where one brand had two conversations | Counts conversations |
+| 27 | Record a deal | With no conversation picked, the type started empty | Starts as a brand deal |
+| 28 | Approval link message | A long link ran out of its box | It wraps |
+| 29 | "Sounds like a yes" | "Deal?" at the end of an offer counted as a yes, and the next step was to record the deal | A question never counts |
+| 30 | Docky's read | Asked for the date again when it came one message earlier | What they said in the last 14 days, since the last recorded deal, carries over |
+| 31 | "Docky put in" | Five missing prices, some of them the same one in other words | Each once, in one line with one way to set them |
+| 32 | Settings, Your data | The deal and sale counts include deleted ones without saying so | It says so |
 

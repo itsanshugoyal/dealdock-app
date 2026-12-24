@@ -171,7 +171,7 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
         {inbound ? (
           <figure>
             <figcaption className="text-caption font-semibold text-ink-3">Their message</figcaption>
-            <blockquote className="mt-1 line-clamp-6 whitespace-pre-line rounded-2xl bg-inset px-3.5 py-2.5 text-[15px] text-ink">{inbound.text}</blockquote>
+            <blockquote className="mt-1 line-clamp-6 whitespace-pre-line break-words rounded-2xl bg-inset px-3.5 py-2.5 text-[15px] text-ink">{inbound.text}</blockquote>
           </figure>
         ) : <Skeleton className="h-16 rounded-2xl" />}
         {blocker ? (

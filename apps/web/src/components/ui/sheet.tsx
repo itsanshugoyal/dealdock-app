@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
-import { X } from "lucide-react";
+import { TriangleAlert, X } from "lucide-react";
 import { Button, IconButton } from "./button";
 import { cx } from "./cx";
+import { dismissToast, useSheetError } from "./toast";
 
 export interface SheetProps {
   open: boolean;
@@ -47,6 +48,7 @@ export function Sheet({ open, onClose, title, description, lead, chips, actions,
   const descriptionId = useId();
   const [mounted, setMounted] = useState(open);
   const [confirming, setConfirming] = useState(false);
+  const failure = useSheetError(open);
 
   useEffect(() => {
     const node = dialog.current;
@@ -146,6 +148,15 @@ export function Sheet({ open, onClose, title, description, lead, chips, actions,
           )}
           {/* relative: a switch's hidden input stays inside the part that scrolls, or focusing it would scroll the header away. */}
           <div data-sheet-body className={cx("relative min-h-0 flex-1 overflow-y-auto px-4 pb-4 md:px-5", placement === "drawer" || placement === "side" ? "pt-4" : "pt-2")}>{children}</div>
+          <div role="alert">
+            {failure && (
+              <div key={failure.id} className="flex items-center gap-2.5 border-t border-hairline bg-danger-tint px-4 py-2 text-[13.5px] text-ink md:px-5">
+                <TriangleAlert aria-hidden size={16} className="shrink-0 text-danger" />
+                <p className="min-w-0 flex-1">{failure.message}</p>
+                <IconButton size="sm" label="Dismiss" icon={X} onClick={() => dismissToast(failure.id)} />
+              </div>
+            )}
+          </div>
           {footer && (
             <div className="dd-sheet-foot flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-hairline bg-inset/40 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] md:px-5">
               {footer}

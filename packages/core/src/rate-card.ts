@@ -18,7 +18,7 @@ export const OFFER_ADD_ONS = [
     asked: /(?<![\p{L}])(?:white-?list\w*|partnership ads?|spark ads?|boost(?:ing|ed)?|dark posts?|paid ads?|ad rights|run (?:it |this |them )?(?:as|in) (?:an )?ads?|ads? (?:from|on|through) your (?:handle|account|page))(?![\p{L}])/iu },
   { key: "exclusivityPerMonthMinor", label: "Exclusivity", unit: "per month", hint: "Typical: 15–50% of your fee for 30 days, more for longer.", percent: [15, 50],
     missing: "your exclusivity price per month",
-    asked: /(?<![\p{L}])(?:exclusiv\w*|non-?compete)(?![\p{L}])/iu },
+    asked: /(?<![\p{L}])(?:exclusiv\w*|non-?compete|(?:can(?:'|’)?t|cannot|can not|don(?:'|’)?t|do not|won(?:'|’)?t|not(?: to)?|no) (?:work|collab(?:orate)?|partner|post|promote)(?:ing)?(?: with| for)? (?:any )?other (?:[\p{L}-]+ ){0,3}brands?)(?![\p{L}])/iu },
   { key: "extraRevisionMinor", label: "Extra revision round", unit: null, hint: "Typical: 10–25% of your fee per round.", percent: [10, 25],
     missing: "your price for an extra revision round",
     asked: /(?<![\p{L}])(?:extra|additional|another|more|one more|third|second) (?:round of |rounds of )?(?:revisions?|edits?|changes)(?![\p{L}])|(?<![\p{L}])revision rounds?(?![\p{L}])/iu },

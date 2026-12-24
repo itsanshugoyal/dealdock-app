@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Check, Info, TriangleAlert, Undo2, X } from "lucide-react";
 import { useShortcut } from "../../lib/keyboard";
 import { errorMessage } from "../../lib/snapshot";
@@ -13,26 +13,52 @@ import { cx } from "./cx";
  * focus, never repeat text already shown in a page status region.
  * Info/success are polite and leave after 4 s; errors are alerts that stay
  * until dismissed. Undo windows from lib/undo show first, as an UndoToast.
+ * An error raised while a sheet is open belongs to that sheet: it shows inside it (useSheetError), because a modal
+ * dialog covers the page and makes anything outside it, this toast included, unreachable.
  */
 export type ToastTone = "info" | "success" | "error";
 export interface ToastOptions { tone?: ToastTone; action?: { label: string; onClick: () => void } }
-interface ToastItem extends Required<Pick<ToastOptions, "tone">> { id: number; message: string; action?: ToastOptions["action"] }
+interface ToastItem extends Required<Pick<ToastOptions, "tone">> { id: number; message: string; action?: ToastOptions["action"]; /** The open sheet it was raised in. */ sheet?: object }
 
 let queue: ToastItem[] = [];
 let nextId = 0;
+/** Open sheets, the topmost last. */
+let sheets: object[] = [];
 const listeners = new Set<() => void>();
 const publish = () => listeners.forEach((listener) => listener());
 
 /** Shows a toast; returns its id (for dismissToast). */
 export function toast(message: string, options: ToastOptions = {}): number {
   const item: ToastItem = { id: ++nextId, message, tone: options.tone ?? "info", action: options.action };
-  queue = [...queue, item];
+  if (item.tone === "error") item.sheet = sheets.at(-1);
+  // A second try in the same sheet replaces what the first one said.
+  queue = [...(item.sheet ? queue.filter((other) => other.sheet !== item.sheet) : queue), item];
   publish();
   return item.id;
 }
 export function dismissToast(id: number) {
   queue = queue.filter((item) => item.id !== id);
   publish();
+}
+
+/** From here until the returned function runs, errors belong to this sheet; its own leave with it. */
+export function openSheet(key: object): () => void {
+  sheets = [...sheets, key];
+  return () => {
+    sheets = sheets.filter((item) => item !== key);
+    if (sheetError(key)) { queue = queue.filter((item) => item.sheet !== key); publish(); }
+  };
+}
+/** The error raised in this sheet while it is open. */
+export function sheetError(key: object): { id: number; message: string } | null {
+  return queue.find((item) => item.sheet === key) ?? null;
+}
+/** For the sheet itself: owns the errors raised while it is open, and returns the one to show. */
+export function useSheetError(open: boolean): { id: number; message: string } | null {
+  const sheet = useRef<object>({});
+  useSyncExternalStore(subscribe, () => queue, () => EMPTY);
+  useEffect(() => (open ? openSheet(sheet.current) : undefined), [open]);
+  return open ? sheetError(sheet.current) : null;
 }
 
 /**
@@ -64,7 +90,7 @@ export function Toaster() {
   const items = useSyncExternalStore(subscribe, () => queue, () => EMPTY);
   const pending = usePendingActions();
   const undo = [...pending].reverse().find((action) => action.toast);
-  const head = undo ? null : items[0];
+  const head = undo ? null : items.find((item) => !item.sheet);
 
   useEffect(() => {
     if (!head || head.tone === "error") return;

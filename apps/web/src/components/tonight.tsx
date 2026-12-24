@@ -467,7 +467,7 @@ function DraftAction({ threadId, now, purpose = null, dealId, autoWrite = false,
     return (
       <>
         {theirs && (
-          <p lang={textLang(theirs)} className="mt-3.5 line-clamp-3 whitespace-pre-line rounded-xl border-l-[3px] border-hairline bg-[color-mix(in_oklab,var(--dd-inset)_40%,var(--dd-surface))] px-3 py-2.5 text-[13px] leading-5 text-ink-2 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
+          <p lang={textLang(theirs)} className="mt-3.5 line-clamp-3 whitespace-pre-line break-words rounded-xl border-l-[3px] border-hairline bg-[color-mix(in_oklab,var(--dd-inset)_40%,var(--dd-surface))] px-3 py-2.5 text-[13px] leading-5 text-ink-2 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
             <span className="sr-only">{name} wrote: </span>{theirs}
           </p>
         )}
@@ -507,7 +507,7 @@ function DraftAction({ threadId, now, purpose = null, dealId, autoWrite = false,
           />
         </label>
       ) : (
-        <p lang={textLang(text)} className="mt-3.5 line-clamp-4 whitespace-pre-line rounded-xl border-l-[3px] border-docky bg-[color-mix(in_oklab,var(--dd-inset)_40%,var(--dd-surface))] px-3 py-2.5 text-[13px] leading-5 text-ink-2 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
+        <p lang={textLang(text)} className="mt-3.5 line-clamp-4 whitespace-pre-line break-words rounded-xl border-l-[3px] border-docky bg-[color-mix(in_oklab,var(--dd-inset)_40%,var(--dd-surface))] px-3 py-2.5 text-[13px] leading-5 text-ink-2 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
           <span className="sr-only">{purpose ? "Draft reminder" : "Draft reply"} to {name}: </span>{text}
         </p>
       )}

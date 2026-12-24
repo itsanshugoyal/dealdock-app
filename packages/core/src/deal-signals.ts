@@ -81,8 +81,8 @@ const SIGNALS: RegExp[] = [
   phrase(`पक्का|पक्की|कन्फर्म(?:्ड)?|आगे बढ़(?:ते|ें|िए)`),
 ];
 
-/** A bare "Deal!" / "ok deal 🤝" as the whole sentence (not "brand deal", "what's the deal"). */
-const BARE_DEAL = /^(?:(?:ok|okay|okk|cool|sure|perfect|fine|alright|haan|han|yes|yeah|yep|done)[^\p{L}\p{N}]+)?deal[^\p{L}\p{N}]*$/u;
+/** A bare "Deal!" / "ok deal 🤝" as the whole sentence (not "brand deal", "what's the deal", or an offer ending in "Deal?"). */
+const BARE_DEAL = /^(?:(?:ok|okay|okk|cool|sure|perfect|fine|alright|haan|han|yes|yeah|yep|done)[^\p{L}\p{N}]+)?deal[^\p{L}\p{N}?]*$/u;
 
 const NEGATION = new Set([
   "not", "no", "never", "nope", "yet", "pending", "almost", "nearly",

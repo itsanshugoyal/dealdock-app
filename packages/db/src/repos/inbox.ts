@@ -1,5 +1,5 @@
 import { Prisma, type ClassificationLabel, type LeadStage, type ThreadState } from "@prisma/client";
-import { checkScam, describeSharedContent, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, parseDealReadExtract, type Channel, type DealReadExtract } from "@dealdock/core";
+import { checkScam, describeSharedContent, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, parseDealReadExtract, readInConversation, type Channel, type DealReadExtract } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { minorUnitsToNumber } from "../money";
@@ -15,6 +15,8 @@ export type { InboxParticipant };
  * thread banner see the same window. The newest is the preview.
  */
 const RECENT_MESSAGES = DEAL_SIGNAL_LOOKBACK;
+/** Reads looked at per conversation: the newest and what they said just before it. */
+const RECENT_READS = 5;
 
 export interface InboxRow {
   threadId: string;
@@ -238,20 +240,21 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
     prisma.message.groupBy({ by: ["threadId"], where: { orgId, threadId: { in: ids }, contentType: "audio" } }),
     senderLedger(orgId, page),
     prisma.deal.groupBy({ by: ["threadId"], where: { orgId, threadId: { in: ids }, deletedAt: null }, _max: { agreedAt: true } }),
-    // Docky's read (flag dealRead): the newest inbound message with a stored read, as getThreadDetail picks it.
+    // Docky's read (flag dealRead): the newest inbound message with a stored read, as getThreadDetail picks it, and the few before it.
     query.withDealRead
-      ? prisma.$queryRaw<Array<{ threadId: string; dealRead: unknown; label: ClassificationLabel }>>`
-          SELECT r."threadId", r."dealRead", r."label"
+      ? prisma.$queryRaw<StoredRead[]>`
+          SELECT r."threadId", r."dealRead", r."label", r."sentAt"
           FROM unnest(${ids}::text[]) AS t("threadId")
           CROSS JOIN LATERAL (
-            SELECT m."threadId", c."dealRead", c."label"
+            SELECT m."threadId", c."dealRead", c."label", m."sentAt", m."id"
             FROM "Message" m
             JOIN "Classification" c ON c."messageId" = m."id"
             WHERE m."orgId" = ${orgId} AND m."threadId" = t."threadId" AND m."direction" = 'inbound'
               AND c."dealRead" IS NOT NULL AND jsonb_typeof(c."dealRead") = 'object'
             ORDER BY m."sentAt" DESC, m."id" DESC
-            LIMIT 1
-          ) r`
+            LIMIT ${RECENT_READS}::int
+          ) r
+          ORDER BY r."threadId", r."sentAt" DESC, r."id" DESC`
       : Promise.resolve([]),
   ]);
   if (!org) throw new DomainError("org_not_found", 404);
@@ -266,7 +269,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
   );
   const inboundBy = new Map(latestInbound.map((message) => [message.threadId, message]));
   const liveDraftBy = new Map(liveDrafts.map((row) => [row.threadId, row]));
-  const readBy = new Map(reads.map((row) => [row.threadId, row]));
+  const readsBy = groupByThread(reads);
   const withAudio = new Set(audio.map((row) => row.threadId));
   const classificationsBy = groupByThread(classifications.map((row) => ({ ...row, threadId: row.message.threadId })));
 
@@ -312,7 +315,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       scamReason: checkScam(inbound ? messageBody(inbound) : null).reason,
       leadStage: thread.leadStage,
       lastOutboundAt: thread.lastOutboundAt,
-      dealRead: storedRead(readBy.get(thread.id)),
+      dealRead: storedRead(readsBy.get(thread.id) ?? [], lastDealAt),
       draftMissingFacts: factList(liveDraftBy.get(thread.id)?.missingFacts),
       draftLeftToYou: liveDraftBy.get(thread.id)?.leftToYou === true,
     };
@@ -320,10 +323,14 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
   return { rows, nextCursor };
 }
 
-/** A stored read that still parses (an older shape is simply not shown, as in the thread detail). */
-function storedRead(row: { dealRead: unknown; label: ClassificationLabel } | undefined): InboxRow["dealRead"] {
-  const extract = row ? parseDealReadExtract(row.dealRead) : null;
-  return row && extract ? { extract, label: row.label } : null;
+interface StoredRead { threadId: string; dealRead: unknown; label: ClassificationLabel; sentAt: Date }
+
+/** A stored read that still parses, with what they said in the reads before it (an older shape is simply not shown, as in the thread detail). */
+function storedRead(rows: readonly StoredRead[], lastDealAt: Date | null): InboxRow["dealRead"] {
+  const newest = rows[0];
+  if (!newest || !parseDealReadExtract(newest.dealRead)) return null;
+  const extract = readInConversation(rows.flatMap((row) => { const read = parseDealReadExtract(row.dealRead); return read ? [{ extract: read, label: row.label, sentAt: row.sentAt }] : []; }), lastDealAt);
+  return extract ? { extract, label: newest.label } : null;
 }
 
 /** A draft context's missingFacts, read defensively: strings only, a bounded list. */

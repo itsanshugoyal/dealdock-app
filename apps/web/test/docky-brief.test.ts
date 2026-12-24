@@ -134,8 +134,8 @@ describe("Docky's sentence on Today", () => {
   });
 
   it("says what changed since the last visit, and earned money without a goal", () => {
-    expect(text(todayLine({ ...base, earned: { text: "₹3.02L", month: "December" }, since: ["3 new money messages", "₹75K paid"], plan: { count: 1, closesIn: "2 hours" } })))
-      .toBe("You've earned **₹3.02L** in December. Since your last visit: 3 new money messages, ₹75K paid. I've lined up one thing for tonight that closes in **2 hours**.");
+    expect(text(todayLine({ ...base, earned: { text: "₹3.02L", month: "December" }, since: ["3 new money messages", "₹75K reached you"], plan: { count: 1, closesIn: "2 hours" } })))
+      .toBe("You've earned **₹3.02L** in December. Since your last visit: 3 new money messages, ₹75K reached you. I've lined up one thing for tonight that closes in **2 hours**.");
   });
 
   it("is calm with nothing to do, and honest on a first visit", () => {

@@ -53,7 +53,7 @@ export function FiguresCard({ figures, deals, ctx, couldBe }: { figures: HomeFig
       </div>
       <div className={cell} data-testid="figure-talks">
         <p className={label}>In talks</p>
-        <p className={cx(value, "text-ink")}>{figures.inTalks} {figures.inTalks === 1 ? "brand" : "brands"}</p>
+        <p className={cx(value, "text-ink")}>{figures.inTalks} <span className="text-[15px] tracking-[-0.01em]">{figures.inTalks === 1 ? "conversation" : "conversations"}</span></p>
         {couldBe && couldBe.maxMinor > 0 && <p className={note}>could be <MoneyValue minor={couldBe.minMinor} maxMinor={couldBe.maxMinor} mode="range" /></p>}
       </div>
     </section>

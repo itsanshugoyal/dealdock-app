@@ -1,4 +1,4 @@
-import { normalizeOfferAddOns, type DealDto, type ExclusivityNote, type InvoiceDto } from "@dealdock/core";
+import { addOnsAsked, normalizeOfferAddOns, type DealDto, type ExclusivityNote, type InvoiceDto } from "@dealdock/core";
 import { describe, expect, it } from "vitest";
 import { mergeDealSuggestion, suggestDealHeuristically } from "../src/deal-suggestion";
 import { HeuristicPipeline } from "../src/heuristic-pipeline";
@@ -46,6 +46,16 @@ describe("add-on prices in drafts", () => {
 
   it("keeps the flags first when a model adds its own", () => {
     expect(mergeMissingFacts(["your usage-rights price per month"], ["your usage-rights price per month", "the shoot date"])).toEqual(["your usage-rights price per month", "the shoot date"]);
+  });
+
+  it("doesn't list one add-on twice when the model words its price another way", () => {
+    expect(mergeMissingFacts(["your usage-rights price per month", "your exclusivity price per month"], ["your paid ad usage fee", "your exclusivity fee", "your base brand-deal rate", "your usual usage terms"]))
+      .toEqual(["your usage-rights price per month", "your exclusivity price per month", "your base brand-deal rate", "your usual usage terms"]);
+  });
+
+  it("hears exclusivity without the word", () => {
+    expect(addOnsAsked("you can't work with any other skincare brand for 3 months")).toEqual(["exclusivityPerMonthMinor"]);
+    expect(addOnsAsked("we work with other brands too")).toEqual([]);
   });
 });
 

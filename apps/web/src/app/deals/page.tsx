@@ -94,7 +94,7 @@ function DealsHome() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }, [pathname, router, search]);
 
-  const ctx: MoneyWordsContext = useMemo(() => ({ now, timeZone: timezone, money, locale }), [now, timezone, money, locale]);
+  const ctx: MoneyWordsContext = useMemo(() => ({ now, timeZone: timezone, money, locale, invoices: invoicesOn }), [now, timezone, money, locale, invoicesOn]);
   const flags = useMemo(() => ({ invoices: invoicesOn, brandReview, timeZone: timezone }), [invoicesOn, brandReview, timezone]);
   const every = useMemo(() => deals.data ?? [], [deals.data]);
   const mine = useMemo(() => every.filter((deal) => !account || deal.igAccountId === account), [every, account]);

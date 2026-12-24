@@ -69,7 +69,7 @@ export const DEMO_POST_RESULTS: DeliverableMetrics = { views: 86_400, reach: 71_
 
 /** The other creators' own prices for the shared reel package, while a Creators preview is on. */
 export function demoCreatorOffers(now: number): OfferDto[] {
-  const base: Omit<OfferInput, "igAccountId" | "priceMinMinor" | "priceMaxMinor"> & Pick<OfferDto, "currencyCode" | "updatedAt"> = {
+  const base: Omit<OfferInput, "igAccountId" | "priceMinMinor" | "priceMaxMinor" | "sortOrder"> & Pick<OfferDto, "currencyCode" | "updatedAt" | "sortOrder"> = {
     name: "Reel + 2 stories", dealType: "brand", link: null, details: "Usage rights +30%.", availability: null, active: true, sortOrder: 0, currencyCode: "INR", updatedAt: new Date(now - 3 * DAY).toISOString(),
   };
   return [

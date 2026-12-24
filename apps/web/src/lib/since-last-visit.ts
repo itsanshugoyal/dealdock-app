@@ -10,7 +10,7 @@ import type { DemoThread } from "./types";
 export interface SinceLastVisit {
   /** Money conversations with a new message from the other side. */
   messages: number;
-  /** Money that arrived (what was received, before any TDS), and on how many payments. */
+  /** Money that reached the bank (without any TDS the brand held, so less than the fee it counts as), and on how many payments. */
   paidMinor: number;
   payments: number;
   /** Drafts a brand approved on their review link. */

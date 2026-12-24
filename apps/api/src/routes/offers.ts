@@ -39,7 +39,7 @@ const OfferFields = z.object({
   // Brand offers only; the repository refuses prices on any other type.
   addOns: OfferAddOnsSchema.nullable().transform((value) => normalizeOfferAddOns(value)),
   active: z.boolean(),
-  sortOrder: z.number().int().min(0).max(10_000),
+  sortOrder: z.number().int().min(0).max(100_000),
 });
 
 // Normalized add-ons are null when no price is set, so any object here carries a price.

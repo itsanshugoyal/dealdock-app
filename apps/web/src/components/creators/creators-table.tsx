@@ -7,6 +7,7 @@ import { ChevronRight, UserPlus } from "lucide-react";
 import { creatorHref, creatorLine, monthText, nextWords, replyNote, type CreatorView, type WordsContext } from "../../lib/creators";
 import { weekdayDay } from "../../lib/deal-words";
 import { pluralize } from "../../lib/format";
+import { useFeature } from "../../lib/use-demo";
 import { Button } from "../ui/button";
 import { cx } from "../ui/cx";
 import { MoneyValue } from "../ui/money-value";
@@ -18,9 +19,10 @@ const exact = (minor: number, className?: string) => <MoneyValue minor={minor} m
 
 /** What's owed, with the late part in amber, else when the next part is due. */
 export function OwedNote({ view, ctx }: { view: CreatorView; ctx: WordsContext }) {
+  const invoices = useFeature("invoices");
   if (view.owed.lateMinor > 0) return <span className="font-semibold text-waiting"><MoneyValue minor={view.owed.lateMinor} mode="exact" /> late</span>;
   if (view.owed.next) return <>Next due {weekdayDay(view.owed.next.at, ctx.locale, ctx.timeZone)}</>;
-  if (view.owed.agreedMinor > 0) return <><MoneyValue minor={view.owed.agreedMinor} mode="exact" /> agreed, not invoiced</>;
+  if (view.owed.agreedMinor > 0) return <><MoneyValue minor={view.owed.agreedMinor} mode="exact" /> agreed, {invoices ? "not invoiced" : "not paid yet"}</>;
   return <>{view.openDeals.length ? "Nothing to pay" : "No open deals"}</>;
 }
 

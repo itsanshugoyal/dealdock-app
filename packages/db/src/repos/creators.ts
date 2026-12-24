@@ -1,6 +1,6 @@
 import {
   askFrom, audienceMissing, BrandPageSchema, creatorNumbers, CREATOR_NOTE_MAX, dayIn, DomainError, exclusivitiesAgainst, hasPaymentDetails, isQuestion, offersForCreator,
-  parseBrandPage, parseDealReadExtract, parseInstagramProfile, parseKnowledge, termsMissing, TIER_LIMITS,
+  parseBrandPage, parseDealReadExtract, parseInstagramProfile, parseKnowledge, READ_CARRY_DAYS, termsMissing, TIER_LIMITS,
   type BrandPage, type BrandPageResponse, type CreatorAsk, type CreatorNoteDto, type CreatorPatch, type CreatorPerson, type CreatorQuestion, type CreatorsResponse, type CreatorSummary, type PaymentDetails,
 } from "@dealdock/core";
 import type { Prisma } from "@prisma/client";
@@ -137,7 +137,7 @@ function openConversations(orgId: OrgId, withReads: boolean) {
       messages: {
         where: { direction: "inbound", classification: { is: { label: "brand_deal" } } },
         orderBy: [{ sentAt: "desc" }, { id: "desc" }],
-        take: withReads ? 1 : 0,
+        take: withReads ? 5 : 0,
         select: { text: true, transcript: true, sentAt: true, classification: { select: { dealRead: true } } },
       },
       deals: { where: { deletedAt: null, stage: { not: "cancelled" } }, orderBy: { agreedAt: "desc" }, take: 1, select: { agreedAt: true } },
@@ -154,12 +154,17 @@ function questionsOf(thread: Conversation): CreatorQuestion[] {
   return facts.map((fact) => ({ threadId: thread.id, handle: thread.participantHandle, name: thread.participantName, fact: fact.trim(), askedAt: thread.lastInboundAt!.toISOString() }));
 }
 
-/** The days a brand asks for, until a deal is recorded for them. */
+/** The days a brand asks for, until a deal is recorded for them: from its newest message that names any, no older than the ask itself (READ_CARRY_DAYS). */
 function askOf(thread: Conversation, exclusivities: Parameters<typeof askFrom>[0]["exclusivities"], timeZone: string): CreatorAsk | null {
-  const message = thread.messages[0];
-  const read = message ? parseDealReadExtract(message.classification?.dealRead) : null;
-  if (!message || !read || (thread.deals[0] && thread.deals[0].agreedAt >= message.sentAt)) return null;
-  return askFrom({ threadId: thread.id, handle: thread.participantHandle, name: thread.participantName, read, text: messageBody(message), askedAt: message.sentAt, exclusivities, timeZone });
+  const newest = thread.messages[0];
+  for (const message of thread.messages) {
+    if (thread.deals[0] && thread.deals[0].agreedAt >= message.sentAt) return null;
+    if (newest!.sentAt.getTime() - message.sentAt.getTime() > READ_CARRY_DAYS * 86_400_000) return null;
+    const read = parseDealReadExtract(message.classification?.dealRead);
+    const ask = read && askFrom({ threadId: thread.id, handle: thread.participantHandle, name: thread.participantName, read, text: messageBody(message), askedAt: message.sentAt, exclusivities, timeZone });
+    if (ask) return ask;
+  }
+  return null;
 }
 
 /** The goal, who looks after them and who covers. Seats must be this workspace's; what isn't sent stays. */

@@ -20,6 +20,14 @@ export function namesPrice(text: string): boolean {
 
 const PRICE = /\b(price|fee|rate|cost)\b/i;
 const MAX_USED = 3;
+const MAX_PRICES = 3;
+
+/** What a missing price is for: "No usage-rights price per month yet" → "usage rights", "No price for a reel yet" → "a reel". */
+function pricedThing(note: string): string | null {
+  const fact = note.replace(/^No /, "").replace(/ yet$/, "");
+  const name = /^(?:price|fee|rate|cost) for (.+)$/i.exec(fact)?.[1] ?? /^(.+?)[ -](?:price|fee|rate|cost)(?: per \w+)?$/i.exec(fact)?.[1];
+  return name ? name.replace(/(?<=\p{L})-(?=\p{L})/gu, " ") : null;
+}
 
 export function draftNotes(
   context: DraftContextSummary | null | undefined,
@@ -44,6 +52,15 @@ export function draftNotes(
       fix: PRICE.test(clean) ? { label: "Add price", href: `/offers${scope}` } : aboutYou ? { label: "Add it", href: `/about-you${scope}#${aboutSection(clean)}` } : { label: "Add", href: `/voice${scope}` },
     };
   });
+
+  // Several prices missing are one job, on one page: say them once, with one way there.
+  const prices = gaps.filter((note) => note.fix?.label === "Add price");
+  const named = prices.map((note) => pricedThing(note.text));
+  if (prices.length > 1 && named.every((name) => name !== null)) {
+    const shown = named.slice(0, MAX_PRICES).join(", ");
+    gaps.splice(0, gaps.length, ...gaps.filter((note) => !prices.includes(note)));
+    gaps.unshift({ tone: "missing", text: `No prices yet: ${shown}${named.length > MAX_PRICES ? ` +${named.length - MAX_PRICES} more` : ""}`, fix: { label: "Add prices", href: prices[0]!.fix!.href } });
+  }
 
   const used: DraftNote[] = [];
   for (const question of context.knowledge ?? []) used.push({ tone: "used", text: `Your answer to “${question.replace(/[?.\s]+$/, "")}?”` });

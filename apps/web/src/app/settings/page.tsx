@@ -1048,7 +1048,7 @@ function DataSection() {
   };
 
   return (
-    <Group id="data" title="Your data" description="Everything DealDock keeps, and how to take it with you.">
+    <Group id="data" title="Your data" description="Everything DealDock keeps, deleted sales and deals included, and how to take it with you.">
       {requested && (
         <div className="flex flex-wrap items-center gap-3 border-b border-hairline bg-danger-tint px-4 py-3 md:px-5">
           <AlertTriangle aria-hidden size={18} className="shrink-0 text-danger" />

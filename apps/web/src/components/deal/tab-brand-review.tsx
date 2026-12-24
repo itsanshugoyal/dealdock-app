@@ -26,6 +26,8 @@ export function TabBrandReview({ deal, item, now, ctx, onTab }: { deal: DealDto;
   const on = useFeature("brandReview");
   const locale = ctx.locale ?? "en-IN";
   const who = contactNameOf(deal) ?? "the brand";
+  /** The same, to start a sentence with. */
+  const Who = contactNameOf(deal) ?? "The brand";
   const name = deliverableName(item.label);
   const [sharing, setSharing] = useState<number | null>(null);
   const [anyway, setAnyway] = useState(false);
@@ -83,7 +85,7 @@ export function TabBrandReview({ deal, item, now, ctx, onTab }: { deal: DealDto;
             <Button variant="primary" icon={Link2} onClick={() => setSharing(state === "expired" ? link!.round + 1 : 1)}>{state === "expired" ? "Make a new link" : "Paste a link"}</Button>
             <BrandApprovedButton deal={deal} item={item} />
           </div>
-          <p className="text-caption text-ink-3">{who} needs no account. Nothing is sent: you paste the link to them.</p>
+          <p className="text-caption text-ink-3">{Who} needs no account. Nothing is sent: you paste the link to them.</p>
         </div>
       );
     }
@@ -105,7 +107,7 @@ export function TabBrandReview({ deal, item, now, ctx, onTab }: { deal: DealDto;
           <ul aria-label="Every round, newest first">
             {links.map((entry, place) => {
               const open = place === 0 && state !== "changes";
-              const by = entry.decidedBy?.trim().split(/\s+/)[0] ?? who;
+              const by = entry.decidedBy?.trim().split(/\s+/)[0] ?? Who;
               return (
                 <li key={entry.id} className="grid grid-cols-[30px_minmax(0,1fr)] gap-2.5 border-t border-hairline px-3 py-2.5">
                   <span className={cx("flex h-[22px] items-center justify-center rounded-md text-[11.5px] font-bold", open ? "bg-review text-white" : "bg-inset text-ink-2")}>v{entry.round}</span>
@@ -147,7 +149,7 @@ export function TabBrandReview({ deal, item, now, ctx, onTab }: { deal: DealDto;
       {on && over && state === "changes" && !anyway && (
         <div className="rounded-xl bg-[color-mix(in_oklab,var(--dd-waiting-tint)_45%,var(--dd-surface))] px-4 py-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--dd-hero-waiting)_45%,transparent)]" data-testid="rounds-over">
           <p className="text-eyebrow uppercase text-waiting">When rounds run over</p>
-          <p className="mt-1 text-[14.5px] font-[650] text-ink">{who} asked for a {ordinal(used)} round on {name}</p>
+          <p className="mt-1 text-[14.5px] font-[650] text-ink">{Who} asked for a {ordinal(used)} round on {name}</p>
           <p className="mt-1 text-[13px] leading-5 text-ink-2">You agreed {included} {pluralize(included!, "round")}. Extra rounds are usually paid.</p>
           <p className="mt-2 rounded-xl bg-surface px-3 py-2 text-[14px] text-ink">“{extraRevisionNote(name, used, included!)}”</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">

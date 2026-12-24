@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDealRead, deliverablesText, formatCounts, parseDealReadExtract, priceHoldBack, quoteForRead, readMood, type DealReadExtract, type ExclusivityNote } from "../src";
+import { buildDealRead, deliverablesText, formatCounts, parseDealReadExtract, priceHoldBack, quoteForRead, readInConversation, readMood, type DealReadExtract, type ExclusivityNote } from "../src";
 
 const offer = (name: string, min: number, max: number | null, dealType = "brand", addOns: Record<string, number | null> | null = null) => ({ name, dealType, priceMinMinor: min, priceMaxMinor: max, addOns: addOns as never });
 const extract = (patch: Partial<DealReadExtract> = {}): DealReadExtract => ({
@@ -7,6 +7,37 @@ const extract = (patch: Partial<DealReadExtract> = {}): DealReadExtract => ({
 });
 const clash: ExclusivityNote = { dealId: "deal-1", threadId: "t-1", counterpartyHandle: "kesarandclay", counterpartyName: "Kesar & Clay", exclusivity: "No other skincare brands", endsAt: "2027-01-20T18:29:59.000Z" };
 const ctx = { messageId: "m1", modelVersion: "heuristic-fallback-1", generatedAt: "2026-12-13T10:00:00.000Z", label: "brand_deal" as const, offers: [], exclusivities: [] };
+
+describe("what they already said", () => {
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day));
+  const row = (day: number, patch: Partial<DealReadExtract>, label = "brand_deal") => ({ extract: extract(patch), label, sentAt: at(day) });
+  const first = row(24, { deliverables: [{ format: "reel", count: 1 }, { format: "story", count: 2 }], budgetMinor: 4_000_000, dates: [{ label: "Go-live", text: "15 January" }], missing: ["Usage rights and length", "Payment terms", "Exclusivity"] });
+  const second = row(24, { usage: "Paid ads, 6 months", exclusivity: "No other skincare brand, 3 months", missing: ["Deliverables", "Timeline", "Budget", "Payment terms"] });
+
+  it("isn't asked for again, and stays in the read", () => {
+    const read = readInConversation([second, first])!;
+    expect(read.missing).toEqual(["Payment terms"]);
+    expect(read).toMatchObject({ deliverables: first.extract.deliverables, budgetMinor: 4_000_000, usage: "Paid ads, 6 months", dates: [{ label: "Go-live", text: "15 January" }] });
+  });
+
+  it("the newest message wins where both say something", () => {
+    expect(readInConversation([row(25, { budgetMinor: 5_000_000 }), first])!.budgetMinor).toBe(5_000_000);
+  });
+
+  it("a day that depends on when it was written answers the question but isn't shown under a later message", () => {
+    const read = readInConversation([row(25, { missing: ["Timeline"] }), row(20, { dates: [{ label: "Go-live", text: "next week" }] })])!;
+    expect(read.missing).toEqual([]);
+    expect(read.dates).toEqual([]);
+  });
+
+  it("an older ask, another kind of message and a deal already recorded don't count", () => {
+    const ask = row(24, { missing: ["Timeline"] });
+    expect(readInConversation([ask, row(2, { dates: first.extract.dates })])!.missing).toEqual(["Timeline"]);
+    expect(readInConversation([ask, row(23, { dates: first.extract.dates }, "coaching_lead")])!.missing).toEqual(["Timeline"]);
+    expect(readInConversation([ask, row(22, { dates: first.extract.dates })], at(23))!.missing).toEqual(["Timeline"]);
+    expect(readInConversation([])).toBeNull();
+  });
+});
 
 describe("formats on a rate card", () => {
   it("counts each format, once when no count is written", () => {

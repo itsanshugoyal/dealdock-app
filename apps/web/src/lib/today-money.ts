@@ -123,7 +123,7 @@ export function chartMax(values: ReadonlyArray<number | null | undefined>): numb
   return top > 0 ? Math.ceil(top * 1.08) : 1;
 }
 
-/** Where this month would end at today's pace: what's earned, over the days gone, times the days in the month. */
+/** Where this month would end at today's pace: what's earned, over the days gone, times the days in the month. Revenue works it out the same way. */
 export function paceMinor(earnedMinor: number, series: Pick<MonthSeries, "days" | "today">): number {
   if (series.today <= 0) return 0;
   return Math.round((earnedMinor * series.days) / series.today);

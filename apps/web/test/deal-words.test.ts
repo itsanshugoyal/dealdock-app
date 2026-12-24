@@ -13,6 +13,9 @@ describe("date chips", () => {
     expect(dateChipWords(ist("2026-12-16", "08:00"), NOW, TZ, "late")).toBe("late today");
     expect(inDaysWords(ist("2026-12-19", "18:00"), NOW, TZ)).toBe("in 3 days");
     expect(weekdayDateTime(ist("2026-12-19", "18:00"), "en-IN", TZ)).toBe("Sat 19 Dec, 6 pm");
+    // A day picked without a time is kept as noon: no time is shown that nobody chose.
+    expect(weekdayDateTime(ist("2026-12-19", "12:00"), "en-IN", TZ)).toBe("Sat 19 Dec");
+    expect(weekdayDateTime(ist("2026-12-19", "00:00"), "en-IN", TZ)).toBe("Sat 19 Dec, 12 am");
   });
 });
 
@@ -70,6 +73,8 @@ describe("the money line", () => {
   it("says nothing invoiced yet (A1), a no-fee deal (A10) and a cancelled one (A9)", () => {
     const fresh = expo({ stage: "agreed", invoices: [], paidMinor: 0 });
     expect(line(fresh)).toBe("Advance ₹28,320 not invoiced yet");
+    // With invoices off, the words never mention one.
+    expect(moneyLineWords(dealMoneyFact(fresh, NOW, 18), fresh, { ...ctx, invoices: false })).toBe("Advance ₹28,320 not paid yet");
     expect(head(fresh)).toEqual({ amountMinor: 0, text: "₹0", of: "paid of ₹94,400" });
     const gifted = expo({ stage: "agreed", amountMinor: 0, invoices: [], paidMinor: 0 });
     expect(head(gifted).text).toBe("No fee");
@@ -230,6 +235,10 @@ describe("the totals line", () => {
       "Reached your bank: 2592000 (Tue 1 Dec)",
       "Counted as revenue: 2400000 (December · fee only)",
     ]);
+  });
+  it("says the day and the month a deal paid without an invoice was paid, and the TDS rate that was held", () => {
+    const deal = expo({ stage: "paid", invoices: [], amountMinor: 5_000_000, paidMinor: 5_000_000, paidAt: ist("2026-11-28"), receivedMinor: 4_900_000, tdsMinor: 100_000 });
+    expect(totalsLine(deal, dealMoneyFact(deal, NOW, 0), ctx, 0)!.map((cell) => cell.sub)).toEqual(["No GST: you're not registered", "2% · claim it when you file", "Sat 28 Nov", "November · fee only"]);
   });
   it("is left out until something is paid", () => {
     const deal = expo({ paidMinor: 0, invoices: [] });

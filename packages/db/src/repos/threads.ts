@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { checkScam, describeSharedContent, DomainError, findDealSignal, parseDealReadExtract, type DealReadExtract, type DraftContextSummary, type MessageAttachment, type SharedContent } from "@dealdock/core";
+import { checkScam, describeSharedContent, DomainError, findDealSignal, parseDealReadExtract, readInConversation, type DealReadExtract, type DraftContextSummary, type MessageAttachment, type SharedContent } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
@@ -120,8 +120,15 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
   const draft = thread.drafts[0];
   const latestInbound = thread.messages.filter((m) => m.direction === "inbound").at(-1);
   // Docky's read is of the newest inbound message that has one (the API decides whether to show it).
-  const readMessage = thread.messages.filter((m) => m.direction === "inbound" && m.classification?.dealRead != null).at(-1);
-  const readExtract = readMessage ? parseDealReadExtract(readMessage.classification!.dealRead) : null;
+  const readMessages = thread.messages.filter((m) => m.direction === "inbound" && m.classification?.dealRead != null).reverse();
+  const readMessage = readMessages[0];
+  // With what they said just before it, so a date given one message ago isn't asked for again.
+  const readExtract = readMessage && parseDealReadExtract(readMessage.classification!.dealRead)
+    ? readInConversation(
+        readMessages.flatMap((m) => { const extract = parseDealReadExtract(m.classification!.dealRead); return extract ? [{ extract, label: m.classification!.label, sentAt: m.sentAt }] : []; }),
+        deals.reduce<Date | null>((last, deal) => { const at = new Date(deal.agreedAt); return !last || at > last ? at : last; }, null),
+      )
+    : null;
   const dealRead: { messageId: string; extract: DealReadExtract; label: string; modelVersion: string; generatedAt: string } | null =
     readMessage && readExtract
       ? { messageId: readMessage.id, extract: readExtract, label: readMessage.classification!.label, modelVersion: readMessage.classification!.modelVersion, generatedAt: readMessage.classification!.createdAt.toISOString() }

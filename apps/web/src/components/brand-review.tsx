@@ -99,7 +99,7 @@ export function ReviewSheet({ deal, item, round, onClose }: { deal: DealDto; ite
     >
       {made ? (
         <div className="flex flex-col gap-3 pb-1">
-          <p className="rounded-2xl bg-inset px-4 py-3 text-[15px] text-ink" data-testid="review-message">{message}</p>
+          <p className="whitespace-pre-line break-words rounded-2xl bg-inset px-4 py-3 text-[15px] text-ink" data-testid="review-message">{message}</p>
           <p className="text-caption text-ink-3">DealDock doesn&apos;t send it. {deal.threadId ? "Paste it in your reply, or use Add approval link in the conversation." : "Paste it in your message to them."} When they answer, this deliverable moves on by itself.</p>
         </div>
       ) : (

@@ -162,14 +162,19 @@ function MonthChart({ series, monthShort, goalMinor, projectedMinor, foundMinor,
   const todayW = pill(todayText);
   const foundW = pill(foundText);
   // The Today label sits left of the point when the found marker rises from it, else above it; never on the dates below.
-  const todayX = Math.max(0, Math.min(w - todayW, found !== null ? tx - todayW - 10 : tx - todayW / 2));
-  const todayY = found !== null ? Math.min(ty - 13, h - 30) : Math.max(0, ty - 40);
   // The found chip sits right of its bar; left of it when that would cover "On pace for" or leave the chart.
   const paceText = projection ? `On pace for ${format(projection)}` : "";
   const paceLeft = projection ? x(days) - paceText.length * 6.2 : w;
   // Late in the month on a phone the label reaches back past today: it goes under the line there, clear of the found bar.
   const paceUnder = projection !== null && found !== null && paceLeft < tx + 8 && y(projection) - 12 > found - 8;
   const paceY = !projection ? 0 : paceUnder ? Math.min(h - 6, ty + 27) : y(projection) - 12;
+  // Above the point, the Today label would also cover "On pace for" when the two are close: then it goes left of the point, and further left if the line is that flat.
+  const covers = (left: number, top: number) => projection !== null && left + todayW > paceLeft - 6 && top < paceY + 4 && top + 26 > paceY - 12;
+  const above = { left: Math.max(0, Math.min(w - todayW, tx - todayW / 2)), top: Math.max(0, ty - 40) };
+  const beside = { left: Math.max(0, tx - todayW - 10), top: Math.min(ty - 13, h - 30) };
+  const useBeside = found !== null || covers(above.left, above.top);
+  const todayY = useBeside ? beside.top : above.top;
+  const todayX = !useBeside ? above.left : found === null && covers(beside.left, beside.top) ? Math.max(0, paceLeft - 8 - todayW) : beside.left;
   const foundTop = found !== null ? Math.max(0, found - 12) : 0;
   const hitsPace = projection !== null && tx + 10 + foundW > paceLeft - 6 && Math.abs(paceY - 5 - (foundTop + 11)) < 24;
   const foundLeft = found !== null && (tx + 10 + foundW > w || hitsPace);

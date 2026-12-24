@@ -159,7 +159,7 @@ function AskSheet({ deal, open, onClose }: { deal: DealDto; open: OpenTerm[]; on
             </li>
           ))}
         </ul>
-        {text && <p data-testid="ask-message" className="whitespace-pre-wrap rounded-xl bg-inset px-3 py-2.5 text-[13.5px] leading-5 text-ink">{text}</p>}
+        {text && <p data-testid="ask-message" className="whitespace-pre-wrap break-words rounded-xl bg-inset px-3 py-2.5 text-[13.5px] leading-5 text-ink">{text}</p>}
         {deal.threadId && <Link href={`/thread/${encodeURIComponent(deal.threadId)}`} className={buttonClasses({ variant: "ghost", className: "self-start" })}>Open the conversation</Link>}
       </div>
     </Sheet>

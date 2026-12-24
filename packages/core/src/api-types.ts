@@ -542,7 +542,8 @@ export interface OfferDto {
   sortOrder: number;
   updatedAt: string;
 }
-export type OfferInput = Omit<OfferDto, "id" | "currencyCode" | "updatedAt">;
+/** `sortOrder` is left out unless the creator reorders: the API puts a new offer last and keeps an edited one where it is. */
+export type OfferInput = Omit<OfferDto, "id" | "currencyCode" | "updatedAt" | "sortOrder"> & { sortOrder?: number };
 
 /** One active offer as a rate-card link shows it: no ids, nothing internal. */
 export type PublicRateCardOffer = Pick<OfferDto, "name" | "dealType" | "priceMinMinor" | "priceMaxMinor" | "details" | "link" | "availability"> & { addOns: OfferAddOns | null };
