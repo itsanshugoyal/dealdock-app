@@ -167,6 +167,28 @@ export function Conversation({ id }: { id: string }) {
     return () => { window.removeEventListener("scroll", onScroll, { capture: true }); window.removeEventListener("wheel", onWheel); };
   }, [id, ready]);
 
+  // The composer grows after the conversation has opened (a payment or a yes is spotted, the draft arrives): someone at the
+  // end would find their newest message under it, so the end stays in view. Someone reading further up stays where they are.
+  useEffect(() => {
+    const node = composerRef.current;
+    const end = endRef.current;
+    if (!ready || !node || !end) return;
+    let height = node.offsetHeight;
+    const observer = new ResizeObserver(() => {
+      const grown = node.offsetHeight - height;
+      height = node.offsetHeight;
+      if (grown <= 0 || readingRef.current) return;
+      let target: Element | null = end.parentElement;
+      while (target && !(target.scrollHeight > target.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(target).overflowY))) target = target.parentElement;
+      target ??= document.scrollingElement;
+      if (!target) return;
+      const below = target.scrollHeight - target.clientHeight - target.scrollTop;
+      if (below > 0 && below - grown <= 8) target.scrollTop += below;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [id, ready]);
+
   // Load the draft into the composer whenever a new draft (or version) arrives.
   const draft = thread?.draft ?? null;
   // An invoice's cover note sends that invoice's PDF with it (nothing of it shows while Invoices is off).

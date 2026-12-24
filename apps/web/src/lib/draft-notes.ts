@@ -29,6 +29,16 @@ function pricedThing(note: string): string | null {
   return name ? name.replace(/(?<=\p{L})-(?=\p{L})/gu, " ") : null;
 }
 
+const NOT_NAMES = new Set(["and", "the", "for", "with", "per", "plus", "pack", "package"]);
+
+/** The reply draws on this offer: it names a sum, or something the offer sells. An offer Docky was only given isn't one he put in. */
+function drawsOn(body: string, offer: string): boolean {
+  if (namesPrice(body)) return true;
+  const words = (value: string) => (value.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((word) => word.replace(/ies$/, "y").replace(/s$/, ""));
+  const said = new Set(words(body));
+  return words(offer).some((word) => !NOT_NAMES.has(word) && said.has(word));
+}
+
 export function draftNotes(
   context: DraftContextSummary | null | undefined,
   body: string,
@@ -64,7 +74,7 @@ export function draftNotes(
 
   const used: DraftNote[] = [];
   for (const question of context.knowledge ?? []) used.push({ tone: "used", text: `Your answer to “${question.replace(/[?.\s]+$/, "")}?”` });
-  for (const offer of context.offers) used.push({ tone: "used", text: `Your offer: ${offer.name}` });
+  for (const offer of context.offers) if (drawsOn(body, offer.name)) used.push({ tone: "used", text: `Your offer: ${offer.name}` });
   if ((rateCardUrl && body.includes(rateCardUrl)) || /\/rates\/[\w-]+/.test(body)) used.push({ tone: "used", text: "Your rate card link" });
   const plain = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const rules = keptRule ? context.rules.filter((rule) => plain(rule.text) !== plain(keptRule)).length : context.rules.length;

@@ -279,6 +279,29 @@ test.describe("the conversation, in the demo", () => {
     await expect(pill).toHaveCount(0);
     await expect(page.locator("[data-message-id]").filter({ hasText: "can you also do a story on Friday?" })).toBeInViewport();
   });
+
+  test("something spotted after the conversation opens doesn't cover their newest message", async ({ page }) => {
+    await page.setViewportSize({ width: 1036, height: 743 });
+    await page.goto("/thread/t-sale-16");
+    const ask = page.getByRole("button", { name: "Ask Docky for a draft" });
+    await expect(ask).toBeVisible({ timeout: 30_000 });
+    // How far their newest message reaches under the composer.
+    const covered = () => ask.evaluate((button) => {
+      const composer = button.closest(".sticky")!;
+      const last = [...document.querySelectorAll("[data-message-id]")].at(-1)!;
+      return Math.round(last.getBoundingClientRect().bottom - composer.getBoundingClientRect().top);
+    });
+    await page.waitForTimeout(1000);
+    await page.locator("[data-message-id]").last().hover();
+    await page.mouse.wheel(0, 5000);
+    await expect.poll(covered).toBeLessThanOrEqual(0);
+    await ask.evaluate((button) => {
+      const banner = document.createElement("div");
+      banner.style.height = "110px";
+      button.closest(".sticky")!.prepend(banner);
+    });
+    await expect.poll(covered).toBeLessThanOrEqual(0);
+  });
 });
 
 // Flags: each one's off state hides exactly its part, and with every optional flag off the Inbox is still whole (02 · B1).

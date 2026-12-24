@@ -41,8 +41,15 @@ describe("draftNotes", () => {
       rules: [{ id: "r1", text: "a" }, { id: "r2", text: "b" }],
       exemplars: [{ messageId: "m1", text: "x", inboundText: null }],
     };
-    const notes = draftNotes(context, "My rates: https://app.example/rates/abc123", { rateCardUrl: "https://app.example/rates/abc123" });
+    const notes = draftNotes(context, "My reel rates: https://app.example/rates/abc123", { rateCardUrl: "https://app.example/rates/abc123" });
     expect(notes.map((note) => note.text)).toEqual(["Your offer: Reel + 3 Stories", "Your rate card link", "2 rules from Your voice"]);
+  });
+
+  it("doesn't name an offer the reply doesn't draw on", () => {
+    const context = { ...empty, offers: [{ id: "o1", name: "Reel + stories" }] };
+    expect(draftNotes(context, "1:1 coaching ka charge aur start date check karke batate hain.")).toEqual([]);
+    expect(draftNotes(context, "Happy to do a story on Friday.").map((note) => note.text)).toEqual(["Your offer: Reel + stories"]);
+    expect(draftNotes(context, "It's ₹45,000 for that.").map((note) => note.text)).toEqual(["Your offer: Reel + stories"]);
   });
 
   it("doesn't count again the rule the composer's header names; the others count as more", () => {
