@@ -112,7 +112,13 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
   const shown = Boolean(view) && (status === "ready" || Boolean(thread));
   useEffect(() => { if (shown) heading.current?.focus(); }, [shown]);
   const draft = thread?.draft ?? null;
-  useEffect(() => { if (draft && text === null) setText(draft.body); }, [draft, text]);
+  // Docky's words follow the newest draft; the creator's own stay.
+  const loaded = useRef<string | null>(null);
+  useEffect(() => {
+    if (!draft) return;
+    if (text === null || text === loaded.current) setText(draft.body);
+    loaded.current = draft.body;
+  }, [draft, text]);
 
   const blocker = useMemo(() => {
     if (!view || !thread) return null;
@@ -126,12 +132,13 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
     if (!view || !text?.trim() || blocker) return;
     const finalText = text.trim();
     const handle = view.handle;
+    const approved = { draftId: draft?.id, seenInboundAt: view.lastInboundAt };
     const pending = runUndoable({
       kind: "send",
       // No conversation on screen to show the undo, so it is a toast here.
       toast: true,
       message: `Sending to ${atHandle(handle)}`,
-      commit: async () => { await appStore.send(view.id, finalText); },
+      commit: async () => { await appStore.send(view.id, finalText, approved); },
       onUndo: onUndone,
     });
     onSent(finalText);

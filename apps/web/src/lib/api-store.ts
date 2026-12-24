@@ -111,7 +111,7 @@ import type {
   RosterRow,
   RuleInput,
   SeatView,
-  SendResult,
+  SendOptions, SendResult,
   SettingsView,
   Slice,
   SliceKey,
@@ -384,6 +384,8 @@ export class ApiStore implements AppStoreApi {
       if (this.identity !== requestedFor) return;
       this.patch(next);
       this.markStale("deals", "paymentHints", "postSuggestions");
+      // The conversation on screen too: a list that moved on beside an old message and its old draft invites the wrong reply.
+      await Promise.all([...this.watched.keys()].map((threadId) => this.reloadDetail(threadId, true)));
     } catch { /* keep the last data on screen; the next tick tries again */ }
   }
 
@@ -651,8 +653,21 @@ export class ApiStore implements AppStoreApi {
   loadThread(threadId: string): Promise<DemoThread | null> {
     return this.loadDetail(threadId).then((loaded) => loaded?.thread ?? null);
   }
-  /** GET /threads/:id into `details`; never throws (the outcome lives in the slice). */
-  private loadDetail(threadId: string): Promise<{ raw: ThreadDetail; thread: DemoThread } | null> {
+  /** Conversations on screen, with how many places show each. */
+  private watched = new Map<string, number>();
+  watchThread(threadId: string): () => void {
+    this.watched.set(threadId, (this.watched.get(threadId) ?? 0) + 1);
+    let on = true;
+    return () => {
+      if (!on) return;
+      on = false;
+      const left = (this.watched.get(threadId) ?? 1) - 1;
+      if (left > 0) this.watched.set(threadId, left);
+      else this.watched.delete(threadId);
+    };
+  }
+  /** GET /threads/:id into `details`; never throws (the outcome lives in the slice). `quiet`: a failure keeps what is on screen. */
+  private loadDetail(threadId: string, quiet = false): Promise<{ raw: ThreadDetail; thread: DemoThread } | null> {
     const slot = `detail:${threadId}`;
     return this.dedupe(`${slot}|`, async () => {
       if (!this.identity) return null;
@@ -668,12 +683,13 @@ export class ApiStore implements AppStoreApi {
         if (this.identity !== requestedFor || landing === "drop") return null;
         if (landing === "again") {
           this.forget(slot);
-          return this.loadDetail(threadId);
+          return this.loadDetail(threadId, quiet);
         }
         this.setDetail(threadId, ready(thread));
         return { raw, thread };
       } catch (error) {
-        if (this.identity === requestedFor && this.landing(slot, seq) !== "drop") this.setDetail(threadId, failed(this.snapshot.details[threadId] ?? IDLE, errorMessage(error), errorStatus(error)));
+        const kept = quiet && Boolean(this.snapshot.details[threadId]?.data);
+        if (!kept && this.identity === requestedFor && this.landing(slot, seq) !== "drop") this.setDetail(threadId, failed(this.snapshot.details[threadId] ?? IDLE, errorMessage(error), errorStatus(error)));
         return null;
       }
     });
@@ -682,10 +698,10 @@ export class ApiStore implements AppStoreApi {
     this.patch({ details: { ...this.snapshot.details, [threadId]: slice } });
   }
   /** After a write to a conversation that is open: reload it with a request of its own and file its row to match. */
-  private async reloadDetail(threadId: string) {
+  private async reloadDetail(threadId: string, quiet = false) {
     if (!this.snapshot.details[threadId]) return;
     this.forget(`detail:${threadId}`);
-    const loaded = await this.loadDetail(threadId);
+    const loaded = await this.loadDetail(threadId, quiet);
     if (loaded) this.syncRow(loaded.raw);
   }
   private patchDetail(threadId: string, update: (thread: DemoThread) => DemoThread) {
@@ -714,9 +730,9 @@ export class ApiStore implements AppStoreApi {
     this.patchDetail(threadId, (thread) => ({ ...thread, draft }));
     return draft;
   }
-  async send(threadId: string, finalText: string, options: { asVoice?: boolean; voiceClipId?: string } = {}): Promise<SendResult> {
+  async send(threadId: string, finalText: string, options: SendOptions = {}): Promise<SendResult> {
     const thread = this.snapshot.details[threadId]?.data ?? this.snapshot.threads.find((item) => item.id === threadId);
-    const draftId = thread?.draft?.id;
+    const draftId = options.draftId ?? thread?.draft?.id;
     if (!draftId) throw new Error("A fresh draft is required before you can approve a send.");
     if (this.uncertainDrafts.has(draftId)) throw new Error("This send is unconfirmed. Check Instagram before taking further action.");
     let idempotencyKey = this.sendKeys.get(draftId);
@@ -725,9 +741,16 @@ export class ApiStore implements AppStoreApi {
     let result: SendResponse;
     try {
       result = await this.write<SendResponse>(`/threads/${enc(threadId)}/send`, jsonInit("POST", {
-        draftId, finalText, idempotencyKey, ...(options.asVoice ? { asVoice: true, voiceClipId: options.voiceClipId } : {}),
+        draftId, finalText, idempotencyKey, ...(typeof options.seenInboundAt === "number" ? { seenInboundAt: options.seenInboundAt } : {}), ...(options.asVoice ? { asVoice: true, voiceClipId: options.voiceClipId } : {}),
       }));
     } catch (error) {
+      // Refused because the conversation moved on: bring in what they wrote, and Docky's new draft, before saying so.
+      if (this.epoch === epoch && ["newer_message", "draft_not_found_or_already_sent"].includes(String((error as { code?: unknown } | null)?.code))) {
+        await this.reloadDetail(threadId, true);
+        // Docky redrafts for each new message, so the approved draft is often gone by then: say what happened, not what it did to the draft.
+        const newest = this.snapshot.details[threadId]?.data?.lastInboundAt;
+        if (typeof options.seenInboundAt === "number" && newest && newest > options.seenInboundAt) throw Object.assign(new Error(FRIENDLY_CODES.newer_message), { status: 409, code: "newer_message" });
+      }
       if (!(error instanceof DispatchedRequestError) || this.epoch !== epoch) throw error;
       this.uncertainDrafts.add(draftId);
       this.patchDetail(threadId, (current) => ({ ...current, sendInFlight: true }));
@@ -1482,6 +1505,8 @@ export class ApiStore implements AppStoreApi {
 // ── HTTP helpers ──────────────────────────────────────────────────────────
 
 const FRIENDLY_CODES: Record<string, string> = {
+  newer_message: "They wrote again before this went, so nothing was sent. Read their message, then approve your reply.",
+  draft_not_found_or_already_sent: "This draft was replaced or already sent, so nothing went out just now. Check the conversation, then approve again.",
   send_window_closed: "Instagram's reply window has closed. Reply from Instagram instead.",
   voice_consent_required: "Drafts need permission to learn from your sent replies. Turn it on in Your voice.",
   voice_modeling_disabled: "Drafting is turned off for this workspace.",
@@ -1549,7 +1574,7 @@ function httpError(status: number, code: string, detail: string, fields?: unknow
   let message: string;
   if (status === 401) message = "Your session expired. Sign in again to continue.";
   else if (status === 403) message = code === "no_seat_in_org" || detail === "no_seat_in_org" ? "Your workspace needs setup. Open onboarding to continue." : FRIENDLY_CODES[code] ?? "This account is read-only or your seat does not have permission for that action.";
-  else if (status === 404) message = "This isn't available. It may belong to another account or have been removed.";
+  else if (status === 404) message = FRIENDLY_CODES[code] ?? "This isn't available. It may belong to another account or have been removed.";
   else if (status === 409) message = FRIENDLY_CODES[code] ?? (plain || "This action is no longer available. Refresh and try again.");
   else if (status === 429) message = FRIENDLY_CODES[code] ?? "DealDock is temporarily rate limited. Wait a moment, then try again.";
   else message = FRIENDLY_CODES[code] ?? (plain || `DealDock could not complete that request (${status}).`);

@@ -25,6 +25,8 @@ export const SMALL_ACCOUNT_FOLLOWERS = 1_000;
 
 /** Words a sender uses to present as a company. */
 const CLAIMS = /\b(?:brand|company|agency|agencies|pvt\.?\s*ltd|private\s+limited|llp|inc\.?|marketing\s+team|pr\s+team|talent\s+(?:team|manager)|campaign\s+manager|on\s+behalf\s+of)\b/i;
+/** Writing for a company without calling it one: "I'm Riya from Brightleaf", "Brightleaf Co.", "our new face serum", "our campaign". Capitals matter here. */
+const SPEAKS_FOR = /\b(?:[Ii]['’]?m|[Ii] am|[Tt]his is|[Mm]yself)\s+\p{Lu}[\p{L}.'’-]*\s+from\s+\p{Lu}|\p{Lu}[\p{L}\p{N}&'’-]*\s+(?:Co\.|Ltd\b|Pvt\b|LLC\b|Labs\b|Studios?\b)|\b[Oo]ur\s+(?:new\s+)?(?:[\p{L}-]+\s+){0,2}(?:product|launch|campaign|collection|range|serum|app|store|website)\b/u;
 /** Well-known brands a scammer borrows; a personal address or tiny account naming one is a strong hint. */
 const BORROWED = /\b(?:nike|adidas|flipkart|myntra|nykaa|samsung|coca[- ]?cola|pepsi|l'or[eé]al|loreal|unilever|zomato|swiggy|mamaearth|lakm[eé]|tanishq)\b/i;
 
@@ -39,7 +41,7 @@ function domainOf(address: string): string | null {
  */
 export function senderNotes(input: { channel: Channel; handle: string; text: string | null | undefined; followerCount?: number | null; verified?: boolean | null }): SenderNote[] {
   const text = (input.text ?? "").slice(0, 4000);
-  const claims = CLAIMS.test(text);
+  const claims = CLAIMS.test(text) || SPEAKS_FOR.test(text);
   const borrowed = text.match(BORROWED)?.[0] ?? null;
   const notes: SenderNote[] = [];
   if (input.channel === "email") {

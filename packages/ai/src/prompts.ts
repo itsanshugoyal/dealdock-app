@@ -35,7 +35,7 @@ import { draftScope, LENGTH_BUCKETS, ruleFamily, scopeRank, steeringText, type L
  * accuracy metrics are computed per version (ARCHITECTURE.md §5.2) — bump it
  * on ANY change to this file; CI runs evals on prompt changes (M2).
  */
-export const PROMPT_VERSION = "2.6.0-pipeline";
+export const PROMPT_VERSION = "2.7.0-pipeline";
 
 export const CLASSIFY_TOOL = {
   name: "classify_message",
@@ -168,7 +168,7 @@ export const DRAFT_TOOL = {
         type: "array",
         items: { type: "string" },
         description:
-          "Facts the reply needed but the creator hasn't provided, in a few words each (e.g. \"your coaching price\"). Empty when nothing was missing.",
+          "Facts about the creator or their offers that the reply needed and the creator hasn't provided, in a few words each (e.g. \"your coaching price\"). Never what THEM still has to tell, like their brief, budget, dates or usage terms: the reply asks them for that. Empty when nothing was missing.",
       },
     },
     required: ["drafts", "missingFacts"],
@@ -206,7 +206,7 @@ const DRAFT_RULES = `- Match the language mix of the conversation (Hinglish in, 
 - Never invent prices, dates, availability, links, eligibility, access terms or deliverables. Treat an unknown fact as unknown, not as a yes or no.
 - Quote a price only when an offer lists it or the creator explicitly confirmed it in the thread. Copy the exact amount without rounding; typical ranges and the other person's proposed budget are not the creator's price.
 - Usage rights, partnership ads (whitelisting), exclusivity, an extra revision round, rush delivery and raw footage have a price only when an offer lists it under add-ons. Quote that exact amount when they ask; when it isn't listed, say you'll confirm it and list it in missingFacts.
-- If a fact you need is missing, write a natural reply that asks for it or says you'll confirm. Never use brackets or placeholders like [price]. List each missing fact in missingFacts.
+- If a fact you need is missing, write a natural reply that asks for it or says you'll confirm. Never use brackets or placeholders like [price]. List each fact missing from the creator's side in missingFacts; what THEM hasn't said belongs in a question to them, not in missingFacts.
 - Never promise to send something the creator hasn't provided.
 - Always answer by calling write_reply exactly once.`;
 
@@ -228,7 +228,8 @@ ${DRAFT_RULES}`;
 
 const STRUCTURE: Record<string, string> = {
   brand_deal:
-    "show selective interest, ask for the brief, deliverables, timeline and budget; keep leverage and never quote a price first unless one of their offers clearly applies.",
+    "show selective interest, then ask only for what THEM hasn't said yet, at most three things, in this order: the deliverables, the budget, the date, the brief, usage rights (where and how long they reuse it), payment terms, exclusivity. " +
+      "Never ask them to repeat or confirm what they already stated. Keep leverage: don't accept their budget on the creator's behalf, and never quote a price first unless one of their offers clearly applies.",
   coaching_lead:
     "answer their actual question using the available facts; acknowledge a goal only if they shared one, then suggest a clear next step (or give the price if they asked and an offer lists it).",
   course_inquiry: "answer the exact question first (dates, price, format) from the offers, then one gentle enrollment nudge.",

@@ -7,6 +7,7 @@ import { CURRENCY_SYMBOL, DEFAULT_LOCALE, TIER_LIMITS, parseMoneyInput } from "@
 import { Activity, AlertTriangle, AtSign, AudioLines, Bell, BookUser, ChevronRight, CreditCard, Database, Download, Globe2, LogOut, Mail, Moon, MoreHorizontal, Pencil, Plus, Tags, Target, Trash2, Unplug, UserPlus, UsersRound, X, type LucideIcon } from "lucide-react";
 import { businessFacts, creatorAnswers, profileFor, withCreatorProfile, type BusinessFacts } from "../../lib/business-profile";
 import { agoText, formatDate, pluralize, roleText, tierText, zoneText } from "../../lib/format";
+import { withoutErrors } from "../../lib/form-errors";
 import { useMinuteClock } from "../../lib/keyboard";
 import { SETTINGS_GROUPS, settingsGroupFor, visibleSettingsSections, type SettingsGroupId } from "../../lib/settings-sections";
 import { errorMessage } from "../../lib/snapshot";
@@ -554,7 +555,10 @@ function BusinessSheet({ context, creator, onClose }: { context: Record<string, 
   const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const choices = [...SELLS, ...[...facts.sells, ...workspace.sells].filter((item, index, all) => !SELLS.includes(item) && all.indexOf(item) === index)];
-  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((current) => ({ ...current, [key]: value }));
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    setErrors((current) => withoutErrors(current, key, ...(key === "brandMin" || key === "brandMax" ? ["brandMin", "brandMax"] : [])));
+  };
 
   const save = async () => {
     const parsed = {

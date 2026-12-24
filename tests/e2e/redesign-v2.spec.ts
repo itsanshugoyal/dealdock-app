@@ -42,7 +42,7 @@ test.describe("redesign v2 in the demo", () => {
     await expect(card).toContainText("could be worth");
     const text = (word: string) => card.getByText(word, { exact: true }).locator("visible=true");
     await expect(text("They want")).toBeVisible();
-    await expect(text("Your reply asks")).toBeVisible();
+    await expect(text("Still to ask")).toBeVisible();
     // A phone says it in one line ("Closest · …"); a desk has the column.
     await expect(text(testInfo.project.name === "mobile" ? "Closest" : "Closest on your rate card")).toBeVisible();
     // Kesar & Clay hasn't had a reply yet and the pinned rule says never to quote first: the draft keeps the rule, and the card offers to quote anyway.

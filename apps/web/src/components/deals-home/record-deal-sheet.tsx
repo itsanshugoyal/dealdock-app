@@ -5,6 +5,7 @@ import { Copy, Lock, MessageSquareText, Plus, Sparkles, Trash2 } from "lucide-re
 import { isDealOpen, parseMoneyInput, taxPercentOf, type DealDeliverable, type DealDto, type DealTerms, type DealType, type DeliverableFormat, type LeadEventDto } from "@dealdock/core";
 import { counterpartyOf, dealWith, endOfDayIso, liveInvoices } from "../../lib/deals";
 import { atHandle, dayKey, dealTypeForLabel, dealTypeText } from "../../lib/format";
+import { withoutErrors } from "../../lib/form-errors";
 import { dealMoneyPreview, splitPieces } from "../../lib/record-deal";
 import { errorMessage } from "../../lib/snapshot";
 import { appStore, useBillingProfile, useCan, useMoneyContext, type DemoThread } from "../../lib/use-demo";
@@ -208,9 +209,16 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, thread?.id, editing?.id, reported?.id]);
 
-  const set = <K extends keyof DealForm>(key: K, value: DealForm[K]) => setForm((current) => ({ ...current, [key]: value }));
-  const setPiece = (id: string, patch: Partial<PieceRow>) => { setAuto(false); setForm((current) => ({ ...current, pieces: current.pieces.map((row) => (row.id === id ? { ...row, ...patch } : row)) })); };
-  const setTitle = (title: string) => setForm((current) => ({ ...current, title, ...(auto && !current.paid ? { pieces: piecesFromText(title) } : {}) }));
+  const set = <K extends keyof DealForm>(key: K, value: DealForm[K]) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    // The tax is checked against the fee, so a new fee settles both.
+    setErrors((current) => withoutErrors(current, key, ...(key === "amount" ? ["tds"] : [])));
+  };
+  const setPiece = (id: string, patch: Partial<PieceRow>) => { setAuto(false); setErrors((current) => (current.pieces ? { ...current, pieces: withoutErrors(current.pieces, id) } : current)); setForm((current) => ({ ...current, pieces: current.pieces.map((row) => (row.id === id ? { ...row, ...patch } : row)) })); };
+  const setTitle = (title: string) => {
+    setForm((current) => ({ ...current, title, ...(auto && !current.paid ? { pieces: piecesFromText(title) } : {}) }));
+    setErrors((current) => withoutErrors(current, "title"));
+  };
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const who = counterpartyOf(form.who);
   const filled = (key: string) => fromChat.has(key);
@@ -251,6 +259,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
         return next;
       });
       setAuto(false);
+      setErrors((current) => withoutErrors(current, ...got));
       setFromChat(got);
       setMissing(suggestion.missing);
     } catch (failure) {
@@ -510,7 +519,7 @@ export function DealSheet({ open, onClose, thread, deal, creators = [], igAccoun
             </div>
           )}
           {(form.usageEnds || form.exclusivityEnds) && <p className="-mt-2 text-caption text-ink-3">Today reminds you two weeks before usage ends, and other brands&apos; chats show the exclusivity until it ends.</p>}
-          <Choice label="Revisions" value={form.unlimited ? "unlimited" : form.revisions} options={revisionOptions} onChange={(id) => setForm((current) => ({ ...current, unlimited: id === "unlimited", revisions: id === "unlimited" ? "" : id }))} orange={filled("revisions")} />
+          <Choice label="Revisions" value={form.unlimited ? "unlimited" : form.revisions} options={revisionOptions} onChange={(id) => { set("unlimited", id === "unlimited"); set("revisions", id === "unlimited" ? "" : id); }} orange={filled("revisions")} />
           {errors.revisions && <p role="alert" className="-mt-2 text-caption text-danger">{errors.revisions}</p>}
           <TextArea label="Notes, optional" rows={2} maxLength={500} value={form.notes} onChange={(event) => set("notes", event.target.value)} />
         </Group>

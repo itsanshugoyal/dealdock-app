@@ -144,7 +144,8 @@ export function Sheet({ open, onClose, title, description, lead, chips, actions,
               <Button size="sm" variant="danger-ghost" onClick={onClose}>Discard</Button>
             </div>
           )}
-          <div data-sheet-body className={cx("min-h-0 flex-1 overflow-y-auto px-4 pb-4 md:px-5", placement === "drawer" || placement === "side" ? "pt-4" : "pt-2")}>{children}</div>
+          {/* relative: a switch's hidden input stays inside the part that scrolls, or focusing it would scroll the header away. */}
+          <div data-sheet-body className={cx("relative min-h-0 flex-1 overflow-y-auto px-4 pb-4 md:px-5", placement === "drawer" || placement === "side" ? "pt-4" : "pt-2")}>{children}</div>
           {footer && (
             <div className="dd-sheet-foot flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-hairline bg-inset/40 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] md:px-5">
               {footer}

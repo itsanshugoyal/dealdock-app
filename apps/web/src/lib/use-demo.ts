@@ -194,10 +194,12 @@ export const useDataSummary = () => useLazy("dataSummary", () => appStore.loadDa
 export function useThread(threadId: string | null | undefined) {
   const snapshot = useApp();
   useEffect(() => {
-    if (threadId) void appStore.loadThread(threadId);
+    if (!threadId) return;
+    void appStore.loadThread(threadId);
+    return appStore.watchThread(threadId);
   }, [threadId, snapshot.epoch]);
   const slice = threadId ? snapshot.details[threadId] : undefined;
-  // No reload: the store applies every thread write to the detail itself.
+  // No reload after a write (the store applies those itself); their new messages come with each live refresh.
   return {
     thread: slice?.data ?? null,
     row: threadId ? snapshot.threads.find((item) => item.id === threadId) ?? null : null,

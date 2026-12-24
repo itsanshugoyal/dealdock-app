@@ -6,6 +6,7 @@ import { formatMoneyExact, parseMoneyInput, planInvoicePayment, type DealDto, ty
 import { markPaidCheck, type MoneyWordsContext } from "../../lib/deal-words";
 import { dealWith, endOfDayIso } from "../../lib/deals";
 import { dayKey } from "../../lib/format";
+import { withoutErrors } from "../../lib/form-errors";
 import { errorMessage } from "../../lib/snapshot";
 import { runUndoable } from "../../lib/undo";
 import { appStore } from "../../lib/use-demo";
@@ -155,8 +156,8 @@ export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkP
             </div>
           )}
           <div className={"grid gap-3 sm:grid-cols-2"}>
-            <TextField label="Arrived on" type="date" max={today} value={form.day} error={errors.day} className={inr ? "sm:col-span-2" : undefined} onChange={(event) => setForm((current) => ({ ...current, day: event.target.value }))} />
-            <MoneyField label="Reached your bank" value={form.received} error={errors.received ?? (tooMuch ? "More than the invoice" : undefined)} onChange={(text) => { setTypedReceived(true); setForm((current) => ({ ...current, received: text })); }} />
+            <TextField label="Arrived on" type="date" max={today} value={form.day} error={errors.day} className={inr ? "sm:col-span-2" : undefined} onChange={(event) => { setForm((current) => ({ ...current, day: event.target.value })); setErrors((current) => withoutErrors(current, "day")); }} />
+            <MoneyField label="Reached your bank" value={form.received} error={errors.received ?? (tooMuch ? "More than the invoice" : undefined)} onChange={(text) => { setTypedReceived(true); setForm((current) => ({ ...current, received: text })); setErrors((current) => withoutErrors(current, "received")); }} />
             {inr && (
               <MoneyField
                 label="TDS they held"
@@ -164,7 +165,10 @@ export function MarkPaidDialog({ paying, ctx, onClose, onPaid }: { paying: MarkP
                 value={form.tds}
                 error={errors.tds}
                 helper={tdsShare ? `${tdsShare}% of the fee` : "Usually 10% of the fee"}
-                onChange={(text, minor) => setForm((current) => ({ ...current, tds: text, received: typedReceived ? current.received : fieldText(Math.max(0, remaining - (minor ?? 0))) }))}
+                onChange={(text, minor) => {
+                  setForm((current) => ({ ...current, tds: text, received: typedReceived ? current.received : fieldText(Math.max(0, remaining - (minor ?? 0))) }));
+                  setErrors((current) => withoutErrors(current, "tds", "received"));
+                }}
               />
             )}
           </div>

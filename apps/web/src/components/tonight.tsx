@@ -364,6 +364,15 @@ function DraftAction({ threadId, now, purpose = null, dealId, autoWrite = false,
   const draft = purpose ? (raw?.purpose === purpose && raw.dealId === dealId ? raw : null) : raw;
   const text = (draft ? edits[draft.id] : undefined) ?? draft?.body ?? "";
   useEffect(() => { if (editing) field.current?.focus(); }, [editing]);
+  // They wrote again and Docky redrafted while the creator was typing here: what they typed moves on to the new draft.
+  const draftId = draft?.id ?? null;
+  const lastDraftId = useRef(draftId);
+  useEffect(() => {
+    const was = lastDraftId.current;
+    lastDraftId.current = draftId;
+    if (editing && was && draftId && was !== draftId && edits[was] !== undefined && edits[draftId] === undefined) onEdit(draftId, edits[was]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftId]);
   // The card holds new items back while this textarea is open (and lets go if it unmounts open).
   useEffect(() => {
     if (!editing || !onEditing) return;
@@ -387,6 +396,7 @@ function DraftAction({ threadId, now, purpose = null, dealId, autoWrite = false,
     if (!view || !text.trim() || blocker) return;
     const finalText = text.trim();
     const handle = view.handle;
+    const approved = { draftId: draft?.id, seenInboundAt: view.lastInboundAt };
     if (draft) onEdit(draft.id, finalText);
     onSent();
     const pending = runUndoable({
@@ -394,7 +404,7 @@ function DraftAction({ threadId, now, purpose = null, dealId, autoWrite = false,
       // The card closes at once, so the undo is a toast here, as in the ready-drafts queue.
       toast: true,
       message: `Sending to ${atHandle(handle)}`,
-      commit: async () => { await appStore.send(view.id, finalText); if (afterSent) await afterSent().catch(() => undefined); },
+      commit: async () => { await appStore.send(view.id, finalText, approved); if (afterSent) await afterSent().catch(() => undefined); },
       onUndo: onRestore,
     });
     void pending.outcome.then((outcome) => {

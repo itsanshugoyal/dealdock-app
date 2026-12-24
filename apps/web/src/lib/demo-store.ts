@@ -177,7 +177,7 @@ import { demoDealHistory, type DemoDealNote } from "./deal-history";
 import type {
   AppSnapshot, AppStoreApi, DeliverablePatch, BillingView, CommentLeadsView, DashboardView, DataSummary, DemoLedgerEntry, DemoMessage, DemoThread, EmailAccountView, EmailInboxes,
   LeakScanSummary, LedgerView, MeView, NotificationPrefs, OnboardingInput, OnboardingView, RegionInput, RosterRow, RuleInput,
-  SeatView, SendResult, SettingsView, SliceKey,
+  SeatView, SendOptions, SendResult, SettingsView, SliceKey,
 } from "./types";
 
 /**
@@ -355,10 +355,10 @@ class DemoStore implements AppStoreApi {
   }
   /**
    * The demo has no server to ask, so a live refresh only picks up messages a test or a demo script left in
-   * sessionStorage under `dealdock-demo-incoming` (a JSON list of { threadId, text }), as if Instagram had sent them.
+   * sessionStorage under `dealdock-demo-incoming` (a JSON list of { threadId, text, draft }), as if Instagram had sent them; `draft` is the reply Docky then wrote.
    */
   async refreshLive() {
-    let incoming: Array<{ threadId?: string; text?: string }> = [];
+    let incoming: Array<{ threadId?: string; text?: string; draft?: string }> = [];
     try {
       const raw = sessionStorage.getItem("dealdock-demo-incoming");
       if (raw) { sessionStorage.removeItem("dealdock-demo-incoming"); incoming = JSON.parse(raw) as typeof incoming; }
@@ -377,6 +377,7 @@ class DemoStore implements AppStoreApi {
       thread.preview = item.text;
       thread.previewOutbound = false;
       thread.messageCount = thread.messages.length;
+      if (item.draft && thread.draft) thread.draft = { ...thread.draft, id: `${thread.draft.id}-${at}`, body: item.draft, version: thread.draft.version + 1, alternatives: [], chosenAlternative: null };
       changed = true;
     }
     if (changed) this.emit();
@@ -681,6 +682,8 @@ class DemoStore implements AppStoreApi {
 
   // ── Threads ────────────────────────────────────────────────────────────
 
+  /** The demo keeps every conversation current by itself. */
+  watchThread() { return () => {}; }
   async loadThread(threadId: string) {
     await this.init();
     this.detailIds.add(threadId);
@@ -775,11 +778,13 @@ class DemoStore implements AppStoreApi {
     this.emit();
     return thread.draft;
   }
-  async send(threadId: string, finalText: string, options: { asVoice?: boolean; voiceClipId?: string } = {}): Promise<SendResult> {
+  async send(threadId: string, finalText: string, options: SendOptions = {}): Promise<SendResult> {
     await this.init();
     const thread = this.thread(threadId);
     const draft = thread?.draft;
     if (!thread || !draft) throw new Error("A fresh draft is required before you can approve a send.");
+    if (typeof options.seenInboundAt === "number" && (thread.lastInboundAt ?? 0) > options.seenInboundAt) throw demoError(409, "newer_message", "They wrote again before this went, so nothing was sent. Read their message, then approve your reply.");
+    if (options.draftId && options.draftId !== draft.id) throw demoError(404, "draft_not_found_or_already_sent", "This draft was replaced or already sent, so nothing went out just now. Check the conversation, then approve again.");
     if (!finalText.trim()) throw demoError(400, "send_text_required", "Write a reply before sending.");
     const now = Date.now();
     const window = computeReplyWindow(thread.lastInboundAt === null ? null : new Date(thread.lastInboundAt), new Date(now), this.s.settings.humanAgentEnabled);

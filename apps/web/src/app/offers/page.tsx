@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { creatorPricesFor, LABEL_FOR_DEAL_TYPE, OFFER_ADD_ONS, offersForCreator, parseMoneyInput, type DealType, type OfferAddOnKey, type OfferAddOns, type OfferDto, type OfferInput } from "@dealdock/core";
 import { ChevronDown, Copy, ExternalLink, Link2, LockKeyhole, Pencil, Plus, Tags } from "lucide-react";
 import { dealTypeText } from "../../lib/format";
+import { withoutErrors } from "../../lib/form-errors";
 import { errorMessage } from "../../lib/snapshot";
 import { appStore, useCan, useFeature, useMoneyContext, useOffers, useSettings } from "../../lib/use-demo";
 import { LargeTitle } from "../../components/kit";
@@ -294,7 +295,10 @@ function OfferSheet({ editing, accounts, accountsReady, onClose }: { editing: Ed
   const [addOnsOpen, setAddOnsOpen] = useState(OFFER_ADD_ONS.some(({ key }) => initial.addOns[key]));
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((current) => ({ ...current, [key]: value }));
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    setErrors((current) => withoutErrors(current, key, ...(key === "priceMin" || key === "priceMax" ? ["priceMin", "priceMax"] : [])));
+  };
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
   const save = async () => {
@@ -408,7 +412,7 @@ function OfferSheet({ editing, accounts, accountsReady, onClose }: { editing: Ed
               values={form.addOns}
               errors={addOnErrors}
               feeMinor={form.priceMin ? parseMoneyInput(form.priceMin) : null}
-              onChange={(key, text) => set("addOns", { ...form.addOns, [key]: text })}
+              onChange={(key, text) => { set("addOns", { ...form.addOns, [key]: text }); setAddOnErrors((current) => withoutErrors(current, key)); }}
             />
           )}
           <Switch checked={form.active} onChange={(active) => set("active", active)} label="Drafts can mention this" description="Turn off to pause an offer without deleting it." />

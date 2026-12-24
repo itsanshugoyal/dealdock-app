@@ -200,6 +200,41 @@ test.describe("the conversation, in the demo", () => {
     await expect(page.getByRole("button", { name: "Send terms recap" })).toHaveCount(0);
   });
 
+  // Their next message and the reply Docky then writes, as a live refresh brings them in.
+  async function arrives(page: Page, threadId: string, text: string, draft: string) {
+    await page.evaluate((item) => {
+      window.sessionStorage.setItem("dealdock-demo-incoming", JSON.stringify([item]));
+      window.dispatchEvent(new Event("focus"));
+    }, { threadId, text, draft });
+  }
+
+  test("they write again: an untouched draft follows, and what you typed stays until you choose Docky's", async ({ page }) => {
+    await page.goto("/thread/t-kesar");
+    const box = page.getByLabel("Review and edit before sending");
+    await expect(box).toBeVisible({ timeout: 30_000 });
+    await arrives(page, "t-kesar", "Our budget is 40k", "First new reply.");
+    await expect(box).toHaveValue("First new reply.");
+
+    await box.fill("My own words");
+    await arrives(page, "t-kesar", "Also two stories?", "Second new reply.");
+    await expect(page.getByText("Docky wrote a new reply.")).toBeVisible();
+    await expect(box).toHaveValue("My own words");
+    await page.getByRole("button", { name: "Use Docky's" }).click();
+    await expect(box).toHaveValue("Second new reply.");
+    await expect(page.getByText("Docky wrote a new reply.")).toHaveCount(0);
+  });
+
+  test("they write again inside the undo window: nothing is sent, and the composer has the new reply", async ({ page }) => {
+    await page.goto("/thread/t-kesar");
+    const box = page.getByLabel("Review and edit before sending");
+    await expect(box).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: /^Approve & send/ }).click();
+    await arrives(page, "t-kesar", "Wait, the budget changed to 10k", "Thanks for telling me about the budget.");
+    await expect(page.getByText(/^They wrote again before this went, so nothing was sent/)).toBeVisible({ timeout: 30_000 });
+    await expect(box).toHaveValue("Thanks for telling me about the budget.");
+    await expect(page.getByText(/^Reply sent to/)).toHaveCount(0);
+  });
+
   test("a message that arrives while you read back doesn't move the page: a New message pill does", async ({ page }) => {
     await page.goto("/thread/t-sale-16");
     await expect(page.locator("[data-message-id]").first()).toBeVisible({ timeout: 30_000 });

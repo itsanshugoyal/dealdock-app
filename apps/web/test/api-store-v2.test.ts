@@ -296,6 +296,55 @@ describe("v2 store invariants", () => {
     expect(result).toMatchObject({ sent: true, learned: [], pending: false, ambiguous: false });
   });
 
+  it("brings an open conversation's new messages in with a live refresh, and leaves closed ones alone", async () => {
+    online();
+    let body = "Up for a brand deal?";
+    let failing = false;
+    const loads: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const path = pathOf(url);
+      if (!path.startsWith("/threads/")) return Response.json(core(path));
+      loads.push(path);
+      if (failing) return new Response("{}", { status: 500 });
+      return Response.json(threadDetail({ currentDraft: draft, messages: [{ id: "m1", direction: "inbound", contentType: "text", text: body, sentAt: iso(0), origin: null, audio: null, classification: null }] }));
+    }));
+    const store = await signedIn();
+    await store.loadThread("t1");
+    const stop = store.watchThread("t1");
+    body = "Budget is ₹40,000";
+    await store.refreshLive();
+    expect(store.getSnapshot().details.t1?.data?.messages.at(-1)?.text).toBe("Budget is ₹40,000");
+    // A refresh that fails keeps the conversation on screen, without an error.
+    failing = true;
+    await store.refreshLive();
+    expect(store.getSnapshot().details.t1).toMatchObject({ status: "ready", error: null });
+    stop();
+    const before = loads.length;
+    await store.refreshLive();
+    expect(loads).toHaveLength(before);
+  });
+
+  it("sends the draft that was approved, not one that landed since, and reloads when they wrote again", async () => {
+    online();
+    const bodies: Array<Record<string, unknown>> = [];
+    let live = draft;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const path = pathOf(url);
+      if (path === "/threads/t1") return Response.json(threadDetail({ currentDraft: live }));
+      if (path === "/threads/t1/send") { bodies.push(JSON.parse(String(init.body))); return Response.json({ error: "draft_not_found_or_already_sent" }, { status: 404 }); }
+      return Response.json(core(path));
+    }));
+    const store = await signedIn();
+    await store.loadThread("t1");
+    live = { ...draft, id: "newer", body: "About the ₹40,000…" };
+    await store.loadThread("t1");
+    await expect(store.send("t1", "Approved words", { draftId: draft.id, seenInboundAt: 1_700_000_000_000 })).rejects.toThrow("They wrote again");
+    expect(bodies).toEqual([expect.objectContaining({ draftId: draft.id, finalText: "Approved words", seenInboundAt: 1_700_000_000_000 })]);
+    expect(store.getSnapshot().details.t1?.data?.draft?.id).toBe("newer");
+    // Nothing newer from them: the draft itself was replaced.
+    await expect(store.send("t1", "Approved words", { draftId: draft.id, seenInboundAt: Date.now() + 60_000 })).rejects.toThrow("This draft was replaced");
+  });
+
   it("refuses to send without a fresh draft and never calls the API", async () => {
     online();
     const fetch = vi.fn(async (url: string) => Response.json(core(pathOf(url))));

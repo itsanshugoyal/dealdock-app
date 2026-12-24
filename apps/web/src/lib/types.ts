@@ -496,6 +496,15 @@ export interface RuleInput {
  * the open conversation and marks the lazy slices it changed stale — so a
  * screen never needs a full refresh after a write.
  */
+export interface SendOptions {
+  asVoice?: boolean;
+  voiceClipId?: string;
+  /** The draft that was approved. The undo window passes before the send goes, and a newer draft may have landed by then. */
+  draftId?: string;
+  /** Their newest message on screen at approval (epoch ms): if they wrote again since, nothing is sent. */
+  seenInboundAt?: number | null;
+}
+
 export interface AppStoreApi {
   subscribe(listener: () => void): () => void;
   getSnapshot(): AppSnapshot;
@@ -506,10 +515,12 @@ export interface AppStoreApi {
 
   // Threads
   loadThread(threadId: string): Promise<DemoThread | null>;
+  /** Keeps an open conversation current with every live refresh, until the returned function is called. */
+  watchThread(threadId: string): () => void;
   loadClosed(): Promise<DemoThread[] | null>;
   generateDraft(threadId: string, request?: DraftRequest): Promise<DraftDto>;
   chooseAlternative(threadId: string, request: ChooseAlternativeRequest): Promise<DraftDto>;
-  send(threadId: string, finalText: string, options?: { asVoice?: boolean; voiceClipId?: string }): Promise<SendResult>;
+  send(threadId: string, finalText: string, options?: SendOptions): Promise<SendResult>;
   setState(threadId: string, state: ThreadState): Promise<unknown>;
   /** "I sent it in Instagram": records that the creator answered outside DealDock and moves the conversation to waiting. Sends nothing. */
   markSentElsewhere(threadId: string): Promise<unknown>;

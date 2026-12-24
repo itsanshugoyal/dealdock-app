@@ -20,6 +20,27 @@ test.describe("Today redesign in the demo", () => {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
 
+  test("Record a deal drops an error once its field is changed, and keeps its header while a lower field has focus", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 760 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Record a deal" }).first().click();
+    const sheet = page.getByRole("dialog", { name: "Record a deal" });
+    await sheet.getByRole("button", { name: "Save deal" }).click();
+    const what = sheet.getByLabel("What", { exact: true });
+    const amount = sheet.getByLabel("Amount (₹)");
+    await expect(what).toHaveAttribute("aria-invalid", "true");
+    await what.fill("2 reels + 1 story");
+    await expect(sheet.getByText(/^Say what it.s for/)).toHaveCount(0);
+    // The other field still has its problem.
+    await expect(sheet.getByText(/^Add the fee/)).toBeVisible();
+    await amount.fill("45000");
+    await expect(sheet.getByText(/^Add the fee/)).toHaveCount(0);
+
+    // Only the form scrolls: the dialog itself has nothing to scroll, so its header and buttons stay put.
+    await sheet.getByLabel("Notes, optional").focus();
+    expect(await sheet.evaluate((node) => { node.scrollTop = 999; return node.scrollTop; })).toBe(0);
+  });
+
   test("every part is there with the previews on, in reading order, and passes axe", async ({ page }) => {
     await previews(page, ALL);
     await page.goto("/");

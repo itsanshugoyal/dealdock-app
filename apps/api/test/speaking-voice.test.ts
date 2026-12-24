@@ -153,6 +153,23 @@ describe("voice-note approval", () => {
   });
 });
 
+describe("approval covers what the approver read", () => {
+  const at = draft.thread.lastInboundAt.getTime();
+  const send = (body: Record<string, unknown>) => app.inject({ method: "POST", url: "/threads/thread_1/send", payload: { draftId: "draft_1", finalText: "Hello there", idempotencyKey: "seen-send-key-00001", ...body } });
+
+  it("sends nothing when they wrote again after the message the approver had on screen", async () => {
+    const response = await send({ seenInboundAt: at - 1 });
+    expect([response.statusCode, response.json().error]).toEqual([409, "newer_message"]);
+    expect(db.createSendIntentClaim).not.toHaveBeenCalled();
+  });
+
+  it("sends when that message is still their newest, and for a client from before the check", async () => {
+    expect((await send({ seenInboundAt: at })).statusCode).toBe(202);
+    expect((await send({})).statusCode).toBe(202);
+    expect(db.createSendIntentClaim).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("synthetic-audio disclosure", () => {
   beforeEach(() => vi.stubEnv("SPEECH_PROVIDER", "mock"));
   afterEach(() => vi.unstubAllEnvs());

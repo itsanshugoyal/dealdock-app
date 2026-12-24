@@ -54,4 +54,13 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 9 | Today on phones | The month-end label ran under the "found" marker | It moves below the line |
 | 10 | Settings, region | India's time zone under its old name, Calcutta | Kolkata |
 | 11 | Deploys | `main` was red, so Railway kept the API and worker on the 7 December build while the web moved on | UI gate fixed, split over six machines, and failures name themselves |
+| 12 | Conversation | A message that arrived while the conversation was open showed in the list but not in the conversation, so the old draft could be approved without seeing it | The open conversation refreshes with the list; the API refuses a send (409 `newer_message`) when they wrote after what the approver saw |
+| 13 | Approve & send | The undo window sent whichever draft was newest when it ended | The approved draft is pinned; a replaced one is refused and the reason is shown |
+| 14 | Composer | A new draft would replace words being typed | Yours stays, and a note offers Docky's |
+| 15 | Draft for a brand deal | Asked again for the budget and date they had just given, and skipped usage, payment and exclusivity | Asks only for what they haven't said, at most three things |
+| 16 | "Docky put in" | "No campaign brief yet · Add it" asked the creator for the brand's own brief | Only the creator's missing facts are listed |
+| 17 | Sender check | The small-account warning went away once the sender named a company without the word "brand" | It reads all their messages and hears "I'm Riya from …" |
+| 18 | Docky's read | "Your reply asks" over things the reply didn't ask | "Still to ask" |
+| 19 | Record a deal, offers, prices, Mark paid | An error stayed in red after the field was filled in | It goes once the field changes; Save checks again |
+| 20 | Side panels | Focusing a lower field could slide the panel's own header off screen | Only the form scrolls |
 

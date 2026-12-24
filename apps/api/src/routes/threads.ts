@@ -59,6 +59,8 @@ const SendBody = z.object({
   asVoice: z.boolean().optional(),
   /** With asVoice: the clip the approver previewed (POST /voice/speaking/preview with this draft). */
   voiceClipId: z.string().min(1).max(100).optional(),
+  /** When the newest message from them on the approver's screen arrived (epoch ms). They wrote again since: nothing is sent. */
+  seenInboundAt: z.number().int().nonnegative().optional(),
 });
 
 const CloseBody = z.object({
@@ -143,6 +145,11 @@ export async function threadRoutes(app: FastifyInstance) {
     }
     if (draft.thread.igAccount.status !== "active") {
       return reply.code(409).send({ error: "account_not_active" });
+    }
+    // Approval covers what the approver read: a message that landed since needs a look before anything goes out.
+    const { seenInboundAt } = parsed.data;
+    if (seenInboundAt !== undefined && draft.thread.lastInboundAt && draft.thread.lastInboundAt.getTime() > seenInboundAt) {
+      return reply.code(409).send({ error: "newer_message", hint: "They wrote again before this was sent. Read their message, then approve your reply." });
     }
     const email = draft.thread.igAccount.provider === "gmail";
     if (email && asVoice) {

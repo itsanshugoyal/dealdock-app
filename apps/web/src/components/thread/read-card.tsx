@@ -127,7 +127,7 @@ export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
       {/* A phone keeps it short (11 · B1): one line for what they want and one for what the reply still asks. */}
       <div className="sm:hidden">
         {wants.shown.length > 0 && <p className="mt-1.5 truncate text-[13.5px] leading-5 text-ink-2"><span className="font-semibold text-ink">They want</span> · {wants.shown.map((item) => item.text).join(" · ")}</p>}
-        {missing.shown.length > 0 && <p className="truncate text-[13.5px] leading-5 text-ink-2"><span className="font-semibold text-ink">Your reply asks</span> · {missing.shown.map((item) => item.text).join(" · ")}</p>}
+        {missing.shown.length > 0 && <p className="truncate text-[13.5px] leading-5 text-ink-2"><span className="font-semibold text-ink">Still to ask</span> · {missing.shown.map((item) => item.text).join(" · ")}</p>}
         {quote && price && (
           <p className="mt-0.5 flex min-w-0 items-center gap-2 text-[13.5px] leading-5 text-ink-2">
             <span className="min-w-0 truncate"><span className="font-semibold text-ink">{quote.exact ? "Your price" : "Closest"}</span> · {quote.offerName} {price}</span>
@@ -137,7 +137,7 @@ export function ReadCard({ thread, brief, readAt, replies, onUseQuote }: {
       </div>
       <div className={cx("mt-2 grid gap-x-5 gap-y-2 max-sm:hidden", quote ? "grid-cols-[minmax(0,1.1fr)_minmax(0,1.15fr)_minmax(0,1fr)]" : "grid-cols-2")}>
         <Column title="They want" items={wants.shown} more={wants.more} onMore={open} />
-        <Column title="Your reply asks" items={missing.shown} more={missing.more} onMore={open} empty="Nothing missing: you can quote" />
+        <Column title="Still to ask" items={missing.shown} more={missing.more} onMore={open} empty="Nothing missing: you can quote" />
         {quote && price && (
           <div className="min-w-0">
             <p className={FIGURE_LABEL}>{quote.exact ? "Your price" : "Closest on your rate card"}</p>

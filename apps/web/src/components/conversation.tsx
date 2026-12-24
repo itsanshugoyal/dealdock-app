@@ -120,6 +120,7 @@ export function Conversation({ id }: { id: string }) {
   // an end check would then unfold it at once.
   const ready = Boolean(view);
   useEffect(() => {
+    readingRef.current = false;
     setReadingBack(false);
     const end = endRef.current;
     if (!ready || !end) return;
@@ -170,13 +171,32 @@ export function Conversation({ id }: { id: string }) {
   const draftInvoice = features.invoices && draft?.invoiceId ? thread?.deals.flatMap((deal) => deal.invoices ?? []).find((invoice) => invoice.id === draft.invoiceId) ?? null : null;
   // A new draft grows the composer, which would cover the last message: scroll to the end again once it has grown.
   const revealEnd = useRef(false);
-  useEffect(() => {
-    if (phase !== "editing") return;
+  const draftKey = draft ? `${draft.id}:${draft.version}:${draft.chosenAlternative ?? ""}` : null;
+  const loadedDraft = useRef<{ thread: string; key: string | null } | null>(null);
+  // Docky wrote a new reply (they wrote again, or a teammate asked) while the creator was typing: the creator's stays, and a note offers Docky's.
+  const [newerDraft, setNewerDraft] = useState(false);
+  const loadDraft = () => {
     setText(draft?.body ?? "");
     setEdited(false);
-    revealEnd.current = true;
+    setNewerDraft(false);
+    setNotSent(false);
+    // Someone reading back stays where they are.
+    revealEnd.current = !readingRef.current;
+  };
+  useEffect(() => {
+    // The approved words stay put until the send is settled.
+    if (phase === "sending") return;
+    const last = loadedDraft.current;
+    if (last?.thread === id && last.key === draftKey) return;
+    loadedDraft.current = { thread: id, key: draftKey };
+    if (last?.thread === id && phase === "editing" && edited && text.trim()) { setNewerDraft(draft !== null); return; }
+    // They answered after the reply went: the composer comes back with the next one.
+    if (draft && phase === "sent") setPhase("editing");
+    // A swapped draft changes the composer's height, which moves the page: that isn't reading back, which would fold it.
+    if (last?.thread === id && !readingRef.current) quietUntil.current = Date.now() + 800;
+    loadDraft();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.id, draft?.version, draft?.chosenAlternative]);
+  }, [id, draftKey, phase]);
 
   // Opening a conversation lands at the start of their latest message, so Docky's read (right under it) is in view; a new
   // message or deal after that keeps the end in view.
@@ -225,8 +245,8 @@ export function Conversation({ id }: { id: string }) {
   const recipient = view ? atHandle(view.handle) : "";
   const scam = Boolean(view?.scamReason);
   // Who is writing, next to what they wrote: a company pitch from a personal address or a tiny account (core senderNotes).
-  const lastInboundText = [...(view?.messages ?? [])].reverse().find((message) => message.direction === "inbound" && message.text)?.text ?? null;
-  const senderChecks = view && !scam && view.topLabel === "brand_deal" ? senderNotes({ channel: view.channel, handle: view.handle, text: lastInboundText, followerCount: view.participant?.followerCount ?? null, verified: view.participant?.verified ?? null }) : [];
+  const theirWords = (view?.messages ?? []).filter((message) => message.direction === "inbound" && message.text).slice(-10).map((message) => message.text).join("\n");
+  const senderChecks = view && !scam && view.topLabel === "brand_deal" ? senderNotes({ channel: view.channel, handle: view.handle, text: theirWords, followerCount: view.participant?.followerCount ?? null, verified: view.participant?.verified ?? null }) : [];
   const brief = view ? dealBrief(view, now || Date.now(), features.dealRead) : null;
   const writingConsent = settings.data?.voiceConsent.find((item) => item.igAccountId === view?.igAccountId)?.consented;
   // A closed conversation still takes a recap or a payment reminder for one of its deals.
@@ -261,9 +281,12 @@ export function Conversation({ id }: { id: string }) {
   async function regenerate(chip: DraftChip | "regenerate", force = false, steer?: string, anyway = false) {
     if (!view) return;
     if (edited && !force) { setConfirmReplace(anyway ? { anyway: true } : steer ? { instruction: steer } : chip); return; }
+    const typed = edited;
     if (anyway || steer) answering.current = view.lastInboundAt;
     const answerAnyway = features.leaveToMe && !draft?.purpose && (anyway || (Boolean(draft) && !left && (chip !== "regenerate" || (answering.current !== null && answering.current === view.lastInboundAt))));
     setConfirmReplace(null);
+    // They agreed to replace it, so the new draft may load over it.
+    setEdited(false);
     setBusyHeight(composer.current?.offsetHeight ?? null);
     setBusyChip(chip);
     setActionError(null);
@@ -276,6 +299,7 @@ export function Conversation({ id }: { id: string }) {
       if (steer) setInstruction("");
       if (draft && was.trim()) setBefore((items) => [...items, was]);
     } catch (failure) {
+      setEdited(typed);
       setActionError(errorMessage(failure, "DealDock couldn't write a draft right now."));
     } finally {
       setBusyChip(null);
@@ -287,6 +311,8 @@ export function Conversation({ id }: { id: string }) {
     if (!view || phase === "sending") return;
     if (edited && !force) { setConfirmReplace({ dealId: deal.id, purpose, invoiceId }); return; }
     setConfirmReplace(null);
+    const typed = edited;
+    setEdited(false);
     setPurposeDeal(deal.id);
     setDrafting(deal.id);
     setActionError(null);
@@ -296,6 +322,7 @@ export function Conversation({ id }: { id: string }) {
     try {
       await appStore.generateDraft(view.id, { purpose, dealId: deal.id, ...(invoiceId ? { invoiceId } : {}) });
     } catch (failure) {
+      setEdited(typed);
       // The composer may be hidden (a closed conversation), so the failure is a toast.
       toast(errorMessage(failure, "DealDock couldn't write that message right now."), { tone: "error" });
     } finally {
@@ -419,6 +446,8 @@ export function Conversation({ id }: { id: string }) {
     if (!view || !draft) return;
     if (edited && !force) { setConfirmReplace(index); return; }
     setConfirmReplace(null);
+    const typed = edited;
+    setEdited(false);
     setBusyHeight(composer.current?.offsetHeight ?? null);
     setBusyChip("regenerate");
     setActionError(null);
@@ -427,6 +456,7 @@ export function Conversation({ id }: { id: string }) {
       await appStore.chooseAlternative(view.id, { draftId: draft.id, alternative: index });
       if (was.trim()) setBefore((items) => [...items, was]);
     } catch (failure) {
+      setEdited(typed);
       setActionError(errorMessage(failure, "Couldn't switch to that option. Try again."));
     } finally {
       setBusyChip(null);
@@ -443,10 +473,19 @@ export function Conversation({ id }: { id: string }) {
   }
   const typeDraft = (value: string) => { setText(value); setEdited(true); if (before.length) setBefore([]); };
 
+  /** A reply that didn't go needs its composer on screen, whatever the page scrolled to while it was sending. */
+  function openComposer() {
+    readingRef.current = false;
+    setReadingBack(false);
+    quietUntil.current = Date.now() + 800;
+  }
+
   function approve() {
     if (!view || sendDisabled || phase !== "editing") return;
     const finalText = text.trim();
     const handle = view.handle;
+    // What is approved is this draft, after reading up to this message; both are checked again when the undo window ends.
+    const approved = { draftId: draft?.id, seenInboundAt: view.lastInboundAt };
     setSentInvoice(draftInvoice);
     setPhase("sending");
     setActionError(null);
@@ -456,7 +495,7 @@ export function Conversation({ id }: { id: string }) {
       toast: false,
       message: `Sending to ${atHandle(handle)}`,
       commit: async () => {
-        const sent = await appStore.send(view.id, finalText, { asVoice: voiceSend, voiceClipId: voiceClipId ?? undefined });
+        const sent = await appStore.send(view.id, finalText, { ...approved, asVoice: voiceSend, voiceClipId: voiceClipId ?? undefined });
         setResult(sent);
         setLearned(sent.learned ?? []);
       },
@@ -466,8 +505,8 @@ export function Conversation({ id }: { id: string }) {
     void pending.outcome.then((outcome) => {
       setSendId(null);
       if (outcome.status === "committed") { setPhase("sent"); setText(""); setBefore([]); }
-      else if (outcome.status === "failed") { setPhase("editing"); setNotSent(true); setActionError(errorMessage(outcome.error, view.channel === "email" ? "The email wasn't sent. Try again." : "Instagram didn't accept this reply. It was not sent.")); }
-      else if (outcome.status === "cancelled") { setPhase("editing"); setNotSent(true); setActionError(outcome.reason === "offline" ? "You went offline, so nothing was sent. Your draft is still here." : "Not sent. Your draft is still here."); }
+      else if (outcome.status === "failed") { openComposer(); setPhase("editing"); setNotSent(true); setActionError(errorMessage(outcome.error, view.channel === "email" ? "The email wasn't sent. Try again." : "Instagram didn't accept this reply. It was not sent.")); }
+      else if (outcome.status === "cancelled") { openComposer(); setPhase("editing"); setNotSent(true); setActionError(outcome.reason === "offline" ? "You went offline, so nothing was sent. Your draft is still here." : "Not sent. Your draft is still here."); }
       else setPhase("editing");
     });
   }
@@ -537,7 +576,13 @@ export function Conversation({ id }: { id: string }) {
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
   const folded = readingBack && !phone && !typing && Boolean(draft) && phase === "editing" && confirmReplace === null && !busyChip;
   // Asked before a new draft replaces the creator's edits, in either composer.
-  const replaceAlert = confirmReplace !== null && (
+  const replaceAlert = confirmReplace === null ? newerDraft && (
+    <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-docky-tint py-2 pl-3.5 pr-2.5 text-[13.5px] text-ink-2 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--dd-docky)_20%,transparent)]">
+      <span className="min-w-0 flex-1 basis-56"><b className="font-semibold text-ink">Docky wrote a new reply.</b> What you typed is still here.</span>
+      <Button size="sm" variant="secondary" onClick={() => setNewerDraft(false)}>Keep mine</Button>
+      <Button size="sm" variant="primary" onClick={() => { openComposer(); loadDraft(); }}>Use Docky&apos;s</Button>
+    </div>
+  ) : (
     <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl bg-waiting-tint py-2 pl-3.5 pr-2.5 text-[13.5px] text-ink-2 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--dd-waiting)_28%,transparent)]">
       <TriangleAlert aria-hidden size={16} className="shrink-0 text-waiting" />
       <span className="min-w-0 flex-1 basis-56"><b className="font-semibold text-ink">Replace your edits?</b> Docky&apos;s new version would replace the changes you typed.</span>
