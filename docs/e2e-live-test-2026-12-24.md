@@ -99,4 +99,7 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 54 | Activity | Changing the follow-up delay was logged as "changed region settings" | "changed when follow-ups are due" |
 | 55 | Studio, Your voice | "Speaking voice · Not set up" opened a page saying voice notes are not switched on | The row shows only when they are, or when a voice exists |
 | 56 | About you, Busy dates | "Add" opened an empty form that needed a second "Add dates", and a note without a date was dropped without a word | It opens with a row ready, and asks for the missing date |
+| 57 | Docky, "Your voice" | Counted replies the creator left out and rules that are off | Counts what is in use, as Studio does |
+| 58 | Docky's read on a narrow window | The add-on price was cut to "add…" | It takes a second line |
+| 59 | Settings, Connections | Promised Gmail and comments where neither is set up | Says what the page is for |
 

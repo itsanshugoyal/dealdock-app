@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   AudioLines, BadgeCheck, Banknote, BookUser, Check, ChartNoAxesColumn, ChevronRight, Clapperboard, FilePlus2, Hand, Handshake, Lock, MessageCircle, PencilLine, Send, ShieldCheck, Tag, type LucideIcon,
 } from "lucide-react";
-import { knowledgeSections, withInstagramProfile } from "@dealdock/core";
+import { knowledgeSections, withInstagramProfile, type VoiceStudio } from "@dealdock/core";
 import { describeAudit } from "../../components/activity-words";
 import { Docky } from "../../components/docky";
 import { usePostScan } from "../../components/detection";
@@ -228,6 +228,13 @@ function Quiet({ title, text, mood }: { title: string; text: string; mood?: "hap
   );
 }
 
+/** "3 replies learned · 1 rule": the replies kept and the rules that are on, as Studio counts them. */
+function voiceWords(studio: VoiceStudio): string {
+  const kept = studio.samples.filter((sample) => !sample.excluded).length;
+  const on = studio.rules.filter((rule) => rule.status === "pinned" || rule.status === "active").length;
+  return `${kept} ${pluralize(kept, "reply", "replies")} learned · ${on} ${pluralize(on, "rule")}`;
+}
+
 const RowSkeletons = () => <div className="flex flex-col gap-2 px-[18px] pb-4">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-11 w-full rounded-[10px]" />)}</div>;
 
 /** Where his words come from, each a step into Studio. One creator shows their numbers; several read in general. */
@@ -244,7 +251,7 @@ function WritesFrom({ account, handle, many }: { account: string | null; handle:
   const query = account && handle ? `?account=${encodeURIComponent(account)}` : "";
   const offerCount = (offers.data ?? []).filter((offer) => !account || !offer.igAccountId || offer.igAccountId === account).length;
   const rows: Array<{ href: string; icon: LucideIcon; title: string; detail: ReactNode }> = [
-    { href: `/voice${query}`, icon: AudioLines, title: "Your voice", detail: many ? `One for each of ${many} creators` : !studio ? "How you write" : !studio.consent.granted ? "Learning is off" : studio.learningPaused ? "Learning is paused" : `${studio.samples.length} ${pluralize(studio.samples.length, "reply", "replies")} learned · ${studio.rules.length} ${pluralize(studio.rules.length, "rule")}` },
+    { href: `/voice${query}`, icon: AudioLines, title: "Your voice", detail: many ? `One for each of ${many} creators` : !studio ? "How you write" : !studio.consent.granted ? "Learning is off" : studio.learningPaused ? "Learning is paused" : voiceWords(studio) },
     { href: "/offers", icon: Tag, title: "Offers and prices", detail: offers.data ? (offerCount ? `${offerCount} ${pluralize(offerCount, "offer")}` : "None yet. Add one so I can quote it") : "What you sell" },
     ...(features.creatorKnowledge ? [{ href: `/about-you${query}`, icon: BookUser, title: "About you", detail: about ? `${about.filled} of ${about.total} parts filled in` : many ? "One for each creator" : "Your niche, audience and terms" }] : []),
     ...(features.leaveToMe ? [{ href: `/voice${query}#leave-to-me`, icon: Hand, title: "Leave to me", detail: topics === null ? "Topics only the creator answers" : `${topics} ${pluralize(topics, "topic")} I won't answer for you` }] : []),

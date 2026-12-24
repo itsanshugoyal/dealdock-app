@@ -153,7 +153,7 @@ export function ReadCard({ thread, brief, readAt, replies, agreed, onUseQuote }:
             <p className={FIGURE_LABEL}>{quote.exact ? "Your price" : "Closest on your rate card"}</p>
             <div className="mt-1 rounded-[10px] bg-surface px-2.5 py-1.5 shadow-[inset_0_0_0_1px_var(--dd-hairline)]">
               <p className="truncate text-[13.5px] font-semibold leading-[19px] text-ink" title={quote.offerName}>{quote.offerName}</p>
-              <p className="truncate text-[12.5px] leading-[17px] text-ink-2" title={addOns ? `${price}, plus ${addOnsFull(quote.addOns, ctx)}` : undefined}>{price}{addOns ? ` · ${addOns}` : quote.exact && " · an exact match"}</p>
+              <p className="line-clamp-2 text-[12.5px] leading-[17px] text-ink-2" title={addOns ? `${price}, plus ${addOnsFull(quote.addOns, ctx)}` : undefined}>{price}{addOns ? ` · ${addOns}` : quote.exact && " · an exact match"}</p>
               <UsePrice quote={quote} steer={steer} onUse={onUseQuote} />
             </div>
           </div>
