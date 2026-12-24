@@ -122,10 +122,13 @@ test.describe("comment leads in the demo", () => {
     await pane.getByRole("link", { name: /Next: @arjun\.fit/ }).click();
     await expect(page.getByRole("article", { name: "Comment from @arjun.fit" })).toBeVisible();
     await expect(arjun).toHaveAttribute("aria-current", "true");
+    const comment = page.getByRole("article", { name: "Comment from @arjun.fit" });
     await page.getByRole("button", { name: "Skip", exact: true }).click();
+    await expect(comment).toHaveCount(0, { timeout: 15_000 });
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(arjun).toBeVisible();
-    await arjun.click();
+    // Undo reopens it. Until then the next comment is on screen, and Skip would skip that one.
+    await expect(comment).toBeVisible({ timeout: 15_000 });
+    await expect(arjun).toHaveAttribute("aria-current", "true");
     await page.getByRole("button", { name: "Skip", exact: true }).click();
     await expect(arjun).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByRole("tab", { name: "Comments 2" })).toBeVisible({ timeout: 15_000 });
