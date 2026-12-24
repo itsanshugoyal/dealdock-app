@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { openRevenueList, owedConversation, owedMenuItem, owedRow, saleRow } from "./revenue-rows";
 import { startWithPreviewsOff } from "./previews-off";
 
@@ -16,7 +16,7 @@ test.describe("invoices in the demo", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
   /** The approve control is a button on desks and a slide knob on phones; both take Enter. */
   async function approve(page: Page) {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { previewsOff, startWithPreviewsOff } from "./previews-off";
 
 test.beforeEach(startWithPreviewsOff);
@@ -38,6 +38,6 @@ test.describe("Docky's page", () => {
     }
     await expect(page.getByRole("button", { name: /^(Send|Approve & send)/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   });
 });

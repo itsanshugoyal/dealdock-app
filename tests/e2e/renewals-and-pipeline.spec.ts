@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { startWithPreviewsOff } from "./previews-off";
 
 test.beforeEach(startWithPreviewsOff);
@@ -17,7 +17,7 @@ test.describe("renewals and the coach pipeline in the demo", () => {
   }
   /** Scans only what this feature added, so another screen's work in progress can't fail it. */
   async function noAxeViolations(page: Page, selector: string) {
-    expect((await new AxeBuilder({ page }).include(selector).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).include(selector).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
 
   test("a renewal on Today drafts a pitch, and Not now puts it away", async ({ page }) => {

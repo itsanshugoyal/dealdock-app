@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 
 // The demo as a new browser opens it: no previews set, so every feature has its registry default, the same
 // as a new production workspace. Thirteen redesign features are on; Year and tax and invoice links wait on
@@ -57,7 +57,7 @@ test.describe("the demo with the default features", () => {
     for (const path of ["/", "/deals"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 30_000 });
-      expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations, path).toEqual([]);
+      expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations, path).toEqual([]);
     }
   });
 

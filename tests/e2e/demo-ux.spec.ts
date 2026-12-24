@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { readFile } from "node:fs/promises";
 import { startWithPreviewsOff } from "./previews-off";
 
@@ -14,7 +14,7 @@ test.describe("demo product UI regressions", () => {
   }
 
   async function noAxeViolations(page: Page) {
-    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    const results = await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze();
     expect(results.violations).toEqual([]);
   }
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { startWithPreviewsOff } from "./previews-off";
 
 test.beforeEach(startWithPreviewsOff);
@@ -35,7 +35,7 @@ test.describe("demo visual polish regressions", () => {
     await expect(page.getByLabel("Price from")).toHaveValue("60000");
     await expect(page.getByLabel("Up to", { exact: false })).toHaveValue("90000");
     await noOverflow(page);
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
     await page.getByLabel("Name", { exact: true }).fill("My unsaved offer name");
     await page.getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByText("Discard changes?", { exact: true })).toBeVisible();
@@ -57,7 +57,7 @@ test.describe("demo visual polish regressions", () => {
     const panel = page.getByRole("dialog", { name: "Filter conversations" });
     await expect(panel.getByRole("radiogroup", { name: "Channel" }).getByRole("radio")).toHaveCount(3);
     await expect(panel.getByRole("button", { name: /^Waiting/ })).toHaveAttribute("aria-pressed", "false");
-    expect((await new AxeBuilder({ page }).include("[role=dialog][aria-label='Filter conversations']").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).include("[role=dialog][aria-label='Filter conversations']").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
     await page.keyboard.press("Escape");
     // Four views as tabs: the demo has comment leads, so Comments shows.
     await expect(rail.getByRole("tab")).toHaveCount(4);
@@ -144,7 +144,7 @@ test.describe("demo visual polish regressions", () => {
     await expect(hide).toHaveAttribute("aria-expanded", "true");
     if (testInfo.project.name === "mobile") expect((await hide.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await noOverflow(page);
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
     await hide.click();
     await expect(page.getByText("Draft", { exact: true })).toHaveCount(0);
   });
@@ -188,7 +188,7 @@ test.describe("demo visual polish regressions", () => {
       await expect(sheet.getByRole("link", { name: "Review this creator's voice" })).toHaveAttribute("href", "/voice?account=ig-demo-diya");
       await expect(sheet.getByText(/Check prices, dates and availability before approving/)).toBeVisible();
       await noOverflow(page);
-      expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+      expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
       await page.screenshot({ path: `.turbo/polish-${testInfo.project.name}-${theme.toLowerCase()}-draft-explanation.png`, animations: "disabled" });
       await sheet.getByRole("button", { name: "Close", exact: true }).click();
       await expect(sheet).not.toBeVisible();
@@ -245,7 +245,7 @@ test.describe("demo visual polish regressions", () => {
         await noOverflow(page);
         // Fades still run with reduced motion; axe reads a half-faded button as low contrast.
         await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
-        const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+        const results = await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze();
         expect(results.violations).toEqual([]);
         await page.screenshot({ path: `.turbo/polish-${testInfo.project.name}-${theme}-${screen.name}.png`, fullPage: true, animations: "disabled" });
       }

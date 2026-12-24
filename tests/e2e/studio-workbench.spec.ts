@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { startWithPreviewsOff } from "./previews-off";
 
 test.beforeEach(startWithPreviewsOff);
@@ -22,7 +22,7 @@ test.describe("Studio's Workbench", () => {
     await expect(page.getByRole("heading", { name: "What Docky used" })).toBeVisible();
     // Nothing here sends: no Approve, no Send.
     await expect(page.getByRole("button", { name: /Approve|^Send/ })).toHaveCount(0);
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   });
 
   test("a number in the draft lights the fact it came from", async ({ page, isMobile }) => {
@@ -38,7 +38,7 @@ test.describe("Studio's Workbench", () => {
     await expect(page.getByRole("button", { name: /^Fact \d, Offer: .*held back$/ })).toBeVisible();
     // The draft reads as it would be sent: the numbers are beside the words, not in them.
     await expect(page.getByRole("listitem").filter({ hasText: "Opens with “Heyy”" })).toBeVisible();
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   });
 
   test("Docky's questions sit beside the reply; a part of what he knows opens in their place", async ({ page, isMobile }) => {

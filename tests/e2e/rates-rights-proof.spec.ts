@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { owedConversation } from "./revenue-rows";
 import { startWithPreviewsOff } from "./previews-off";
 
@@ -21,7 +21,7 @@ test.describe("rates, rights and proof in the demo", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
   /** One of Docky's finds on Today, by its title; See all shows any past the first three. */
   /** Today's finds show one open at a time (guide 06 · A): this opens the usage find from its line when another is open. */

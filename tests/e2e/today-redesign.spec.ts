@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { previewsOff, startWithPreviewsOff } from "./previews-off";
 
 test.beforeEach(startWithPreviewsOff);
@@ -17,7 +17,7 @@ test.describe("Today redesign in the demo", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
 
   test("Record a deal drops an error once its field is changed, and keeps its header while a lower field has focus", async ({ page }) => {

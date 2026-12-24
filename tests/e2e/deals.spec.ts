@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { openRevenueList, owedMenuItem, owedRow, saleRow } from "./revenue-rows";
 import { previewsOff, startWithPreviewsOff } from "./previews-off";
 
@@ -14,7 +14,7 @@ test.describe("deals in the demo", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
   async function noAxeViolations(page: Page) {
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   }
 
   test("an unpaid deal is owed on Today and in Revenue until it's marked paid", async ({ page }) => {

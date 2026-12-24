@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { settledAxe } from "./axe";
 import { formatMoneyExact } from "@dealdock/core";
 
 const enabled = process.env.E2E_REAL_PRODUCT === "true";
@@ -12,7 +12,7 @@ test.describe("live product critical path", () => {
     await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
     const detail = page.locator("a[data-thread-row]").filter({ hasText: `@e2e.${testInfo.project.name}` });
     await expect(detail).toBeVisible();
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
     await detail.click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText("@");
     await expect(page.getByRole("list", { name: "Conversation history" })).toBeVisible();
@@ -86,11 +86,11 @@ test.describe("live product critical path", () => {
     await page.goto("/settings#data");
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your data" })).toBeVisible();
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
     await page.goto("/settings#notifications");
     await expect(page.getByText("Push notifications are not configured or supported on this device.")).toBeVisible();
     await expect(page.getByRole("button", { name: /Enable notifications on this device|Enable or reconnect this device/ })).toHaveCount(0);
-    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect((await (await settledAxe(page)).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   });
 
   test("the local bridge rejects out-of-scope and cross-site requests", async ({ page }) => {
