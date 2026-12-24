@@ -27,7 +27,7 @@ import {
 } from "@dealdock/core";
 import type { ClassifyInput, CreatorContext, DealSuggestionInput, DraftInput, DraftThreadMessage, MeasuredStyleInput, OfferContext, VoiceRuleContext } from "./types";
 import { DEAL_READ_PROPERTY, DEAL_READ_RULES } from "./deal-read-tool";
-import { AI_TELLS, hindiGender, languageOf, moneyAmounts, saysMoneyArrived, setsPaymentTerms, wordCount, type TextLanguage } from "./style-text";
+import { AI_TELLS, asksAbout, hindiGender, languageOf, moneyAmounts, saysMoneyArrived, setsPaymentTerms, wordCount, type ReplyTopic, type TextLanguage } from "./style-text";
 import { draftScope, LENGTH_BUCKETS, ruleFamily, scopeRank, steeringText, type LintOptions } from "./style-learning";
 
 /**
@@ -35,7 +35,7 @@ import { draftScope, LENGTH_BUCKETS, ruleFamily, scopeRank, steeringText, type L
  * accuracy metrics are computed per version (ARCHITECTURE.md §5.2) — bump it
  * on ANY change to this file; CI runs evals on prompt changes (M2).
  */
-export const PROMPT_VERSION = "2.10.0-pipeline";
+export const PROMPT_VERSION = "2.11.0-pipeline";
 
 export const CLASSIFY_TOOL = {
   name: "classify_message",
@@ -208,9 +208,10 @@ const DRAFT_RULES = `- Match the language mix of the conversation (Hinglish in, 
 - Quote a price only when an offer lists it, the creator explicitly confirmed it in the thread, or the creator's note or <current_draft> gives it. Copy the exact amount without rounding; typical ranges and the other person's proposed budget are not the creator's price.
 - Usage rights, partnership ads (whitelisting), exclusivity, an extra revision round, rush delivery and raw footage have a price only when an offer lists it under add-ons. Quote that exact amount when they ask; when it isn't listed and the creator's note doesn't price it, say you'll confirm it and list it in missingFacts.
 - If a fact you need is missing, write a natural reply that asks for it or says you'll confirm. Never use brackets or placeholders like [price]. List each fact missing from the creator's side in missingFacts; what THEM hasn't said belongs in a question to them, not in missingFacts.
-- Speak for the creator only as far as the thread, the offers, their own answers or their note go. Never say what they did, where they are, how they feel about a date or what they plan, and never say something is open, available or included unless one of those says so. When THEM asks, say you'll check and tell them, or ask back.
+- Speak for the creator only as far as the thread, the offers, their own answers or their note go. Never say what they did, where they are, how they feel about a date or what they plan, and never say something is open, available or included unless one of those says so. When THEM asks, say you'll check and tell them, or ask back. "Do you coach / teach / sell this?" is a yes only when an offer or their own answers say so.
 - When THEM says they paid, thank them and say you'll check and confirm. Never say the money arrived: only the creator can see that.
 - In Hindi or Hinglish, don't guess the creator's gender. Unless their own messages show it, avoid "karta/karti hoon" and "karunga/karungi": use forms that fit anyone ("karte hain", "bata dete hain", "check karke batate hain").
+- A change they ask for (more work, less money, an earlier date) isn't agreed until the creator says so: say you'll look at it. Never confirm it, and never ask THEM to confirm it.
 - Never promise to send something the creator hasn't provided.
 - Always answer by calling write_reply exactly once.`;
 
@@ -369,6 +370,7 @@ const THIS_ONCE = /^(?:(?:revised|updated|adjusted|final)\b.*\b(?:total|price|fe
 const asCheck = (fact: string) => {
   if (/^\s*check\b/i.test(fact)) return fact;
   if (!PRICE_WORDS.test(fact) && PAYMENT_ARRIVED.test(fact)) return CHECK_ARRIVED;
+  if (/^(?:feasibility|confirmation|whether)\b/i.test(fact)) return `check ${fact.charAt(0).toLowerCase()}${fact.slice(1)}`;
   const named = fact.trim().replace(/^(?:your|the|a|an)\s+/i, "");
   return THIS_ONCE.test(named) ? `check your ${named.charAt(0).toLowerCase()}${named.slice(1)}` : fact;
 };
@@ -531,6 +533,11 @@ function threadLines(
 }
 
 /** Assemble the full v2 draft prompt. Pure: the heuristic pipeline uses it too, for the same targets and context. */
+/** Everything the creator wrote about themselves in About you, as one text. */
+function voiceKnowledge(creator: CreatorContext): string {
+  return creator.knowledge ? JSON.stringify(creator.knowledge) : "";
+}
+
 export function buildDraftPrompt(input: DraftInput): DraftPrompt {
   const creator = input.creator;
   const label = ClassificationLabel.safeParse(input.classificationLabel).data ?? null;
@@ -583,6 +590,14 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
   const noted = notePrices(note, creator.currencyCode);
   const prices = deal || comment ? [] : noted.length > 0 ? noted : notePrices(current, creator.currencyCode);
   const noteMoney = moneyContext(creator);
+  // What the checker holds a fresh reply to: each thing they're waiting on is mentioned, and nothing unsold gets a yes.
+  const asked = fresh ? (["payment", "coaching", "course"] as const).filter((topic) => asksAbout(waitingText, topic)) : [];
+  const known = [creator.businessSummary, note ?? "", voiceKnowledge(creator), ...input.threadHistory.filter((m) => m.direction === "outbound").map(messageText)].join("\n");
+  const unconfirmed = asked.filter((topic) => topic !== "payment"
+    && !offers.some((offer) => offer.dealType === topic)
+    && !(topic === "coaching" ? creator.typicalCoachingMinor : creator.typicalCourseMinor)
+    && !asksAbout(known, topic));
+
   // Flagged for the creator however the model answers, the way missing offer prices are.
   const flagged = deal
     ? (deal.missing ?? [])
@@ -591,6 +606,7 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
         ...(label === "brand_deal" && creator.knowledge ? wontDoHits(creator.knowledge, waitingText).map((item) => `check this isn't ${item}, which you said you don't promote`) : []),
         // The creator's own price covers what this message asks for.
         ...(label === "brand_deal" && prices.length === 0 && !chipSet.has("decline_politely") ? missingAddOnPrices(waitingText, offers) : []),
+        ...unconfirmed.map((topic) => `check you offer ${topic === "course" ? "a course" : topic}: nothing in Offers or About you says so`),
         ...exclusivities.map((item) => `check this brand doesn't compete with your exclusivity with ${item.with} (until ${item.until})`),
       ];
 
@@ -619,7 +635,7 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
             : `Draft the creator's reply to the latest message from THEM${label ? ` (type: ${LABEL_WORDS[label] ?? label})` : ""}.`,
           `Structure: ${STRUCTURE[structureKey]}`,
           ...(fresh && waiting.length > 1
-            ? [`THEM sent ${waiting.length} messages since the creator's last reply. Cover everything still open in them, the latest first, in a short clause each: every question, request or payment they report. Skip praise and anything a later message settles.`]
+            ? [`THEM sent ${waiting.length} messages since the creator's last reply. Cover everything still open in them, the latest first, in a short clause each: every question, request or payment they report. Skip praise and anything a later message settles. Whatever the facts don't answer is "I'll check and tell you", never a yes, even to "do you offer this?".`]
             : []),
         ]),
     ...(email
@@ -694,6 +710,8 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
       targetWords,
       ...(deal && { amounts: { money: deal.money, allowedMinor: deal.allowedMinor } }),
       ...(email && { email: true }),
+      ...(waiting.length > 1 && asked.length > 0 && { mustCover: asked }),
+      ...(unconfirmed.length > 0 && { unconfirmed }),
       // What a draft may not claim, unless the creator's own words say it.
       ...(!deal && !setsPaymentTerms(`${user}\n${voice}`) && { noPaymentTerms: true }),
       ...(!deal && { noReceipt: !saysMoneyArrived(`${note ?? ""}\n${current ?? ""}`), hindiVoice: hindiGender([...creatorTexts, note ?? "", input.current ?? ""]) }),

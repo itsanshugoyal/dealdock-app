@@ -103,6 +103,32 @@ export function setsPaymentTerms(text: string): boolean {
   return text.split(/(?<=[.!?\n])/).some((sentence) => PAYMENT_TERMS.test(sentence) && !sentence.trim().endsWith("?"));
 }
 
+/** Something they can ask about besides a brand deal, however it's worded. */
+const TOPIC = {
+  coaching: /\b(?:coach(?:ing|es)?|mentor(?:ing|ship)?|1\s?(?::|-|on)[\s-]?1|one[- ]on[- ]one|teach|sikha\w*|seekh\w*)\b/i,
+  course: /\b(?:course|classes|masterclass|workshop|cohort)\b/i,
+  // Said as done, so "is the advance ok?" isn't one.
+  payment: /\b(?:utr|paid|payment (?:is )?(?:done|sent|made|kar di\w*|ho gay[ai])|(?:payment|advance|amount|money)\b[^.!?\n]{0,30}\b(?:done|sent|transferred|bhej\w*)|transferred)\b/i,
+} as const;
+const TOPIC_WORDS = { coaching: "their coaching question", course: "their course question", payment: "the payment they say they sent" } as const;
+export type ReplyTopic = keyof typeof TOPIC;
+export const asksAbout = (text: string, topic: ReplyTopic): boolean => TOPIC[topic].test(text);
+
+/** What they asked in the messages still waiting that this draft never mentions. */
+export function leftOut(text: string, topics: readonly ReplyTopic[]): string[] {
+  const said = (topic: ReplyTopic) => (topic === "payment" ? /\b(?:payment|advance|paid|transfer\w*|amount|money|paise|utr)\b/i : TOPIC[topic]).test(text);
+  return topics.filter((topic) => !said(topic)).map((topic) => TOPIC_WORDS[topic]);
+}
+
+const SAYS_YES = /\b(?:yes|yep|yeah|yup|of course|definitely|absolutely|haan(?:ji)?|bilkul|zaroor|possible hai|i (?:do|offer|coach|teach|run|give)|(?:dete|deta|deti|karwate) (?:hain|hai|hu|hoon|hun))\b/i;
+/** The draft says yes to something the creator never said they sell. "I'll check and tell you" is fine. */
+export function claimsToSell(text: string, topics: readonly ReplyTopic[]): boolean {
+  return text.split(/(?<=[.!?\n])/).some((sentence) => SAYS_YES.test(sentence) && topics.some((topic) => TOPIC[topic].test(sentence)));
+}
+
+/** "karta/karte hoon", "bhejta/bhejte": both forms left in for someone to pick. */
+export const leavesBothForms = (text: string): boolean => /\p{L}{2,}(?:ta|te|ti|unga|ungi|enge|a|i)\/(?:\p{L}{2,}(?:te|ta|ti|unga|ungi|enge)|[tg][aie])\b/iu.test(text);
+
 const HINDI_F = /\b\p{L}+(?:ungi|oongi)\b|\b\p{L}+ti (?:hoon|hun|hu|hoo)\b|\b(?:rahi|gayi|gyi) (?:hoon|hun|hu)\b|[\p{L}\p{M}]+(?:ूंगी|ूँगी)|ती हूं|ती हूँ/iu;
 const HINDI_M = /\b\p{L}+(?:unga|oonga)\b|\b\p{L}+ta (?:hoon|hun|hu|hoo)\b|\b(?:raha|gaya|gya) (?:hoon|hun|hu)\b|[\p{L}\p{M}]+(?:ूंगा|ूँगा)|ता हूं|ता हूँ/iu;
 /** How the creator's own Hindi speaks of themselves: "f", "m", or null when nothing shows it. */

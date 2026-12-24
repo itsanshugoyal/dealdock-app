@@ -60,8 +60,8 @@ describe("add-on prices in drafts", () => {
   });
 
   it("asks to check what's decided for one deal, instead of adding it for good", () => {
-    expect(mergeMissingFacts([], ["your revised total for 2 reels", "Availability for a Jan 2 first draft", "your 1:1 coaching availability"]))
-      .toEqual(["check your revised total for 2 reels", "check your availability for a Jan 2 first draft", "your 1:1 coaching availability"]);
+    expect(mergeMissingFacts([], ["your revised total for 2 reels", "Availability for a Jan 2 first draft", "your 1:1 coaching availability", "feasibility of 2 reels within ₹75,000"]))
+      .toEqual(["check your revised total for 2 reels", "check your availability for a Jan 2 first draft", "your 1:1 coaching availability", "check feasibility of 2 reels within ₹75,000"]);
   });
 
   it("covers every message still waiting, not only the latest", () => {
@@ -74,6 +74,31 @@ describe("add-on prices in drafts", () => {
     const one = buildDraftPrompt({ ...reply("x", { creator: unpriced }), threadHistory: history.slice(0, 3) });
     expect(one.user).not.toContain("since the creator's last reply");
     expect(several.targetWords).toBe(one.targetWords + 10);
+  });
+
+  it("holds a reply to each thing they're waiting on, and to what the creator said they sell", () => {
+    const at = (direction: "inbound" | "outbound", text: string) => ({ ...reply(text).threadHistory[0]!, direction, text });
+    const history = [at("outbound", "Looking forward to the brief."), at("inbound", "Hi, advance ka payment done, ₹37,500 bhej diya hai"), at("inbound", "aap 1:1 coaching dete ho kya?"), at("inbound", "Can it be 2 reels in the same ₹75,000?")];
+    const { lint, context } = buildDraftPrompt({ ...reply("x", { creator: unpriced }), threadHistory: history });
+    expect(lint.mustCover).toEqual(["payment", "coaching"]);
+    expect(lint.unconfirmed).toEqual(["coaching"]);
+    expect(context.missingFacts).toContain("check you offer coaching: nothing in Offers or About you says so");
+    const only = (text: string) => lintDraft(text, { avoidPhrases: [], targetWords: null, mustCover: lint.mustCover, unconfirmed: lint.unconfirmed });
+    expect(only("I'll look at 2 reels for ₹75,000. I'll check the advance, and tell you about coaching.")).toEqual([]);
+    expect(only("I'll look at 2 reels for ₹75,000 and check the advance.")).toEqual(["Also answer their coaching question, in a short clause"]);
+    expect(only("Thanks for the advance! Yes, I do 1:1 coaching.")[0]).toMatch(/Don't say yes to coaching/);
+    expect(only("Advance check karte hain. 1:1 coaching bilkul possible hai.")[0]).toMatch(/Don't say yes to coaching/);
+    // Their own words, an offer or a price settle it.
+    expect(buildDraftPrompt({ ...reply("x", { creator: { ...unpriced, businessSummary: "Fitness creator with 1:1 coaching" } }), threadHistory: history }).lint.unconfirmed).toBeUndefined();
+    // One message: the reply is already about it.
+    expect(buildDraftPrompt({ ...reply("x", { creator: unpriced }), threadHistory: history.slice(0, 2) }).lint.mustCover).toBeUndefined();
+  });
+
+  it("doesn't leave two Hindi forms with a slash", () => {
+    const slashed = (text: string) => lintDraft(text, { avoidPhrases: [], targetWords: null });
+    expect(slashed("Main rates share karta/karte hoon.")).toHaveLength(1);
+    expect(slashed("details bhejta/bhejte hain")).toHaveLength(1);
+    expect(slashed("Reel/story dono, 24/7 available, and/or a link https://app.example/rates/abc")).toEqual([]);
   });
 
   it("hears exclusivity without the word", () => {

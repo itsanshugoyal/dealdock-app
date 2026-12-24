@@ -22,6 +22,10 @@ import {
   languageOf,
   saysMoneyArrived,
   setsPaymentTerms,
+  claimsToSell,
+  leavesBothForms,
+  leftOut,
+  type ReplyTopic,
   greetingOf,
   hasDevanagari,
   hindiShare,
@@ -1125,6 +1129,10 @@ export interface LintOptions {
   hindiVoice?: "f" | "m" | null;
   /** They wrote in Hindi or Hinglish and the reply follows them. */
   language?: "hinglish" | "hi";
+  /** Asked in the messages still waiting: the draft has to say something about each. */
+  mustCover?: readonly ReplyTopic[];
+  /** Asked about, and nothing says the creator sells it: the draft may not say yes. */
+  unconfirmed?: readonly ReplyTopic[];
   /** Email drafts: no subject line in the body, no emoji spam. */
   email?: boolean;
 }
@@ -1157,6 +1165,12 @@ export function lintDraft(text: string, options: LintOptions): string[] {
       ? "Don't guess the creator's gender in Hindi: no karta/karti hoon, karunga/karungi; write forms like \"karte hain\", \"bata dete hain\""
       : `The creator writes about themselves as a ${options.hindiVoice === "f" ? "woman (karti hoon, karungi)" : "man (karta hoon, karunga)"} in Hindi`);
   }
+  if (leavesBothForms(text)) violations.push("Don't leave two forms with a slash (karta/karte): write one, like \"karte hain\"");
+  if (options.unconfirmed?.length && claimsToSell(text, options.unconfirmed)) {
+    violations.push(`Don't say yes to ${options.unconfirmed.join(" or ")}: nothing says the creator offers it. Say you'll check and tell them`);
+  }
+  const missed = options.mustCover ? leftOut(text, options.mustCover) : [];
+  if (missed.length) violations.push(`Also answer ${missed.join(" and ")}, in a short clause`);
   if (options.language && languageOf(text) === "en") violations.push("They wrote in Hinglish: reply in Hinglish, mixing Hindi and English the way they do");
   if (options.mustState) {
     const { money, minor } = options.mustState;

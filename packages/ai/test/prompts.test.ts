@@ -47,7 +47,7 @@ function input(over: Partial<DraftInput> = {}): DraftInput {
 
 describe("draft prompt v2", () => {
   it("bumps the prompt version", () => {
-    expect(PROMPT_VERSION).toBe("2.10.0-pipeline");
+    expect(PROMPT_VERSION).toBe("2.11.0-pipeline");
   });
 
   it("orders static → voice → examples → lessons → thread → task", () => {

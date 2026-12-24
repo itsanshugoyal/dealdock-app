@@ -117,4 +117,8 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 72 | "No revised total for 2 reels yet · Add it" | Sent a decision about one deal to About you | "Check your revised total for 2 reels" |
 | 73 | Opening a conversation with a payment banner on a phone | The page took its own opening scroll for reading back and left the newest line and any warning under the banner | It opens on the last line, warnings included |
 | 74 | The banner in a short laptop window | Its buttons took a second row, leaving about 80 px of conversation | The buttons sit beside the words when they fit |
+| 75 | A part payment in the conversation | Two lines for one payment (Part paid, Sale recorded) | One line |
+| 76 | "Do you give 1:1 coaching?" with no coaching offer | The draft said "Yes, I do 1:1 coaching" | A yes is sent back for a rewrite, and the composer says "Check you offer coaching" |
+| 77 | "2 reels in the same ₹75,000?" | One draft in two offered it back as agreed | A change they ask for is never confirmed for the creator |
+| 78 | Hinglish drafts | "karta/karte hoon", both forms left in | Sent back for one form |
 

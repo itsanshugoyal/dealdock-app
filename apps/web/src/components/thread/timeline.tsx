@@ -144,7 +144,10 @@ export function Timeline({ view, thread, deals, now, locale, timezone, read, rea
     const Icon = line.tone === "money" ? CheckCheck : line.text.startsWith("Deal recorded") ? Handshake : line.text.startsWith("Conversation closed") ? Archive : line.text.startsWith("Deal cancelled") ? CircleX : Hourglass;
     entries.push({ at: line.at, node: <SystemLine key={`sys-${line.at}-${line.text}`} icon={Icon} text={line.text} tone={line.tone} at={line.undated ? null : line.at} locale={locale} timezone={timezone} /> });
   }
+  // A payment on a deal already has its own line (Part paid, Marked paid): the sale it recorded isn't said twice.
+  const onDeals = new Set(deals.flatMap((deal) => deal.payments ?? []).map((payment) => payment.id));
   for (const deal of view.closedDeals) {
+    if (onDeals.has(deal.id)) continue;
     const at = Date.parse(deal.closedAt ?? "") || view.lastMessageAt;
     entries.push({ at, node: <SystemLine key={`sale-${deal.id}`} icon={CheckCheck} text={`Sale recorded · ${formatMoneyExact(deal.amountMinor, money)} · ${dealTypeText(deal.dealType)}`} tone="money" at={at} locale={locale} timezone={timezone} /> });
   }
