@@ -59,6 +59,23 @@ describe("add-on prices in drafts", () => {
     expect(mergeMissingFacts([], ["your price for these deliverables"])).toEqual(["your price for these deliverables"]);
   });
 
+  it("asks to check what's decided for one deal, instead of adding it for good", () => {
+    expect(mergeMissingFacts([], ["your revised total for 2 reels", "Availability for a Jan 2 first draft", "your 1:1 coaching availability"]))
+      .toEqual(["check your revised total for 2 reels", "check your availability for a Jan 2 first draft", "your 1:1 coaching availability"]);
+  });
+
+  it("covers every message still waiting, not only the latest", () => {
+    const at = (id: string, direction: "inbound" | "outbound", text: string) => ({ ...reply(text).threadHistory[0]!, id, direction, text });
+    const history = [at("a", "inbound", "Can you do a reel?"), at("b", "outbound", "Sure!"), at("c", "inbound", "Do you allow usage rights?"), at("d", "inbound", "Loved your last reel"), at("e", "inbound", "Can it be 2 reels in the same budget?")];
+    const several = buildDraftPrompt({ ...reply("x", { creator: unpriced }), threadHistory: history });
+    expect(several.user).toContain("THEM sent 3 messages since the creator's last reply.");
+    // The usage question was in an earlier message, and its missing price is still flagged.
+    expect(several.context.missingFacts).toContain("your usage-rights price per month");
+    const one = buildDraftPrompt({ ...reply("x", { creator: unpriced }), threadHistory: history.slice(0, 3) });
+    expect(one.user).not.toContain("since the creator's last reply");
+    expect(several.targetWords).toBe(one.targetWords + 10);
+  });
+
   it("hears exclusivity without the word", () => {
     expect(addOnsAsked("you can't work with any other skincare brand for 3 months")).toEqual(["exclusivityPerMonthMinor"]);
     expect(addOnsAsked("we work with other brands too")).toEqual([]);

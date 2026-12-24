@@ -111,4 +111,8 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 66 | An advance on a deal with no invoice | Could not be recorded: a smaller amount closed the deal and wrote off the rest | "Record ₹37,500 and keep ₹37,500 owed", the default; each payment keeps its own TDS, shows on the deal, in History and in Revenue, and can be undone |
 | 67 | "Advance sent" on a deal already recorded | The list and the draft said "Record the deal" again | An open deal is what the message is about; Mark paid covers the money |
 | 68 | The note under a draft that thanks them for a payment | "No payment receipt status yet · Add it" | "Check the payment has arrived" |
+| 69 | A payment spotted after a conversation opens | The green banner pushed the newest message under the reply box | The newest message stays in view |
+| 70 | The note under a coaching reply | Claimed it used "Your offer: Reel + stories" | An offer is named only when the reply draws on it |
+| 71 | Several messages waiting (a payment, a coaching question, praise, a change to the deal) | The draft answered only the last one | The draft covers every open question, the latest first; praise is skipped |
+| 72 | "No revised total for 2 reels yet · Add it" | Sent a decision about one deal to About you | "Check your revised total for 2 reels" |
 

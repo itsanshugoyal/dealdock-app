@@ -95,12 +95,14 @@ test.describe("deals in the demo", () => {
     await paid.getByRole("button", { name: "Record ₹60,000", exact: true }).click();
     await expect(paid).toBeHidden();
     const row = owedRow(page, "Kesar & Clay");
-    await expect(row).toContainText("₹60,000 of ₹1,20,000 arrived");
+    // A phone card says what's left; the table says what arrived.
+    const phone = (page.viewportSize()?.width ?? 1280) < 768;
+    await expect(row).toContainText(phone ? /₹60,000\s*left/ : "₹60,000 of ₹1,20,000 arrived");
     await noOverflow(page);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(page.getByText("Payment removed.", { exact: true })).toBeVisible();
-    await expect(row).not.toContainText("arrived");
     await expect(row).toContainText("₹1,20,000");
+    await expect(row).not.toContainText(phone ? "left" : "arrived");
   });
 
   test("an overdue deal's Remind puts a payment reminder in the composer", async ({ page }) => {

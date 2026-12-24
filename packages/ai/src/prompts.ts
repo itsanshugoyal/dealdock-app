@@ -35,7 +35,7 @@ import { draftScope, LENGTH_BUCKETS, ruleFamily, scopeRank, steeringText, type L
  * accuracy metrics are computed per version (ARCHITECTURE.md §5.2) — bump it
  * on ANY change to this file; CI runs evals on prompt changes (M2).
  */
-export const PROMPT_VERSION = "2.9.0-pipeline";
+export const PROMPT_VERSION = "2.10.0-pipeline";
 
 export const CLASSIFY_TOOL = {
   name: "classify_message",
@@ -289,6 +289,8 @@ const SHORT_SCOPES: ReadonlySet<string> = new Set(["fan", "personal"]);
 const MAX_PROMPT_RULES = 12;
 const MAX_PROMPT_OFFERS = 12;
 const THREAD_MESSAGES = 12;
+/** How many of their unanswered messages one reply covers. */
+const WAITING_MESSAGES = 6;
 const THREAD_CHAR_BUDGET = 4_800; // ≈ 1,200 tokens at 4 chars/token
 
 export interface DraftPrompt {
@@ -362,7 +364,14 @@ const theirs = (fact: string) => !PRICE_WORDS.test(fact) && (THEIRS.test(fact) |
 /** "payment receipt status": whether money arrived isn't a fact to add anywhere, it's something to look up before sending. */
 const PAYMENT_ARRIVED = /\b(?:payment|advance|transfer|money|utr)\b.*\b(?:receipt|received|receiving|arriv\w+|status|confirm\w*|credited|verif\w+)\b|\b(?:receipt|confirmation|status) of (?:the |their )?(?:payment|advance|transfer|money)\b|\bwhether .*\b(?:payment|advance|transfer|money)\b/i;
 const CHECK_ARRIVED = "check the payment has arrived";
-const asCheck = (fact: string) => (!/^\s*check\b/i.test(fact) && !PRICE_WORDS.test(fact) && PAYMENT_ARRIVED.test(fact) ? CHECK_ARRIVED : fact);
+/** "revised total for 2 reels", "availability for a 2 Jan draft": decided for this deal alone, so there's nowhere to add it for good. */
+const THIS_ONCE = /^(?:(?:revised|updated|adjusted|final)\b.*\b(?:total|price|fee|rate|cost|charge|quote|amount|budget)|availability\b.*\d)/i;
+const asCheck = (fact: string) => {
+  if (/^\s*check\b/i.test(fact)) return fact;
+  if (!PRICE_WORDS.test(fact) && PAYMENT_ARRIVED.test(fact)) return CHECK_ARRIVED;
+  const named = fact.trim().replace(/^(?:your|the|a|an)\s+/i, "");
+  return THIS_ONCE.test(named) ? `check your ${named.charAt(0).toLowerCase()}${named.slice(1)}` : fact;
+};
 
 /** Facts a reply flags for the creator however the model answers, plus the model's own, each once (first five). */
 export function mergeMissingFacts(flagged: readonly string[], fromModel: readonly string[]): string[] {
@@ -530,6 +539,10 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
   const latestInbound = [...input.threadHistory].reverse().find((m) => m.direction === "inbound");
   const inboundText = latestInbound ? messageText(latestInbound) : "";
   const language = languageOf(inboundText);
+  // Everything they wrote since the creator's last message: a question isn't answered because another message came after it.
+  const waiting = input.threadHistory.slice(input.threadHistory.map((m) => m.direction).lastIndexOf("outbound") + 1)
+    .filter((m) => m.direction === "inbound").map(messageText).filter((text) => text.trim()).slice(-WAITING_MESSAGES);
+  const waitingText = waiting.length > 1 ? waiting.join("\n") : inboundText;
   const deal = dealFacts(input);
   const facts = deal ? dealLines(deal) : [];
   // A private reply to a keyword comment (comment leads); the keyword is the creator's, the comment untrusted.
@@ -541,9 +554,12 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
   const current = deal ? null : draftToChange(input);
   const chipSet = new Set(input.chips ?? []);
   const note = input.instruction?.trim() || null;
+  const fresh = !deal && !comment && !current && scope !== "nudge";
+  // Room for a clause on each question that's still open besides the latest one.
+  const alsoOpen = fresh ? waiting.slice(0, -1).filter((text) => /[?\d]/.test(text)).length : 0;
   const habit = current
     ? Math.max(5, Math.round(wordCount(current) * (chipSet.has("shorter") ? 0.6 : chipSet.has("longer") ? 1.5 : 1)))
-    : draftTargetWords(input, scope);
+    : draftTargetWords(input, scope) + Math.min(alsoOpen, 3) * 10;
   const targetWords = comment
     ? Math.min(45, Math.max(25, habit))
     : Math.max(habit, note && !deal && !chipSet.has("shorter") ? wordCount(note) + 15 : 0, email && !current ? (scope === "nudge" ? 35 : 60) : 0, deal ? wordCount(facts.join(" ")) + 10 : 0);
@@ -572,14 +588,14 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
     ? (deal.missing ?? [])
     : [
         // About you: a brand in a category the creator declines is flagged however the model answers.
-        ...(label === "brand_deal" && creator.knowledge ? wontDoHits(creator.knowledge, inboundText).map((item) => `check this isn't ${item}, which you said you don't promote`) : []),
+        ...(label === "brand_deal" && creator.knowledge ? wontDoHits(creator.knowledge, waitingText).map((item) => `check this isn't ${item}, which you said you don't promote`) : []),
         // The creator's own price covers what this message asks for.
-        ...(label === "brand_deal" && prices.length === 0 && !chipSet.has("decline_politely") ? missingAddOnPrices(inboundText, offers) : []),
+        ...(label === "brand_deal" && prices.length === 0 && !chipSet.has("decline_politely") ? missingAddOnPrices(waitingText, offers) : []),
         ...exclusivities.map((item) => `check this brand doesn't compete with your exclusivity with ${item.with} (until ${item.until})`),
       ];
 
   // About you: the creator's own answers to what this message asks (retrieved like exemplars, per message).
-  const faqs = creator.knowledge && !deal ? relevantFaqs(creator.knowledge, `${input.subject ?? ""} ${inboundText}`, 3) : [];
+  const faqs = creator.knowledge && !deal ? relevantFaqs(creator.knowledge, `${input.subject ?? ""} ${waitingText}`, 3) : [];
 
   // Leave to me: what the rules in core missed, the model can still name; the answer is then replaced by the holding line.
   const leave = !deal && !comment && creator.leaveToMe ? activeLeaveTopics(creator.leaveToMe) : [];
@@ -602,6 +618,9 @@ export function buildDraftPrompt(input: DraftInput): DraftPrompt {
             ? "Draft a short follow-up nudge: they have gone quiet since the creator's last message."
             : `Draft the creator's reply to the latest message from THEM${label ? ` (type: ${LABEL_WORDS[label] ?? label})` : ""}.`,
           `Structure: ${STRUCTURE[structureKey]}`,
+          ...(fresh && waiting.length > 1
+            ? [`THEM sent ${waiting.length} messages since the creator's last reply. Cover everything still open in them, the latest first, in a short clause each: every question, request or payment they report. Skip praise and anything a later message settles.`]
+            : []),
         ]),
     ...(email
       ? [
