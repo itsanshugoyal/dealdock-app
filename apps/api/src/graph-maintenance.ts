@@ -79,6 +79,20 @@ export async function scanAccountHistory(orgIdValue: string, accountId: string, 
   return count;
 }
 
+/** Every account gets its turn: one that fails doesn't keep the rest from syncing. The first failure still fails the run, so it's seen. */
+export async function eachAccount<T extends { igAccountId: string }>(accounts: readonly T[], sync: (account: T) => Promise<void>): Promise<void> {
+  const failures: unknown[] = [];
+  for (const account of accounts) {
+    try {
+      await sync(account);
+    } catch (error) {
+      console.error(`Graph sync failed for account ${account.igAccountId}: ${error instanceof Error ? error.message : "unknown"}`);
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
+}
+
 export function startGraphMaintenance() {
   const queue = new Queue(QUEUES.backfill, { ...bullmqOptions() });
   void queue.upsertJobScheduler("graph-backfill", { every: BACKFILL_EVERY_MINUTES * 60_000 }).catch(error => console.error("Graph scheduler registration failed", error.message));
@@ -99,14 +113,14 @@ export function startGraphMaintenance() {
     // A cron monitor: Sentry alerts when the backfill safety net fails or stops running.
     return Sentry.withMonitor("graph-backfill", async () => {
       const accounts = await listActiveGraphAccounts();
-      for (const account of accounts) {
+      await eachAccount(accounts, async (account) => {
         try {
           await scanAccountHistory(account.orgId, account.igAccountId, new Date((account.lastBackfillAt?.getTime() ?? Date.now() - 864e5) - BACKFILL_OVERLAP_MS), "live");
         } catch (error) {
           if (error instanceof TokenExpiredError) await markTokenExpired(asOrgId(account.orgId), account.igAccountId);
           else throw error;
         }
-      }
+      });
       return { accounts: accounts.length };
     }, { schedule: { type: "interval", value: BACKFILL_EVERY_MINUTES, unit: "minute" }, checkinMargin: 10, maxRuntime: 30 });
   }, { ...bullmqOptions(), concurrency: 1 });

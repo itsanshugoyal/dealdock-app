@@ -9,7 +9,7 @@ import { dealWith, deliverableName } from "../../lib/deals";
 import { copyInvoiceLink } from "../../lib/invoice-link";
 import { appStore } from "../../lib/use-demo";
 import { copyText, reviewUrl, ReviewSheet } from "../brand-review";
-import { ProofSheet } from "../deals";
+import { DealSheet, ProofSheet } from "../deals";
 import { InvoiceSheet } from "../invoices";
 import { CopyPitchSheet } from "../renewals";
 import { toastAction } from "../ui/toast";
@@ -25,6 +25,7 @@ export function useNextUpActions(deal: DealDto, ctx: MoneyWordsContext, { onOpen
   const [invoicing, setInvoicing] = useState<InvoiceKind | null>(null);
   const [proofing, setProofing] = useState(false);
   const [pitching, setPitching] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [reminding, setReminding] = useState<string | null>(null);
 
   const run = async (row: NextUpRow) => {
@@ -46,6 +47,7 @@ export function useNextUpActions(deal: DealDto, ctx: MoneyWordsContext, { onOpen
         break;
       case "checklist": if (item) onOpenPiece(item.id, "post"); break;
       case "open_piece": if (item) onOpenPiece(item.id); break;
+      case "add_dates": setEditing(true); break;
       case "create_invoice": setInvoicing(row.invoiceKind ?? "full"); break;
       case "copy_results": if (item) await copyText(pieceResultsText(deal, item, ctx), "Results message copied. Paste it in your reply."); break;
       case "save_numbers": setProofing(true); break;
@@ -69,6 +71,7 @@ export function useNextUpActions(deal: DealDto, ctx: MoneyWordsContext, { onOpen
       {sharing && (() => { const item = deal.terms.deliverables.find((entry) => entry.id === sharing.pieceId); return item ? <ReviewSheet deal={deal} item={item} round={sharing.round} onClose={() => setSharing(null)} /> : null; })()}
       <InvoiceSheet deal={invoicing ? deal : null} kind={invoicing ?? undefined} onClose={() => setInvoicing(null)} />
       <ProofSheet deal={proofing ? deal : null} onClose={() => setProofing(false)} />
+      {editing && <DealSheet open deal={deal} onClose={() => setEditing(false)} />}
       <CopyPitchSheet deal={pitching ? deal : null} onClose={() => setPitching(false)} />
       {!onReminder && <ReminderSheet deal={remindingInvoice ? deal : null} invoice={remindingInvoice} ctx={ctx} onClose={() => setReminding(null)} />}
     </>

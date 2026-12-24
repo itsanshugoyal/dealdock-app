@@ -165,7 +165,7 @@ export function Pieces({ deal, now, ctx, taxPercent = 0, pieceId, tab, onSelect,
                   <p className="rounded-xl bg-inset px-3.5 py-3 text-[13.5px] leading-5 text-ink-2">Dropped when the deal was cancelled{deal.cancelledAt ? ` on ${weekdayDate(deal.cancelledAt, locale, ctx.timeZone)}` : ""}. Nothing is asked of you here; its history stays on the deal.</p>
                 ) : (
                 <div>
-                  <div ref={tablist} role="tablist" aria-label={`${item.label} tabs`} onKeyDown={onKeyDown} className="flex gap-6 overflow-x-auto overflow-y-hidden border-b border-hairline max-sm:grid max-sm:auto-cols-fr max-sm:grid-flow-col max-sm:gap-0.5 max-sm:overflow-visible max-sm:rounded-xl max-sm:border-0 max-sm:bg-inset max-sm:p-1">
+                  <div ref={tablist} role="tablist" aria-label={`${item.label} tabs`} onKeyDown={onKeyDown} className="flex gap-6 overflow-x-auto overflow-y-hidden [scrollbar-width:none] max-xl:gap-4 border-b border-hairline max-sm:grid max-sm:auto-cols-fr max-sm:grid-flow-col max-sm:gap-0.5 max-sm:overflow-visible max-sm:rounded-xl max-sm:border-0 max-sm:bg-inset max-sm:p-1">
                     {tabs.map((entry) => {
                       const Icon = TAB_ICON[entry.id];
                       const selected = entry.id === activeTab;

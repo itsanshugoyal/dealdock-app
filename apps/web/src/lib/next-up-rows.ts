@@ -7,7 +7,7 @@ import { pluralize } from "./format";
  * what each row reads, which button it carries and how it's coloured. Pure, so the sheet's wording is testable.
  */
 
-export type NextUpAction = "reminder" | "share" | "copy_review_link" | "share_next" | "checklist" | "create_invoice" | "copy_results" | "save_numbers" | "mark_done" | "open_piece" | "pitch" | "copy_invoice_link";
+export type NextUpAction = "reminder" | "share" | "copy_review_link" | "share_next" | "checklist" | "create_invoice" | "copy_results" | "save_numbers" | "mark_done" | "open_piece" | "add_dates" | "pitch" | "copy_invoice_link";
 
 export interface NextUpRow {
   key: string;
@@ -143,12 +143,23 @@ export function nextUpRows(deal: DealDto, items: readonly NextUpItem[], ctx: Nex
           return { ...base, tone: "neutral", eyebrow: "NOTHING TO DO", title: `${money(owed.totalMinor - owed.paidGrossMinor)} is due ${weekdayDate(owed.dueAt, locale, ctx.timeZone)}`, detail: "Today reminds you if it's late.", chip: null, invoiceId: owed.id, action: ctx.invoiceLinks ? COPY_INVOICE_LINK : null };
         }
         const next = nextPostWords(deal, ctx.now, ctx);
-        const detail = isDealOpen(deal) ? (next ? `Next: ${next.title}` : "Waiting for the money to arrive") : null;
+        const advance = deal.terms.advancePercent && !deal.receivedMinor && liveInvoices(deal).length === 0 ? percentOfMinor(deal.amountMinor, deal.terms.advancePercent) : 0;
+        const waitingFor = advance > 0 ? `Waiting for the ${money(advance)} advance` : "Waiting for the money to arrive";
+        // Pieces still to make with no date are something to do: nothing can be late, or reminded about, until they have one.
+        const undated = next || !isDealOpen(deal) ? [] : undatedPieces(deal);
+        if (undated.length > 0) {
+          const names = undated.map((item) => shortPieceName(item.label));
+          return { ...base, tone: "neutral", eyebrow: "NO DATES YET", title: `Add dates for ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`, detail: advance > 0 ? waitingFor : "Then DealDock can remind you in time", chip: null, action: { id: "add_dates", label: "Add dates" } };
+        }
+        const detail = isDealOpen(deal) ? (next ? `Next: ${next.title}` : waitingFor) : null;
         return { ...base, tone: "neutral", eyebrow: "NOTHING TO DO", title: "Nothing to do right now", detail, chip: null, action: null };
       }
     }
   });
 }
+
+/** Pieces not posted yet that have no draft, go-live or due date. */
+const undatedPieces = (deal: DealDto) => deal.terms.deliverables.filter((item) => !item.done && !item.postedAt && !item.draftDueAt && !item.goLiveAt && !item.dueAt);
 
 const COPY_INVOICE_LINK = { id: "copy_invoice_link", label: "Copy invoice link" } as const;
 
@@ -177,7 +188,7 @@ const COUNT = ["No things", "One thing", "Two things", "Three things", "Four thi
 /** The line under "Next up" (06 · 2): how many things wait on the person, and what the first one decides. */
 export function nextUpSummary(deal: DealDto, rows: readonly NextUpRow[], ctx: { timeZone: string; locale?: string }): string {
   const real = rows.filter((row) => row.kind !== "nothing");
-  if (real.length === 0) return "Nothing waits on you right now.";
+  if (real.length === 0) return rows[0]?.action?.id === "add_dates" ? "No piece has a date yet, so DealDock can't remind you." : "Nothing waits on you right now.";
   const count = `${COUNT[real.length] ?? `${real.length} things`} for you on this deal.`;
   const lead = real[0]!;
   const piece = deal.terms.deliverables.find((item) => item.id === lead.pieceId);

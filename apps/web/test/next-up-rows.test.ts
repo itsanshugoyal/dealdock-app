@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nextUp } from "@dealdock/core";
 import { NOW, TZ, expo, invoice, ist, piece, review } from "./expo-fixture";
-import { cancelledRows, nextUpRows } from "../src/lib/next-up-rows";
+import { cancelledRows, nextUpRows, nextUpSummary } from "../src/lib/next-up-rows";
 
 const ON = { invoices: true, brandReview: true };
 const ctx = { now: NOW, timeZone: TZ, money: { currency: "INR" as const, locale: "en-IN" }, taxPercent: 18 };
@@ -60,6 +60,14 @@ describe("Next up in words", () => {
     expect(nextUpRows(uninvoiced, nextUp(uninvoiced, NOW, { invoices: false, brandReview: true }), ctx)[0]).toMatchObject({ kind: "nothing", eyebrow: "NOTHING TO DO", title: "Nothing to do right now", action: null });
     const paid = expo({ stage: "paid", paidAt: ist("2027-01-04"), invoices: [invoice({ id: "a", status: "paid", subtotalMinor: 8_000_000, totalMinor: 9_440_000 })], terms: done });
     expect(rows(paid)[0]).toMatchObject({ kind: "nothing", eyebrow: "ALL DONE", title: "Nothing left on this deal", detail: "Earned ₹80,000 · 1 piece · 39 days from yes to paid", action: { id: "pitch", label: "Pitch again" } });
+  });
+
+  it("pieces with no date are something to do: it asks for the dates and names the advance still owed", () => {
+    const undated = [piece({ id: "r", label: "1 reel" }), piece({ id: "a", label: "Story 1" }), piece({ id: "b", label: "Story 2" })].map((item) => ({ ...item, status: null, done: false, dueAt: null, draftDueAt: null, goLiveAt: null, postedAt: null }));
+    const agreed = expo({ stage: "agreed", reviews: [], invoices: [], receivedMinor: null, amountMinor: 7_500_000, terms: { ...expo().terms, advancePercent: 50, deliverables: undated } });
+    const list = nextUpRows(agreed, nextUp(agreed, NOW, { invoices: false, brandReview: true }), ctx);
+    expect(list[0]).toMatchObject({ kind: "nothing", eyebrow: "NO DATES YET", title: "Add dates for Reel, Story 1 and Story 2", detail: "Waiting for the ₹37,500 advance", action: { id: "add_dates", label: "Add dates" } });
+    expect(nextUpSummary(agreed, list, ctx)).toBe("No piece has a date yet, so DealDock can't remind you.");
   });
 
   it("a cancelled deal has no to-dos; the deal page shows one quiet row with a pitch (07 · B12)", () => {

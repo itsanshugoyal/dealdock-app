@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, ChevronRight, CircleCheck, Handshake } from "lucide-react";
+import { CalendarPlus, Bell, ChevronRight, CircleCheck, Handshake } from "lucide-react";
 import { dealPill, isDealOpen, nextUp, taxPercentOf, type DealDto } from "@dealdock/core";
 import { nextUpRows } from "../../lib/next-up-rows";
 import { useBillingProfile, useCan, useFeature, useMoneyContext, type DemoThread } from "../../lib/use-demo";
@@ -61,7 +61,7 @@ function OpenStrip({ deal, now, onRemind }: { deal: DealDto; now: number; onRemi
     : deal.stage === "paid"
     ? <>{deal.paidAt ? `Paid ${day(deal.paidAt)}` : "Paid in full"}{deal.tdsMinor ? <> · <MoneyValue minor={deal.tdsMinor} mode="exact" kind="neutral" /> TDS held</> : null}</>
     : late ? <>Invoice <b className="font-semibold text-ink">{late.number}</b> · <MoneyValue minor={Math.max(0, late.totalMinor - late.paidGrossMinor)} mode="exact" kind="neutral" /></>
-    : row && row.kind !== "nothing" ? <>Next: <b className="font-semibold text-ink">{row.title}</b></>
+    : row && (row.kind !== "nothing" || row.action?.id === "add_dates") ? <>Next: <b className="font-semibold text-ink">{row.title}</b></>
     : "Nothing to do right now";
   return (
     <div data-testid="deal-strip" className="border-t border-hairline">
@@ -79,6 +79,7 @@ function OpenStrip({ deal, now, onRemind }: { deal: DealDto; now: number; onRemi
         {row?.chip && isDealOpen(deal) && <DateChip words={row.chip.words} tone={row.chip.tone} className="max-md:hidden" />}
         <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:hidden">
           {remind && <Button size="sm" variant="secondary" icon={Bell} onClick={() => onRemind(deal, row?.invoiceId ?? null)}>Remind</Button>}
+          {row?.action?.id === "add_dates" && <Button size="sm" variant="secondary" icon={CalendarPlus} onClick={() => void run(row)}>Add dates</Button>}
           {done && <Button size="sm" variant="secondary" icon={CircleCheck} onClick={() => void run(done)}>Mark done</Button>}
         </span>
       </div>

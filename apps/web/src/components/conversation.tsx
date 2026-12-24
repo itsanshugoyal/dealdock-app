@@ -219,6 +219,15 @@ export function Conversation({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thread?.messages.length, thread?.deals.length, id]);
   useEffect(() => { setNewBelow(false); }, [id]);
+  // Reopening brings the reply box back over the last message: keep the end in view, as a new message does.
+  const stateSeen = useRef<{ id: string; state: string | null }>({ id, state: null });
+  useEffect(() => {
+    const before = stateSeen.current;
+    stateSeen.current = { id, state: view?.state ?? null };
+    if (before.id !== id || before.state !== "closed" || view?.state !== "open" || readingRef.current) return;
+    quietUntil.current = Date.now() + 800;
+    requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+  }, [id, view?.state]);
   // Opening a conversation reads it: its row in the list loses the new-message dot (lib/inbox-seen, this browser only).
   const lastInboundAt = view?.lastInboundAt ?? null;
   useEffect(() => { markSeen(id, lastInboundAt); }, [id, lastInboundAt]);

@@ -102,4 +102,9 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 57 | Docky, "Your voice" | Counted replies the creator left out and rules that are off | Counts what is in use, as Studio does |
 | 58 | Docky's read on a narrow window | The add-on price was cut to "add…" | It takes a second line |
 | 59 | Settings, Connections | Promised Gmail and comments where neither is set up | Says what the page is for |
+| 60 | Message pickup | Redis moved to another host for half a minute, and Instagram pickup then failed for 25 minutes, until the next deploy: the rate limiter stopped reconnecting after three attempts. The first run after it caught up, so nothing was lost | It keeps trying until Redis is back |
+| 61 | Message pickup, several creators | One account that failed to sync stopped every account after it | Each gets its turn, and the run still reports the failure |
+| 62 | A new deal with no dates | "Nothing to do right now · Waiting for the money to arrive", with three pieces to make and an advance unpaid | "Add dates for Reel, Story 1 and Story 2 · Waiting for the ₹37,500 advance", with a button that opens the deal to add them |
+| 63 | Deal page on a narrow window | A scroll bar under the piece tabs | None, and the tabs sit closer |
+| 64 | Reopening a conversation | The reply box covered their last message | The end stays in view |
 

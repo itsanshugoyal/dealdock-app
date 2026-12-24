@@ -69,8 +69,17 @@ export class RedisGraphRateBudget implements GraphRateBudget {
   ) {
     this.redis = new Redis({ ...redisConnection, lazyConnect: true, maxRetriesPerRequest: 1,
       connectTimeout: 5_000, commandTimeout: 5_000,
-      retryStrategy: attempts => attempts > 3 ? null : Math.min(attempts * 100, 1000),
+      // Never give up: a client that stops reconnecting fails every sync until the API restarts, long after Redis is back.
+      // Each command still fails fast (maxRetriesPerRequest), so nothing is sent or read without its budget meanwhile.
+      retryStrategy: attempts => Math.min(attempts * 200, 5_000),
     });
+    // Without a listener ioredis prints a stack trace per attempt; one line per outage is enough.
+    let down = false;
+    this.redis.on("error", (error) => {
+      if (!down) console.error(`Graph budget lost Redis: ${error.message || error.name}`);
+      down = true;
+    });
+    this.redis.on("ready", () => { down = false; });
   }
 
   async consume(accountId: string): Promise<void> {
