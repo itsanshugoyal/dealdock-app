@@ -97,7 +97,7 @@ export function PostQuestionLine({ deal, item, now }: { deal: DealDto; item: Dea
 
 /** What a payment hint's Mark paid settles: the invoice the amount matched, else the deal's open one, else the deal. */
 export function payingFor(hint: PaymentHintDto, deal: DealDto): Paying {
-  return { deal, invoice: hintInvoice(hint, deal), tdsMinor: hint.tdsMinor };
+  return { deal, invoice: hintInvoice(hint, deal), tdsMinor: hint.tdsMinor, receivedMinor: hint.amountMinor };
 }
 
 /** "Not a payment": Docky stops reading that message as one. */

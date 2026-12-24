@@ -2,7 +2,7 @@ import type { DealDeliverable, DealDto, InvoiceDto, InvoiceKind } from "./api-ty
 import type { ReviewLinkDto } from "./brand-review";
 import { dayIn, daysApart } from "./calendar-days";
 import { deliverableStatus, isContentDeliverable } from "./deal-work";
-import { DELIVERABLE_STATUSES, RESULTS_AFTER_DAYS, STORY_RESULTS_AFTER_DAYS, isDealOpen, isDealOverdue, isStoryDeliverable } from "./deals";
+import { DELIVERABLE_STATUSES, RESULTS_AFTER_DAYS, STORY_RESULTS_AFTER_DAYS, dealPaymentsMinor, isDealOpen, isDealOverdue, isStoryDeliverable } from "./deals";
 
 /**
  * The rules the opened deal and the Deals home are drawn from (design guide 07
@@ -252,14 +252,16 @@ export function nextUp(deal: DealDto, now: number, opts: DealViewFlags): NextUpI
   if (opts.invoices && isDealOpen(deal) && deal.amountMinor > 0) {
     const invoices = liveInvoices(deal);
     const advance = deal.terms.advancePercent ?? 0;
-    if (advance > 0 && !invoices.some((invoice) => invoice.kind === "advance" || invoice.kind === "full")) {
+    // An advance paid straight to the creator needs no advance invoice.
+    const direct = dealPaymentsMinor(deal);
+    if (advance > 0 && direct === 0 && !invoices.some((invoice) => invoice.kind === "advance" || invoice.kind === "full")) {
       items.push(entry("invoice_to_create", { at: deal.agreedAt, invoiceKind: "advance" }));
     } else if (deal.terms.deliverables.length > 0) {
       const stages = deal.terms.deliverables.map((item) => pieceStage(reviewDeal, item));
-      const invoiced = invoices.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
+      const invoiced = invoices.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0) + direct;
       if (stages.every((stage) => stage === "live" || stage === "done") && invoiced < deal.amountMinor) {
         const posted = deal.terms.deliverables.map((item) => item.postedAt).filter((at): at is string => Boolean(at)).sort((a, b) => ms(b) - ms(a))[0] ?? null;
-        items.push(entry("invoice_to_create", { at: posted, invoiceKind: invoices.length === 0 ? "full" : "balance" }));
+        items.push(entry("invoice_to_create", { at: posted, invoiceKind: invoices.length === 0 && direct === 0 ? "full" : "balance" }));
       }
     }
   }

@@ -43,6 +43,8 @@ export function demoDealHistory(input: { deal: DealDto; notes: readonly DemoDeal
       add(`remind:${invoice.id}`, invoice.lastRemindedAt, "invoice.reminded", base);
     }
   }
+  // The payment that closed the deal is told by deal.paid.
+  (deal.payments ?? []).slice(0, deal.stage === "paid" ? -1 : undefined).forEach((payment) => add(`part:${payment.id}`, payment.paidAt, "deal.part_paid", { receivedMinor: payment.receivedMinor, tdsMinor: payment.tdsMinor }));
   if (deal.stage === "paid") add("paid", deal.paidAt, "deal.paid", { receivedMinor: deal.receivedMinor, tdsMinor: deal.tdsMinor });
   if (deal.stage === "cancelled") add("cancelled", deal.cancelledAt ?? deal.updatedAt, "deal.cancelled", { reason: deal.cancelReason ?? null });
   if (features.brandReview) {
@@ -69,7 +71,7 @@ export function demoDealHistory(input: { deal: DealDto; notes: readonly DemoDeal
 export function matchesHistoryFilter(kind: DealHistoryKind, filter: DealHistoryFilter): boolean {
   if (filter === "all") return true;
   if (filter === "brand") return kind.startsWith("review.");
-  if (filter === "money") return kind.startsWith("invoice.") || kind === "deal.paid";
+  if (filter === "money") return kind.startsWith("invoice.") || kind === "deal.paid" || kind === "deal.part_paid";
   return kind.startsWith("docky.");
 }
 
@@ -133,6 +135,10 @@ export function historyWords(entry: DealHistoryEntry, ctx: HistoryWordsContext):
       return { title: `${who} cancelled the deal`, detail: text(data.reason) };
     case "deal.paid":
       return { title: "The deal is paid in full", detail: reached };
+    case "deal.part_paid": {
+      const left = amount(data.leftMinor);
+      return { title: gross === null ? "Part of the fee arrived" : `${money(gross)} of the fee arrived`, detail: [held ? reached : null, left ? `${money(left)} still to come` : null].filter(Boolean).join(" \u00b7 ") || null };
+    }
     case "piece.status":
       return data.approvedVia
         ? { title: `${who} marked ${piece} approved`, detail: VIA_WORDS[String(data.approvedVia)] ?? null }

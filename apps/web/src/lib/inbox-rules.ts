@@ -123,6 +123,11 @@ export function systemLines(thread: Pick<DemoThread, "state" | "waitingSince" | 
     const ctx = { currency: deal.currencyCode as CurrencyCode, locale: MONEY_LOCALE[deal.currencyCode] };
     const recordedAt = Date.parse(deal.createdAt);
     if (Number.isFinite(recordedAt)) lines.push({ at: recordedAt, text: `Deal recorded · ${deal.title} · ${formatMoneyExact(deal.amountMinor, ctx)}`, tone: "neutral" });
+    // The payment that closed the deal is the Marked paid line.
+    for (const payment of (deal.payments ?? []).slice(0, deal.stage === "paid" ? -1 : undefined)) {
+      const at = Date.parse(payment.paidAt);
+      if (Number.isFinite(at)) lines.push({ at, text: `Part paid · ${formatMoneyExact(payment.receivedMinor + (payment.tdsMinor ?? 0), ctx)}`, tone: "money" });
+    }
     const paidAt = deal.paidAt ? Date.parse(deal.paidAt) : NaN;
     if (deal.stage === "paid" && Number.isFinite(paidAt)) {
       const gross = deal.receivedMinor !== null ? deal.receivedMinor + (deal.tdsMinor ?? 0) : deal.amountMinor;

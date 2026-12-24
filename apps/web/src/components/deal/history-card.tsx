@@ -24,7 +24,7 @@ const MONEY = "bg-money-tint text-recovered";
 const DONE = "bg-primary text-on-primary";
 /** One icon per kind of moment, in the colour that kind has everywhere else. */
 const LOOK: Record<DealHistoryEntry["kind"], Look> = {
-  "deal.created": { icon: Plus, box: PLAIN }, "deal.updated": { icon: Pencil, box: PLAIN }, "deal.cancelled": { icon: Ban, box: PLAIN }, "deal.paid": { icon: Check, box: MONEY },
+  "deal.created": { icon: Plus, box: PLAIN }, "deal.updated": { icon: Pencil, box: PLAIN }, "deal.cancelled": { icon: Ban, box: PLAIN }, "deal.paid": { icon: Check, box: MONEY }, "deal.part_paid": { icon: Check, box: MONEY },
   "piece.status": { icon: CircleCheck, box: REVIEW }, "piece.posted": { icon: Check, box: DONE }, "piece.results": { icon: Send, box: PLAIN },
   "invoice.created": { icon: FileText, box: PLAIN }, "invoice.paid": { icon: Check, box: MONEY }, "invoice.part_paid": { icon: Check, box: MONEY }, "invoice.voided": { icon: Ban, box: PLAIN }, "invoice.reminded": { icon: Bell, box: PLAIN },
   "review.link_created": { icon: Send, box: REVIEW }, "review.approved": { icon: CircleCheck, box: REVIEW }, "review.changes_requested": { icon: MessageSquareText, box: REVIEW }, "review.link_revoked": { icon: Link2Off, box: PLAIN },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { daysOverdue, isDealOverdue, owedTotals, type DealDto } from "@dealdock/core";
-import { dealNextStep, dealPrimaryAction, dealStage, dueWords, endOfDayIso } from "../src/lib/deals";
+import { daysOverdue, dealMoneyFact, dealOwedMinor, isDealOverdue, owedTotals, type DealDto } from "@dealdock/core";
+import { dealNextStep, dealPrimaryAction, dealStage, dueWords, endOfDayIso, invoiceKinds } from "../src/lib/deals";
 import { replyWindowInfo } from "../src/lib/format";
 import { dealDraft, DEMO_MONEY, suggestDealFrom } from "../src/lib/demo-data";
 import { demoStore } from "../src/lib/demo-store";
@@ -204,6 +204,25 @@ describe("demo deal lifecycle", () => {
     await demoStore.updateDeal(deal.id, { stage: "cancelled" });
     await expect(demoStore.updateDeal(deal.id, { stage: "invoiced" })).rejects.toMatchObject({ code: "deal_stage_change_not_allowed" });
     await expect(demoStore.markDealPaid(deal.id, { idempotencyKey: "rules-paid-2" })).rejects.toMatchObject({ code: "deal_not_open" });
+  });
+
+  it("records an advance without an invoice and keeps the rest owed, as the API", async () => {
+    const deal = await demoStore.createDeal({ threadId: "t-brightleaf", title: "Reel", dealType: "brand", amountMinor: 75_000_00, idempotencyKey: "parts-1" });
+    const advance = { receivedMinor: 33_750_00, tdsMinor: 3_750_00, close: false, idempotencyKey: "parts-adv" };
+    const part = await demoStore.markDealPaid(deal.id, advance);
+    expect(part).toMatchObject({ stage: "agreed", paidMinor: 37_500_00, payments: [{ receivedMinor: 33_750_00, tdsMinor: 3_750_00 }] });
+    expect((await demoStore.markDealPaid(deal.id, advance)).payments).toHaveLength(1);
+    expect(dealOwedMinor(part)).toBe(37_500_00);
+    expect(dealMoneyFact(part, Date.now(), 0)).toMatchObject({ totalMinor: 75_000_00, paidMinor: 37_500_00, bankMinor: 33_750_00, tdsMinor: 3_750_00, notInvoicedMinor: 37_500_00 });
+    expect(invoiceKinds(part)).toEqual(["balance"]);
+    await expect(demoStore.updateDeal(deal.id, { amountMinor: 30_000_00 })).rejects.toMatchObject({ code: "deal_amount_below_paid" });
+
+    const paid = await demoStore.markDealPaid(deal.id, { idempotencyKey: "parts-bal" });
+    expect(paid).toMatchObject({ stage: "paid", receivedMinor: 71_250_00, tdsMinor: 3_750_00, paidMinor: 75_000_00 });
+    // Taking the advance back reopens it with the balance still counted.
+    await demoStore.deleteLedger(part.payments![0]!.id);
+    expect((await demoStore.loadDeals({ status: "open" }))?.find((item) => item.id === deal.id)).toMatchObject({ stage: "agreed", paidMinor: 37_500_00 });
+    await demoStore.deleteDeal(deal.id);
   });
 
   it("fills a deal from the conversation without saving anything", async () => {

@@ -26,6 +26,7 @@ const KIND_OF: Record<string, DealHistoryKind> = {
   "deal.created": "deal.created",
   "deal.cancelled": "deal.cancelled",
   "deal.paid": "deal.paid",
+  "deal.part_paid": "deal.part_paid",
   "invoice.created": "invoice.created",
   "invoice.paid": "invoice.paid",
   "invoice.part_paid": "invoice.part_paid",

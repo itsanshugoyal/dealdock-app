@@ -17,6 +17,7 @@ import {
   type OwedFacts,
   type OwedStatus,
   type PaymentHintDto,
+  dealPaymentsMinor,
 } from "@dealdock/core";
 import type { DemoLedgerEntry } from "../../lib/types";
 
@@ -80,8 +81,10 @@ export function owedRows(input: OwedInput): OwedRow[] {
     const open = openIssued(deal);
     const invoice = open[0] ?? (deal.invoices ?? []).find((item) => item.status === "draft") ?? null;
     const owedMinor = dealOwedMinor(source);
-    const totalMinor = open.length ? open.reduce((sum, item) => sum + item.totalMinor, 0) : owedMinor;
-    const paidMinor = open.reduce((sum, item) => sum + invoicePaidGrossMinor(item), 0);
+    // Parts of a fee that came without an invoice.
+    const direct = open.length ? 0 : dealPaymentsMinor(source);
+    const totalMinor = open.length ? open.reduce((sum, item) => sum + item.totalMinor, 0) : owedMinor + direct;
+    const paidMinor = open.reduce((sum, item) => sum + invoicePaidGrossMinor(item), 0) + direct;
     const dueAt = invoice && invoice.status === "issued" ? invoice.dueAt : deal.dueAt;
     let action: OwedAction = "mark_paid";
     if (status.kind === "late" || status.kind === "due_today") {

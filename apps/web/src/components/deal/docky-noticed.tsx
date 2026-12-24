@@ -126,7 +126,7 @@ export function PaymentFinding({ hint, deal, now, ctx, onMarkPaid, onPayDeal, de
   const when = agoText(Date.parse(hint.at), now, ctx.locale ?? "en-IN", ctx.timeZone);
   const match = invoice && hint.amountMinor !== null ? `${money(hint.amountMinor)}${tds > 0 ? ` + 10% TDS (${money(tds)})` : ""} = invoice ${invoice.number}` : null;
   const open = () => {
-    if (invoice && invoice.status === "issued") onMarkPaid({ deal, invoice, tdsMinor: hint.tdsMinor, source: { title: hint.sameThread ? "From your conversation" : "From a message", excerpt: hint.excerpt, when } });
+    if (invoice && invoice.status === "issued") onMarkPaid({ deal, invoice, tdsMinor: hint.tdsMinor, receivedMinor: hint.amountMinor, source: { title: hint.sameThread ? "From your conversation" : "From a message", excerpt: hint.excerpt, when } });
     else onPayDeal(payingFor(hint, deal));
   };
   return (

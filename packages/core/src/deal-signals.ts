@@ -257,7 +257,9 @@ const AMOUNT_LOOKBACK = 6;
  * The thread-level close-out suggestion: the newest recent inbound message
  * that reads like a confirmation, with the nearest amount mentioned in it or
  * the few messages before it (either side may have named the price). Null
- * when the thread is closed or a sale was already recorded at/after it.
+ * when the thread is closed or a sale was already recorded at/after it, and
+ * while a recorded deal is still open: "advance sent" or "confirmed" is about
+ * that deal then (Mark paid covers the money), not another one to record.
  */
 export function findDealSignal(input: {
   /** Chronological. */
@@ -267,8 +269,10 @@ export function findDealSignal(input: {
   currencyCode: string;
   /** closedAt of the thread's live ledger entries. */
   recordedAt: Array<Date | string>;
+  /** The thread has a recorded deal that is neither paid in full nor cancelled. */
+  openDeal?: boolean;
 }): DealSignal | null {
-  if (input.state === "closed") return null;
+  if (input.state === "closed" || input.openDeal) return null;
   const first = Math.max(0, input.messages.length - DEAL_SIGNAL_LOOKBACK);
   for (let i = input.messages.length - 1; i >= first; i--) {
     const message = input.messages[i]!;

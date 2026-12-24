@@ -27,6 +27,7 @@ const ACTIONS: Record<AuditAction, Described> = {
   "ledger.deleted": { kind: "sale", text: (handle) => <>deleted a sale{handle ? <> from {handle}</> : null}</> },
   "deal.created": { kind: "sale", text: (handle) => <>recorded a deal{handle ? <> with {handle}</> : null}</> },
   "deal.updated": { kind: "sale", text: (handle) => <>updated a deal{handle ? <> with {handle}</> : null}</> },
+  "deal.part_paid": { kind: "sale", text: (handle) => <>recorded part of a deal&apos;s fee{handle ? <> from {handle}</> : null}</> },
   "deal.paid": { kind: "sale", text: (handle) => <>marked a deal paid{handle ? <> by {handle}</> : null}</> },
   "deal.cancelled": { kind: "sale", text: (handle) => <>cancelled a deal{handle ? <> with {handle}</> : null}</> },
   "deal.note_added": { kind: "sale", text: (handle) => <>added a note to a deal{handle ? <> with {handle}</> : null}</> },

@@ -1517,6 +1517,7 @@ const FRIENDLY_CODES: Record<string, string> = {
   no_connected_account: "Connect an Instagram account first.",
   seat_limit_reached: "Your plan has no free seats left.",
   account_not_active: "This account is disconnected. Reconnect it in Settings.",
+  deal_amount_below_paid: "More than that has already arrived on this deal. Take a payment back in Revenue first.",
   deal_already_paid: "This deal is already marked paid.",
   deal_not_open: "This deal is paid or cancelled, so that can't change.",
   deal_stage_change_not_allowed: "This deal can't move to that stage from where it is.",

@@ -65,7 +65,8 @@ const PatchBody = z
   .refine((body) => body.keepInvoices === undefined || body.stage === "cancelled", { message: "keeping invoices goes with cancelling", path: ["keepInvoices"] })
   .refine((body) => body.cancelReason === undefined || body.stage === "cancelled", { message: "a reason goes with cancelling", path: ["cancelReason"] })
   .refine((body) => Object.values(body).some((value) => value !== undefined), "nothing to update");
-const PaidBody = Paid.extend({ idempotencyKey: IdempotencyKey });
+/** `close` false: only part arrived (an advance), so the deal stays open for the rest. */
+const PaidBody = Paid.extend({ idempotencyKey: IdempotencyKey, close: z.boolean().optional() });
 const UsageHandledBody = z.object({ handled: z.boolean() });
 /** One deliverable's progress and dates (flag dealsWorkspace); null clears a date. */
 const DeliverableBody = z

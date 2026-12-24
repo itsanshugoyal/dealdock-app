@@ -73,7 +73,7 @@ export function useFindSheets(deals: readonly DealDto[], now: number): { actions
     actions: {
       // An invoice opens the Deals Mark paid dialog (TDS filled from what Docky read); without one, the deal-level sheet.
       onPay: (find) => {
-        if (invoicesOn && find.invoice) setMarkPaid({ deal: find.deal, invoice: find.invoice, tdsMinor: find.hint.tdsMinor, source: { title: "From a message", excerpt: find.hint.excerpt, when: agoText(Date.parse(find.hint.at), now, locale, timezone) } });
+        if (invoicesOn && find.invoice) setMarkPaid({ deal: find.deal, invoice: find.invoice, tdsMinor: find.hint.tdsMinor, receivedMinor: find.hint.amountMinor, source: { title: "From a message", excerpt: find.hint.excerpt, when: agoText(Date.parse(find.hint.at), now, locale, timezone) } });
         else setPaying(payingFor(find.hint, find.deal));
       },
       onInvoice: (find) => setInvoicing({ deal: find.deal, kind: find.invoiceKind }),

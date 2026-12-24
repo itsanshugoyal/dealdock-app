@@ -1,6 +1,6 @@
 import type { DealDto, InvoiceDto } from "./api-types";
 import { invoicePaidGrossMinor } from "./deal-view";
-import { dealOwedMinor, isMoneyOpen } from "./deals";
+import { dealOwedMinor, dealPaymentsMinor, isMoneyOpen } from "./deals";
 
 /**
  * Revenue's rules (design guide 12 · E): which deals are owed, how each reads,
@@ -54,7 +54,7 @@ export function owedIsInvoiced(deal: Pick<DealDto, "invoices">): boolean {
 /** Org-local calendar days. looksPaid: a payment hint for this deal and paymentDetection on. */
 export function owedStatus(deal: DealDto, now: number, timezone: string, looksPaid: boolean): OwedStatus {
   const open = openInvoices(deal);
-  const partPaid = open.some((invoice) => invoicePaidGrossMinor(invoice) > 0);
+  const partPaid = open.some((invoice) => invoicePaidGrossMinor(invoice) > 0) || (open.length === 0 && dealPaymentsMinor(deal) > 0);
   if (looksPaid) return { kind: "looks_paid", days: null, partPaid };
   const today = orgDayIndex(now, timezone);
   const byDue = (dueAt: string, sent: boolean): OwedStatus => {

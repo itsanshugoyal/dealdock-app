@@ -155,7 +155,7 @@ export function moneyLineWords(fact: DealMoneyFact, deal: DealDto, ctx: MoneyWor
         return `${rupees(fact.owedMinor, ctx)} still owed on ${kept}${days ? ` · ${days} ${pluralize(days, "day")} late` : dueDay ? ` · due ${dueDay}` : ""}`;
       }
       const voided = (deal.invoices ?? []).filter((invoice) => invoice.status === "void");
-      return fact.voidedMinor > 0 ? `${rupees(fact.voidedMinor, ctx)} voided · ${voided.map((invoice) => invoice.number).join(", ")}` : ctx.invoices === false ? "Nothing was paid" : "Nothing was invoiced";
+      return fact.voidedMinor > 0 ? `${rupees(fact.voidedMinor, ctx)} voided · ${voided.map((invoice) => invoice.number).join(", ")}` : fact.paidMinor > 0 ? `${rupees(fact.paidMinor, ctx)} arrived before it was cancelled` : ctx.invoices === false ? "Nothing was paid" : "Nothing was invoiced";
     }
     case "late": {
       const days = due ? Math.max(1, -daysFrom(due, ctx.now, ctx.timeZone)) : 1;

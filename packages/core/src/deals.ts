@@ -277,14 +277,19 @@ function openInvoicesMinor(invoices: DealDto["invoices"], dueBefore = Infinity):
  * invoice: the fee less what was already paid. Void invoices don't count. A cancelled deal owes only
  * what its kept-open invoices still ask for, never the rest of the fee.
  */
-export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | "invoices"> & { stage?: DealStage }): number {
+/** What arrived on a deal without an invoice so far, TDS included: an advance paid straight to the creator. */
+export function dealPaymentsMinor(deal: Pick<DealDto, "payments">): number {
+  return (deal.payments ?? []).reduce((sum, payment) => sum + payment.receivedMinor + (payment.tdsMinor ?? 0), 0);
+}
+
+export function dealOwedMinor(deal: Pick<DealDto, "amountMinor" | "paidMinor" | "invoices" | "payments"> & { stage?: DealStage }): number {
   if (deal.stage === "cancelled") return openInvoicesMinor(deal.invoices);
   const invoices = (deal.invoices ?? []).filter((invoice) => invoice.status !== "void");
   if (invoices.length === 0) return Math.max(0, deal.amountMinor - (deal.paidMinor ?? 0));
   // A draft counts as owed at its total, as it will be once issued.
   const unpaid = invoices.filter((invoice) => invoice.status === "issued" || invoice.status === "draft").reduce((sum, invoice) => sum + Math.max(0, invoice.totalMinor - (invoice.paidGrossMinor ?? 0)), 0);
   const invoiced = invoices.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
-  return unpaid + Math.max(0, deal.amountMinor - invoiced);
+  return unpaid + Math.max(0, deal.amountMinor - invoiced - dealPaymentsMinor(deal));
 }
 
 /**

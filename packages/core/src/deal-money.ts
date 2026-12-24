@@ -1,6 +1,6 @@
 import type { DealDto, DealTerms, InvoiceKind, TaxKind } from "./api-types";
 import { invoicePaymentTotals, isInvoiceLate, liveInvoices } from "./deal-view";
-import { isDealOverdue } from "./deals";
+import { dealPaymentsMinor, isDealOverdue } from "./deals";
 import { DEFAULT_GST_PERCENT, percentOfMinor } from "./invoices";
 
 /**
@@ -49,7 +49,9 @@ export function dealMoneyFact(deal: DealDto, now: number, taxPercent: number): D
 
   const totals = live.map((invoice) => ({ invoice, ...invoicePaymentTotals(invoice) }));
   const invoicedFee = sum(live.map((invoice) => invoice.subtotalMinor));
-  const uninvoicedFee = Math.max(0, deal.amountMinor - invoicedFee);
+  // Paid straight to the creator (an advance, say): it needs no invoice any more.
+  const directMinor = dealPaymentsMinor(deal);
+  const uninvoicedFee = Math.max(0, deal.amountMinor - invoicedFee - directMinor);
   const notInvoicedMinor = uninvoicedFee + percentOfMinor(uninvoicedFee, taxPercent);
 
   if (deal.stage === "paid") {
@@ -60,9 +62,10 @@ export function dealMoneyFact(deal: DealDto, now: number, taxPercent: number): D
     return { ...base, state: "paid", totalMinor: paidMinor, paidMinor, owedMinor: 0, lateMinor: 0, notInvoicedMinor: 0, bankMinor: deal.receivedMinor === null && totals.length === 0 ? deal.amountMinor : bankMinor, tdsMinor, nextDue: null };
   }
 
-  const paidMinor = sum(totals.map((entry) => entry.grossMinor));
-  const bankMinor = sum(totals.map((entry) => entry.receivedMinor));
-  const tdsMinor = sum(totals.map((entry) => entry.tdsMinor));
+  const directTdsMinor = sum((deal.payments ?? []).map((payment) => payment.tdsMinor ?? 0));
+  const paidMinor = sum(totals.map((entry) => entry.grossMinor)) + directMinor;
+  const bankMinor = sum(totals.map((entry) => entry.receivedMinor)) + directMinor - directTdsMinor;
+  const tdsMinor = sum(totals.map((entry) => entry.tdsMinor)) + directTdsMinor;
 
   // Invoices still open, with what each has left to pay.
   const open = totals
@@ -86,7 +89,7 @@ export function dealMoneyFact(deal: DealDto, now: number, taxPercent: number): D
 
   let notInvoiced = notInvoicedMinor;
 
-  // Payment asked for at the deal level (no invoices): the whole fee is what is owed.
+  // Payment asked for at the deal level (no invoices): what's left of the fee is what is owed.
   if (live.length === 0 && deal.stage === "invoiced" && deal.amountMinor > 0) {
     owedMinor = notInvoiced;
     lateMinor = isDealOverdue(deal, now) ? owedMinor : 0;
@@ -94,7 +97,7 @@ export function dealMoneyFact(deal: DealDto, now: number, taxPercent: number): D
     notInvoiced = 0;
   }
 
-  const totalMinor = sum(live.map((invoice) => invoice.totalMinor)) + (live.length === 0 && deal.stage === "invoiced" ? owedMinor : notInvoiced);
+  const totalMinor = directMinor + sum(live.map((invoice) => invoice.totalMinor)) + (live.length === 0 && deal.stage === "invoiced" ? owedMinor : notInvoiced);
   const state: DealMoneyFact["state"] =
     deal.amountMinor === 0 && live.length === 0
       ? "no_fee"

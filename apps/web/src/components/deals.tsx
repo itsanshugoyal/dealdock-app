@@ -49,12 +49,12 @@ export { DealSheet };
 
 /* ── Mark paid: a deal, the rest of one, or one invoice ────────────────── */
 
-export interface Paying { deal: DealDto; invoice?: InvoiceDto | null; /** TDS Docky read from the amount that arrived: pre-filled, never assumed. */ tdsMinor?: number | null }
+export interface Paying { deal: DealDto; invoice?: InvoiceDto | null; /** TDS Docky read from the amount that arrived: pre-filled, never assumed. */ tdsMinor?: number | null; /** The amount the message named. */ receivedMinor?: number | null }
 
 /** Mark paid from anywhere that only knows the deal: the one Mark paid dialog, with the workspace's money and time zone filled in. */
 export function PaidSheet({ paying, onClose }: { paying: Paying | null; onClose: () => void }) {
   const { money, timezone } = useMoneyContext();
-  const marking = useMemo(() => (paying ? { deal: paying.deal, invoice: paying.invoice ?? null, tdsMinor: paying.tdsMinor ?? null } : null), [paying]);
+  const marking = useMemo(() => (paying ? { deal: paying.deal, invoice: paying.invoice ?? null, tdsMinor: paying.tdsMinor ?? null, receivedMinor: paying.receivedMinor ?? null } : null), [paying]);
   return <MarkPaidDialog paying={marking} ctx={{ now: Date.now(), timeZone: timezone, money, locale: money.locale ?? "en-IN" }} onClose={onClose} />;
 }
 

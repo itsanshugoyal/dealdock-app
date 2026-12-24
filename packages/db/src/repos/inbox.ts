@@ -1,5 +1,5 @@
 import { Prisma, type ClassificationLabel, type LeadStage, type ThreadState } from "@prisma/client";
-import { checkScam, describeSharedContent, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, parseDealReadExtract, readInConversation, type Channel, type DealReadExtract } from "@dealdock/core";
+import { checkScam, describeSharedContent, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, isDealOpen, parseDealReadExtract, readInConversation, type Channel, type DealReadExtract } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { minorUnitsToNumber } from "../money";
@@ -239,7 +239,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       ) d`,
     prisma.message.groupBy({ by: ["threadId"], where: { orgId, threadId: { in: ids }, contentType: "audio" } }),
     senderLedger(orgId, page),
-    prisma.deal.groupBy({ by: ["threadId"], where: { orgId, threadId: { in: ids }, deletedAt: null }, _max: { agreedAt: true } }),
+    prisma.deal.groupBy({ by: ["threadId", "stage"], where: { orgId, threadId: { in: ids }, deletedAt: null }, _max: { agreedAt: true } }),
     // Docky's read (flag dealRead): the newest inbound message with a stored read, as getThreadDetail picks it, and the few before it.
     query.withDealRead
       ? prisma.$queryRaw<StoredRead[]>`
@@ -279,7 +279,8 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
     const latestMessage = messages[messages.length - 1];
     const inbound = inboundBy.get(thread.id);
     const lastClosedAt = ledger.lastClosedAt.get(thread.id);
-    const lastDealAt = dealTimes.find((row) => row.threadId === thread.id)?._max.agreedAt ?? null;
+    const dealsHere = dealTimes.filter((row) => row.threadId === thread.id);
+    const lastDealAt = dealsHere.reduce<Date | null>((last, { _max: { agreedAt } }) => (agreedAt && (!last || agreedAt > last) ? agreedAt : last), null);
     return {
       threadId: thread.id,
       igAccountId: creatorAccountId(thread),
@@ -308,6 +309,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
           label: thread.topLabel,
           currencyCode: org.currencyCode,
           recordedAt: [lastClosedAt, lastDealAt].filter((at): at is Date => at instanceof Date),
+          openDeal: dealsHere.some(isDealOpen),
         }) !== null,
       source: thread.source,
       channel: channelOf(thread.igAccount.platform),

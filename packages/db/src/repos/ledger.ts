@@ -278,9 +278,10 @@ function toEntry(e: {
   amountMinor: bigint;
   currencyCode: string;
   note: string | null;
+  tdsMinor: bigint | null;
 }) {
-  // A payment against an invoice carries its own TDS; a deal paid without one carries the deal's.
-  const tds = e.invoicePayment ? e.invoicePayment.tdsMinor : e.invoice ? e.invoice.tdsMinor : e.deal ? e.deal.tdsMinor : null;
+  // A payment against an invoice carries its own TDS; one paid straight to the deal, its own too (older entries, the deal's).
+  const tds = e.invoicePayment ? e.invoicePayment.tdsMinor : e.invoice ? e.invoice.tdsMinor : e.tdsMinor ?? e.deal?.tdsMinor ?? null;
   // Paid within: from the invoice, else the deal's invoiced or agreed date (as the year report counts it).
   const start = e.invoice?.issuedAt ?? e.deal?.invoicedAt ?? e.deal?.agreedAt ?? null;
   return {

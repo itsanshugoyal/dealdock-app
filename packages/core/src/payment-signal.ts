@@ -83,11 +83,11 @@ export function paymentSignal(text: string | null | undefined): { amountMinor: n
   return { amountMinor, currencyCode, excerpt: said.length > EXCERPT_CHARS ? `${said.slice(0, EXCERPT_CHARS - 1)}…` : said };
 }
 
-type HintDeal = Pick<DealDto, "id" | "stage" | "threadId" | "amountMinor" | "paidMinor" | "invoices" | "createdAt"> & Partial<Pick<DealDto, "paidAt">>;
+type HintDeal = Pick<DealDto, "id" | "stage" | "threadId" | "amountMinor" | "paidMinor" | "invoices" | "createdAt"> & Partial<Pick<DealDto, "paidAt" | "payments">>;
 
 /** A payment recorded on the deal at or after the message: the message is about that one. */
 function paidSince(deal: HintDeal, at: number): boolean {
-  const times = [deal.paidAt, ...(deal.invoices ?? []).map((invoice) => invoice.paidAt)].map((value) => (value ? Date.parse(value) : NaN));
+  const times = [deal.paidAt, ...(deal.invoices ?? []).map((invoice) => invoice.paidAt), ...(deal.payments ?? []).map((payment) => payment.paidAt)].map((value) => (value ? Date.parse(value) : NaN));
   return times.some((time) => Number.isFinite(time) && time >= at);
 }
 

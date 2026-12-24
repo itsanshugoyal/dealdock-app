@@ -28,6 +28,8 @@ export const AUDIT_ACTIONS = [
   "deal.created",
   "deal.updated",
   "deal.paid",
+  // An advance or another part of the fee arrived without an invoice: the deal stays open
+  "deal.part_paid",
   "deal.deleted",
   // A cancelled deal (with its private reason), and the dated notes a creator keeps in a deal's History
   "deal.cancelled",

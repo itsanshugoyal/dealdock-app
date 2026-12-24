@@ -75,8 +75,8 @@ async function reportRows(orgId: OrgId, range: ReportRange, igAccountId?: string
     }),
   ]);
   const lines: RevenueReportLine[] = entries.map((entry) => {
-    // A payment against an invoice carries its own TDS (or, before part payments, the invoice's); a deal paid without one carries the deal's.
-    const tds = entry.invoicePayment ? entry.invoicePayment.tdsMinor : entry.invoice ? entry.invoice.tdsMinor : entry.deal ? entry.deal.tdsMinor : null;
+    // A payment against an invoice carries its own TDS (or, before part payments, the invoice's); one paid straight to the deal, its own too (older entries, the deal's).
+    const tds = entry.invoicePayment ? entry.invoicePayment.tdsMinor : entry.invoice ? entry.invoice.tdsMinor : entry.tdsMinor ?? entry.deal?.tdsMinor ?? null;
     const start = entry.invoice?.issuedAt ?? entry.deal?.invoicedAt ?? entry.deal?.agreedAt ?? null;
     return {
       closedAt: entry.closedAt,

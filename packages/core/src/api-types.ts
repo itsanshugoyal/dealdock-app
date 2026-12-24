@@ -733,6 +733,15 @@ export interface DealBriefTerms {
   checked: string[];
 }
 
+/** One payment on a deal without an invoice. Its gross (received plus TDS) is what Revenue counts. */
+export interface DealPaymentDto {
+  /** The Revenue entry it made: deleting that takes the payment back. */
+  id: string;
+  paidAt: string;
+  receivedMinor: number;
+  tdsMinor: number | null;
+}
+
 export interface DealDto {
   id: string;
   /** The conversation the deal came from; null for a deal recorded outside DealDock (agreed on a call, WhatsApp…). */
@@ -765,6 +774,8 @@ export interface DealDto {
   invoices?: InvoiceDto[];
   /** Revenue recorded for this deal so far (a paid advance counts before the deal is paid). Excludes GST/VAT. */
   paidMinor?: number;
+  /** Payments made straight to the deal, without an invoice, oldest first: an advance, then the balance. */
+  payments?: DealPaymentDto[];
   /** The creator dealt with the usage-rights reminder (renewed, stopped or dismissed it). */
   usageHandledAt?: string | null;
   /** When the creator pitched this brand again or said "Not now" to the renewal prompt; null until then. */
@@ -841,6 +852,8 @@ export interface DealUpdateRequest {
 /** POST /deals/:id/paid — one Revenue entry for what its paid invoices left (the whole fee without invoices). 409 deal_has_open_invoices while an invoice is unpaid. */
 export interface DealPaidRequest extends DealPaidInput {
   idempotencyKey: string;
+  /** False when only part of it arrived (an advance) and the rest is still owed: the deal stays open. Ignored once the whole fee is covered. */
+  close?: boolean;
 }
 
 /** POST /threads/:id/deal-suggestion — filled from the conversation, never saved. */
@@ -1136,13 +1149,13 @@ export interface InvoiceVoidRequest {
 // ── A deal's History: what happened and when, with the creator's own dated notes ──
 
 export type DealHistoryKind =
-  | "deal.created" | "deal.updated" | "deal.cancelled" | "deal.paid"
+  | "deal.created" | "deal.updated" | "deal.cancelled" | "deal.paid" | "deal.part_paid"
   | "piece.status" | "piece.posted" | "piece.results"
   | "invoice.created" | "invoice.paid" | "invoice.part_paid" | "invoice.voided" | "invoice.reminded"
   | "review.link_created" | "review.approved" | "review.changes_requested" | "review.link_revoked"
   | "docky.payment_seen" | "docky.post_seen" | "note";
 
-/** The History filter: brand is review.*, money is invoice.* and deal.paid, docky is docky.*. Notes show only under all. */
+/** The History filter: brand is review.*, money is invoice.*, deal.paid and deal.part_paid, docky is docky.*. Notes show only under all. */
 export type DealHistoryFilter = "all" | "brand" | "money" | "docky";
 
 export interface DealHistoryEntry {

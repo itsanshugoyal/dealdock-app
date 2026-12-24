@@ -359,11 +359,16 @@ const THEIRS = /\b(?:brief|campaign (?:details?|dates?|goals?)|their (?!.*\b(?:p
 const THEIRS_UNLESS_YOURS = /\b(?:payment (?:terms?|method|timeline|schedule)|timeline|go-?live|usage (?:rights|terms|period|duration)|exclusivity (?:terms|period|duration))\b/i;
 const theirs = (fact: string) => !PRICE_WORDS.test(fact) && (THEIRS.test(fact) || (THEIRS_UNLESS_YOURS.test(fact) && !/^\s*your\b/i.test(fact)));
 
+/** "payment receipt status": whether money arrived isn't a fact to add anywhere, it's something to look up before sending. */
+const PAYMENT_ARRIVED = /\b(?:payment|advance|transfer|money|utr)\b.*\b(?:receipt|received|receiving|arriv\w+|status|confirm\w*|credited|verif\w+)\b|\b(?:receipt|confirmation|status) of (?:the |their )?(?:payment|advance|transfer|money)\b|\bwhether .*\b(?:payment|advance|transfer|money)\b/i;
+const CHECK_ARRIVED = "check the payment has arrived";
+const asCheck = (fact: string) => (!/^\s*check\b/i.test(fact) && !PRICE_WORDS.test(fact) && PAYMENT_ARRIVED.test(fact) ? CHECK_ARRIVED : fact);
+
 /** Facts a reply flags for the creator however the model answers, plus the model's own, each once (first five). */
 export function mergeMissingFacts(flagged: readonly string[], fromModel: readonly string[]): string[] {
   // The model words an add-on's price its own way ("your paid ad usage fee"): once that add-on is flagged, it's the same gap.
   const again = (fact: string) => PRICE_WORDS.test(fact) && flagged.some((known) => ADD_ON_TOPICS.some((topic) => topic.test(known) && topic.test(fact)));
-  return [...new Set([...flagged, ...fromModel.filter((fact) => !again(fact) && !theirs(fact))])].slice(0, 5);
+  return [...new Set([...flagged, ...fromModel.filter((fact) => !again(fact) && !theirs(fact)).map(asCheck)])].slice(0, 5);
 }
 
 /** Extracted card with the creator's hand edits on top. */

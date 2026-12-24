@@ -55,6 +55,7 @@ describe("add-on prices in drafts", () => {
 
   it("leaves out what only the brand can say", () => {
     expect(mergeMissingFacts([], ["the creative brief", "payment terms", "the campaign timeline", "your usual payment terms", "your turnaround time"])).toEqual(["your usual payment terms", "your turnaround time"]);
+    expect(mergeMissingFacts([], ["payment receipt status", "whether the advance was received"])).toEqual(["check the payment has arrived"]);
     expect(mergeMissingFacts([], ["your price for these deliverables"])).toEqual(["your price for these deliverables"]);
   });
 

@@ -618,6 +618,9 @@ model LedgerEntry {
   dealId   String?
   // An invoice can hold several payments (a part, then the rest), one entry each.
   invoiceId String?
+  // Tax the payer held on a payment made straight to the deal, without an invoice (0 when none). Null on an
+  // invoice's payment, which keeps its own, and on entries from before part payments, whose TDS is on the deal.
+  tdsMinor BigInt?
   // The creator account the money counts for (an email inbox's owner, never
   // the inbox) and who paid, stored so an entry needs no conversation.
   igAccountId        String

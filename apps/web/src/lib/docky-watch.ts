@@ -52,7 +52,7 @@ export function dockySentence({ ready, drafted, teach }: { ready: number; drafte
 
 /** The team's own answers to his finds, for "Handled lately". */
 export const HANDLED_ACTIONS: ReadonlySet<string> = new Set([
-  "deal.created", "deal.paid", "invoice.created", "invoice.issued", "invoice.paid", "invoice.part_paid", "payment_hint.dismissed", "payment_hint.restored",
+  "deal.created", "deal.paid", "deal.part_paid", "invoice.created", "invoice.issued", "invoice.paid", "invoice.part_paid", "payment_hint.dismissed", "payment_hint.restored",
   "post.confirmed", "post.dismissed", "post.restored", "review.approved", "review.changes_requested",
   "classification.reviewed", "comment_lead.sent", "comment_lead.skipped", "deal.renewal_dismissed", "deal.renewal_copied",
 ]);

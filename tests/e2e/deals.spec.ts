@@ -76,6 +76,33 @@ test.describe("deals in the demo", () => {
     await noAxeViolations(page);
   });
 
+  test("an advance without an invoice is recorded and the rest stays owed, then Undo takes it back", async ({ page }) => {
+    await page.goto("/thread/t-kesar");
+    await page.getByRole("button", { name: "Record deal", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Record a deal" });
+    await sheet.getByLabel("What", { exact: true }).fill("2 reels");
+    await sheet.getByLabel("Amount (₹)").fill("120000");
+    await sheet.getByRole("button", { name: "Save deal" }).click();
+    await expect(sheet).toBeHidden();
+    await page.goto("/ledger");
+    await owedMenuItem(page, "Kesar & Clay", "Mark paid… without an invoice");
+    const paid = page.getByRole("dialog", { name: /^Mark ₹1,20,000 paid\?/ });
+    await paid.getByLabel(/^Reached your bank/).fill("60000");
+    // Part of the fee keeps the deal open unless the person says they paid less on purpose.
+    await expect(paid.getByRole("radio", { name: /^Record ₹60,000 and keep ₹60,000 owed/ })).toBeChecked();
+    await expect(paid.getByRole("radio", { name: /close the deal/ })).not.toBeChecked();
+    await noAxeViolations(page);
+    await paid.getByRole("button", { name: "Record ₹60,000", exact: true }).click();
+    await expect(paid).toBeHidden();
+    const row = owedRow(page, "Kesar & Clay");
+    await expect(row).toContainText("₹60,000 of ₹1,20,000 arrived");
+    await noOverflow(page);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByText("Payment removed.", { exact: true })).toBeVisible();
+    await expect(row).not.toContainText("arrived");
+    await expect(row).toContainText("₹1,20,000");
+  });
+
   test("an overdue deal's Remind puts a payment reminder in the composer", async ({ page }) => {
     test.setTimeout(90_000);
     await page.goto("/ledger");

@@ -73,6 +73,7 @@ import {
   type InvoiceVoidRequest,
   type InvoicePaymentDto,
   invoiceTitle,
+  dealPaymentsMinor,
   isDealOpen,
   isMoneyOpen,
   isDomainError,
@@ -502,10 +503,10 @@ class DemoStore implements AppStoreApi {
     const lastInbound = [...thread.messages].reverse().find((message) => message.direction === "inbound");
     const closed = state.ledger.filter((entry) => entry.handle === thread.handle);
     const deals = (state.deals ?? []).filter((deal) => deal.threadId === thread.id).map((deal) => withPaid(deal, state.ledger));
-    // As the API: a sale or deal recorded at/after the closing message answers its "looks like a deal" prompt.
+    // As the API: a sale or deal recorded at/after the closing message answers its "looks like a deal" prompt, and an open deal answers any.
     const signalAt = thread.dealSignal ? thread.messages.find((message) => message.id === thread.dealSignal!.messageId)?.sentAt ?? null : null;
     const recorded = [...state.ledger.filter((entry) => entry.threadId === thread.id).map((entry) => entry.closedAt), ...deals.map((deal) => Date.parse(deal.agreedAt))];
-    const dealSignal = signalAt !== null && recorded.some((at) => at >= signalAt) ? null : thread.dealSignal;
+    const dealSignal = deals.some(isDealOpen) || (signalAt !== null && recorded.some((at) => at >= signalAt)) ? null : thread.dealSignal;
     const decorated: DemoThread = {
       ...thread,
       channel,
@@ -1012,6 +1013,10 @@ class DemoStore implements AppStoreApi {
     if (!deal) throw demoError(404, "not_found", "This deal isn't in DealDock any more.");
     return deal;
   }
+  /** The stored deal with what arrived straight to it, for the invoice rules. */
+  private withPayments(deal: DealDto): DealDto {
+    return { ...deal, payments: withPaid(deal, this.s.ledger).payments };
+  }
   /** Deals are replaced, never edited in place, so an earlier snapshot keeps what it showed. */
   private saveDeal(deal: DealDto) {
     const deals = this.s.deals ?? [];
@@ -1025,21 +1030,34 @@ class DemoStore implements AppStoreApi {
    * invoices), or the API's 400 for amounts and dates it refuses. The deal's
    * totals include what its invoices brought in; revenueMinor is this payment.
    */
-  private paidDeal(deal: DealDto, input: DealPaidInput, at: string): { deal: DealDto; revenueMinor: number } {
+  private paidDeal(stored: DealDto, input: DealPaidInput & { close?: boolean }, at: string): { deal: DealDto; revenueMinor: number; paidAt: string; tdsMinor: number } {
+    // Earlier payments come from the ledger, as the API reads them.
+    const { payments = [], paidMinor: _paid, ...deal } = withPaid(stored, this.s.ledger);
+    const earlier = dealPaymentsMinor({ payments });
+    const earlierTds = payments.reduce((total, payment) => total + (payment.tdsMinor ?? 0), 0);
     const settled = (deal.invoices ?? []).filter((invoice) => invoice.status === "paid");
     const sum = (pick: (invoice: InvoiceDto) => number | null) => settled.reduce((total, invoice) => total + (pick(invoice) ?? 0), 0);
     const tdsMinor = input.tdsMinor ?? null;
-    const receivedMinor = input.receivedMinor ?? defaultReceivedMinor(deal.amountMinor - sum((invoice) => invoice.subtotalMinor), tdsMinor);
+    const remaining = Math.max(0, deal.amountMinor - sum((invoice) => invoice.subtotalMinor) - earlier);
+    const receivedMinor = input.receivedMinor ?? defaultReceivedMinor(remaining, tdsMinor);
     const amount = (value: number | null) => value === null || (Number.isSafeInteger(value) && value >= 0);
     if (!amount(tdsMinor) || !amount(receivedMinor) || receivedMinor + (tdsMinor ?? 0) <= 0) throw demoError(400, "invalid_body", "Enter what you received.");
     const paidAt = input.paidAt ?? at;
     if (!Number.isFinite(Date.parse(paidAt)) || Date.parse(paidAt) > Date.now() + MINUTE) throw demoError(400, "invalid_body", "Choose the day it was paid: today or earlier.");
-    const tds = tdsMinor === null && !settled.some((invoice) => invoice.tdsMinor !== null) ? null : (tdsMinor ?? 0) + sum((invoice) => invoice.tdsMinor);
-    return { deal: { ...deal, stage: "paid", paidAt, receivedMinor: receivedMinor + sum((invoice) => invoice.receivedMinor), tdsMinor: tds, updatedAt: at }, revenueMinor: receivedMinor + (tdsMinor ?? 0) };
+    const revenueMinor = receivedMinor + (tdsMinor ?? 0);
+    const paid = { revenueMinor, paidAt, tdsMinor: tdsMinor ?? 0 };
+    // Only part of it arrived (an advance): recorded, and the deal stays open for the rest.
+    if (input.close === false && revenueMinor < remaining) return { ...paid, deal: { ...stored, updatedAt: at } };
+    const tds = tdsMinor === null && earlierTds === 0 && !settled.some((invoice) => invoice.tdsMinor !== null) ? null : (tdsMinor ?? 0) + earlierTds + sum((invoice) => invoice.tdsMinor);
+    return { ...paid, deal: { ...stored, stage: "paid", paidAt, receivedMinor: receivedMinor + earlier - earlierTds + sum((invoice) => invoice.receivedMinor), tdsMinor: tds, updatedAt: at } };
   }
   /** One Revenue entry per payment: the gross the payer paid, TDS included (less GST/VAT for an invoice). */
-  private recordRevenue(deal: DealDto, amountMinor: number, paidAt: string, invoice?: InvoiceDto, payment?: InvoicePaymentDto) {
-    this.s.ledger.unshift(revenueEntry(deal, amountMinor, paidAt, invoice, payment));
+  private recordRevenue(deal: DealDto, amountMinor: number, paidAt: string, invoice?: InvoiceDto, payment?: InvoicePaymentDto, tdsMinor = 0) {
+    const entry = revenueEntry(deal, amountMinor, paidAt, invoice, payment);
+    // Two payments on one day are still two entries.
+    const id = this.s.ledger.some((item) => item.id === entry.id) ? `${entry.id}-${Date.now()}` : entry.id;
+    this.s.ledger.unshift({ ...entry, id, ...(invoice ? {} : { tdsMinor }) });
+    if (!invoice && deal.stage !== "paid") this.audit("deal.part_paid", { threadId: deal.threadId, handle: deal.counterpartyHandle });
     if (invoice) this.audit(payment && invoice.status !== "paid" ? "invoice.part_paid" : "invoice.paid", { threadId: deal.threadId, handle: deal.counterpartyHandle });
     if (deal.stage === "paid") this.audit("deal.paid", { threadId: deal.threadId, handle: deal.counterpartyHandle });
   }
@@ -1078,7 +1096,7 @@ class DemoStore implements AppStoreApi {
     // As the API: recording the sale a payment tool reported in this conversation handles that payment.
     const reported = request.leadEventId && thread ? this.s.leadEvents?.find((event) => event.id === request.leadEventId && event.threadId === thread.id && !event.handledAt) : undefined;
     if (reported) reported.handledAt = at;
-    if (paid) this.recordRevenue(deal, paid.revenueMinor, deal.paidAt!);
+    if (paid) this.recordRevenue(deal, paid.revenueMinor, paid.paidAt, undefined, undefined, paid.tdsMinor);
     this.emit();
     return withPaid(deal, this.s.ledger);
   }
@@ -1097,6 +1115,7 @@ class DemoStore implements AppStoreApi {
     // Invoices bill shares of this fee: void them before changing it.
     if (patch.keepInvoices !== undefined && patch.stage !== "cancelled") throw demoError(400, "invalid_body", "Keeping invoices goes with cancelling the deal.");
     if (stage === "cancelled" && !patch.keepInvoices && deal.invoices?.some((invoice) => invoice.status === "issued")) throw demoError(409, "void_invoices_first", "This deal has an unpaid invoice. Void it, or keep it open, when you cancel the deal.");
+    if (patch.amountMinor !== undefined && patch.amountMinor < dealPaymentsMinor(this.withPayments(deal)) && patch.amountMinor !== deal.amountMinor) throw demoError(409, "deal_amount_below_paid", "More than that has already arrived on this deal. Take a payment back in Revenue first.");
     if (patch.amountMinor !== undefined && patch.amountMinor !== deal.amountMinor && liveInvoices(deal).length) throw demoError(409, "deal_has_invoices", "This deal has invoices. Void them before changing the amount.");
     const at = new Date().toISOString();
     const terms = patch.terms ? this.dealTerms(patch.terms, deal.terms) : deal.terms;
@@ -1131,12 +1150,14 @@ class DemoStore implements AppStoreApi {
       throw demoError(409, "deal_already_paid", "This deal is already marked paid.");
     }
     if (!isDealOpen(deal)) throw demoError(409, "deal_not_open", "This deal was cancelled, so it can't be paid.");
+    // A part payment sent twice is still one payment.
+    if (request.close === false && this.s.dealKeys?.[key] === deal.id) return withPaid(deal, this.s.ledger);
     if (deal.invoices?.some((invoice) => invoice.status === "issued")) throw demoError(409, "deal_has_open_invoices", "This deal has an unpaid invoice. Mark that invoice paid instead.");
     const paid = this.paidDeal(deal, request, new Date().toISOString());
     await wait(300);
     this.saveDeal(paid.deal);
     this.s.dealKeys = { ...this.s.dealKeys, [key]: deal.id };
-    this.recordRevenue(paid.deal, paid.revenueMinor, paid.deal.paidAt!);
+    this.recordRevenue(paid.deal, paid.revenueMinor, paid.paidAt, undefined, undefined, paid.tdsMinor);
     this.emit();
     return withPaid(paid.deal, this.s.ledger);
   }
@@ -1187,7 +1208,7 @@ class DemoStore implements AppStoreApi {
     const profiles = this.s.billingProfiles ?? [];
     const profile = profiles.find((item) => item.igAccountId === deal.igAccountId) ?? profiles.find((item) => item.igAccountId === null);
     if (!profile) throw demoError(409, "billing_profile_required", "Add your billing details in Settings before making an invoice.");
-    const issued = makeInvoice(deal, profile, request, Date.now(), { timezone: this.s.settings.timezone, locale: this.s.money.locale ?? "en-IN" });
+    const issued = makeInvoice(this.withPayments(deal), profile, request, Date.now(), { timezone: this.s.settings.timezone, locale: this.s.money.locale ?? "en-IN" });
     await wait(300);
     this.saveDeal(issued.deal);
     this.s.billingProfiles = profiles.map((item) => (item === profile ? issued.profile : item));
@@ -1278,7 +1299,7 @@ class DemoStore implements AppStoreApi {
     if (invoice.status === "draft") throw demoError(409, "not_issued", "Issue this invoice before marking it paid.");
     // As the API: an invoice kept open on a cancelled deal can still be paid.
     if (!isDealOpen(deal) && deal.stage !== "cancelled") throw demoError(409, "deal_not_open", "This deal is already paid.");
-    const paid = payInvoice(deal, invoice, request, Date.now(), `pay-${Date.now().toString(36)}-${invoice.payments.length + 1}`);
+    const paid = payInvoice(this.withPayments(deal), invoice, request, Date.now(), `pay-${Date.now().toString(36)}-${invoice.payments.length + 1}`);
     await wait(300);
     this.saveDeal(paid.deal);
     this.s.dealKeys = { ...this.s.dealKeys, [key]: `${invoice.id}::${paid.payment.id}` };
@@ -2918,7 +2939,7 @@ function makeInvoice(deal: DealDto, profile: DemoBillingProfile, request: Invoic
   if (!billTo.success) throw Object.assign(demoError(400, "invalid_body", "Check who the invoice is to."), { detail: billTo.error.flatten() });
   let baseMinor: number;
   try {
-    baseMinor = invoiceShareMinor(request.kind, { amountMinor: deal.amountMinor, advancePercent: deal.terms.advancePercent }, liveInvoices(deal).reduce((sum, invoice) => sum + invoice.subtotalMinor, 0));
+    baseMinor = invoiceShareMinor(request.kind, { amountMinor: deal.amountMinor, advancePercent: deal.terms.advancePercent }, liveInvoices(deal).reduce((sum, invoice) => sum + invoice.subtotalMinor, 0) + dealPaymentsMinor(deal));
   } catch (error) {
     if (isDomainError(error)) throw demoError(error.status, error.code, SHARE_ERRORS[error.code] ?? "That invoice doesn't fit this deal.");
     throw error;
@@ -2979,9 +3000,11 @@ function payInvoice(deal: DealDto, invoice: InvoiceDto, input: InvoicePaidInput,
   const invoices = (deal.invoices ?? []).map((item) => (item.id === invoice.id ? paid : item));
   const settled = invoices.filter((item) => item.status === "paid");
   const sum = (pick: (item: InvoiceDto) => number | null) => settled.reduce((total, item) => total + (pick(item) ?? 0), 0);
-  const covered = plan.closes && deal.stage !== "cancelled" && sum((item) => item.subtotalMinor) >= deal.amountMinor;
+  const direct = dealPaymentsMinor(deal);
+  const directTds = (deal.payments ?? []).reduce((total, item) => total + (item.tdsMinor ?? 0), 0);
+  const covered = plan.closes && deal.stage !== "cancelled" && sum((item) => item.subtotalMinor) + direct >= deal.amountMinor;
   const next: DealDto = covered
-    ? { ...deal, invoices, stage: "paid", paidAt, receivedMinor: sum((item) => item.receivedMinor), tdsMinor: settled.some((item) => item.tdsMinor !== null) ? sum((item) => item.tdsMinor) : null, updatedAt }
+    ? { ...deal, invoices, stage: "paid", paidAt, receivedMinor: sum((item) => item.receivedMinor) + direct - directTds, tdsMinor: directTds > 0 || settled.some((item) => item.tdsMinor !== null) ? sum((item) => item.tdsMinor) + directTds : null, updatedAt }
     : { ...deal, invoices, ...(plan.closes ? { dueAt: dueAfter(deal, invoice, invoices) } : {}), updatedAt };
   return { invoice: paid, deal: next, revenueMinor: plan.revenueMinor, payment };
 }
@@ -3028,6 +3051,8 @@ function withPaid(deal: DealDto, ledger: DemoLedgerEntry[]): DealDto {
     ...rest,
     invoices: deal.invoices ?? [],
     paidMinor: ledger.filter((entry) => entry.dealId === deal.id).reduce((sum, entry) => sum + entry.amountMinor, 0),
+    payments: ledger.filter((entry) => entry.dealId === deal.id && !entry.invoiceId).sort((a, b) => a.closedAt - b.closedAt)
+      .map((entry) => ({ id: entry.id, paidAt: new Date(entry.closedAt).toISOString(), receivedMinor: Math.max(0, entry.amountMinor - (entry.tdsMinor ?? 0)), tdsMinor: entry.tdsMinor || null })),
     ...(demoFeatures().brandReview ? { reviews: reviews ?? [] } : {}),
   };
 }
@@ -3203,7 +3228,7 @@ function ledgerRowOf(state: DemoState, entry: DemoLedgerEntry): DemoLedgerEntry 
     counterpartyName: deal?.counterpartyName ?? state.threads.find((thread) => thread.id === entry.threadId)?.participant.name ?? null,
     dealTitle: deal?.title ?? null,
     invoiceNumber: invoice?.number ?? null,
-    tdsMinor: payment ? payment.tdsMinor : invoice ? invoice.tdsMinor ?? null : deal ? deal.tdsMinor : null,
+    tdsMinor: payment ? payment.tdsMinor : invoice ? invoice.tdsMinor ?? null : entry.tdsMinor ?? deal?.tdsMinor ?? null,
     daysToPay: start ? daysBetween(start, new Date(entry.closedAt)) : null,
     igAccountId,
     creatorHandle: state.settings.accounts.find((account) => account.id === igAccountId)?.handle ?? "",

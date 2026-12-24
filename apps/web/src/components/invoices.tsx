@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   amountInWords, computeInvoice, formatMoneyFixed, INDIAN_STATES, invoiceLineDescription, InvoicePartySchema, invoiceShareMinor, invoiceTitle, isValidGstin, metricsLine,
   type CurrencyCode, type DealDto, type InvoiceDto, type InvoiceKind, type InvoiceParty, type InvoiceProof, type PublicInvoiceDto,
+  dealPaymentsMinor,
 } from "@dealdock/core";
 import { Ban, Download, FilePlus2 } from "lucide-react";
 import { countryName, countryOptions, issueErrors, partyForm, partyInput, type PartyForm } from "../lib/billing";
@@ -90,7 +91,7 @@ export function InvoiceSheet({ deal, kind: preset, onClose }: { deal: DealDto | 
   let preview: ReturnType<typeof computeInvoice> | null = null;
   if (shown && profile) {
     try {
-      const invoiced = liveInvoices(shown).reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
+      const invoiced = liveInvoices(shown).reduce((sum, invoice) => sum + invoice.subtotalMinor, 0) + dealPaymentsMinor(shown);
       const base = invoiceShareMinor(kind, { amountMinor: shown.amountMinor, advancePercent: shown.terms.advancePercent }, invoiced);
       preview = computeInvoice({ baseMinor: base, description: invoiceLineDescription(kind, shown.title, shown.terms.advancePercent), supplier: profile, billTo: partyInput(party) });
     } catch {

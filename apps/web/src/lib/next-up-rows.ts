@@ -1,4 +1,4 @@
-import { formatMoneyExact, isDealOpen, latestReview, liveInvoices, percentOfMinor, type DealDto, type InvoiceKind, type MoneyContext, type NextUpItem } from "@dealdock/core";
+import { dealOwedMinor, dealPaymentsMinor, formatMoneyExact, isDealOpen, latestReview, liveInvoices, percentOfMinor, type DealDto, type InvoiceKind, type MoneyContext, type NextUpItem } from "@dealdock/core";
 import { contactNameOf, dateChipWords, daysFrom, nextPostWords, reviewRound, shortPieceName, weekdayDate, weekdayDateTime, weekdayDay } from "./deal-words";
 import { pluralize } from "./format";
 
@@ -122,7 +122,7 @@ export function nextUpRows(deal: DealDto, items: readonly NextUpItem[], ctx: Nex
       }
       case "invoice_to_create": {
         const kind = item.invoiceKind ?? "full";
-        const invoicedFee = liveInvoices(deal).reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
+        const invoicedFee = liveInvoices(deal).reduce((sum, invoice) => sum + invoice.subtotalMinor, 0) + dealPaymentsMinor(deal);
         const fee = kind === "advance" ? percentOfMinor(deal.amountMinor, deal.terms.advancePercent ?? 0) : Math.max(0, deal.amountMinor - invoicedFee);
         const withTax = fee + percentOfMinor(fee, ctx.taxPercent);
         const title = kind === "advance" ? `Invoice the ${deal.terms.advancePercent}% advance` : kind === "balance" ? "Invoice the balance" : "Invoice the fee";
@@ -143,8 +143,9 @@ export function nextUpRows(deal: DealDto, items: readonly NextUpItem[], ctx: Nex
           return { ...base, tone: "neutral", eyebrow: "NOTHING TO DO", title: `${money(owed.totalMinor - owed.paidGrossMinor)} is due ${weekdayDate(owed.dueAt, locale, ctx.timeZone)}`, detail: "Today reminds you if it's late.", chip: null, invoiceId: owed.id, action: ctx.invoiceLinks ? COPY_INVOICE_LINK : null };
         }
         const next = nextPostWords(deal, ctx.now, ctx);
-        const advance = deal.terms.advancePercent && !deal.receivedMinor && liveInvoices(deal).length === 0 ? percentOfMinor(deal.amountMinor, deal.terms.advancePercent) : 0;
-        const waitingFor = advance > 0 ? `Waiting for the ${money(advance)} advance` : "Waiting for the money to arrive";
+        const advance = deal.terms.advancePercent && !deal.paidMinor && liveInvoices(deal).length === 0 ? percentOfMinor(deal.amountMinor, deal.terms.advancePercent) : 0;
+        const left = dealPaymentsMinor(deal) > 0 ? dealOwedMinor(deal) : 0;
+        const waitingFor = advance > 0 ? `Waiting for the ${money(advance)} advance` : left > 0 ? `Waiting for the last ${money(left)}` : "Waiting for the money to arrive";
         // Pieces still to make with no date are something to do: nothing can be late, or reminded about, until they have one.
         const undated = next || !isDealOpen(deal) ? [] : undatedPieces(deal);
         if (undated.length > 0) {

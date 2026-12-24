@@ -101,7 +101,7 @@ const DEAL_SELECT = {
   updatedAt: true,
   thread: { select: { participantHandle: true, participantName: true, igAccount: { select: { platform: true } } } },
   invoices: { select: INVOICE_SELECT, orderBy: [{ issuedAt: "asc" }, { id: "asc" }] },
-  ledgerEntries: { where: { deletedAt: null }, select: { amountMinor: true } },
+  ledgerEntries: { where: { deletedAt: null }, select: { id: true, amountMinor: true, tdsMinor: true, closedAt: true, invoiceId: true, idempotencyKey: true }, orderBy: [{ closedAt: "asc" }, { id: "asc" }] },
   reviews: { select: REVIEW_SELECT, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
 } satisfies Prisma.DealSelect;
 type DealRow = Prisma.DealGetPayload<{ select: typeof DEAL_SELECT }>;
@@ -151,6 +151,7 @@ function toDealDto(row: DealRow): DealDto {
     updatedAt: row.updatedAt.toISOString(),
     invoices: row.invoices.map(toInvoiceDto),
     paidMinor: row.ledgerEntries.reduce((sum, entry) => sum + minorUnitsToNumber(entry.amountMinor), 0),
+    payments: directPayments(row).map(({ id, paidAt, receivedMinor, tdsMinor }) => ({ id, paidAt: paidAt.toISOString(), receivedMinor, tdsMinor })),
     usageHandledAt: iso(row.usageHandledAt),
     renewalHandledAt: iso(row.renewalHandledAt),
     cancelReason: row.cancelReason,
@@ -159,6 +160,17 @@ function toDealDto(row: DealRow): DealDto {
     ...(isFeatureEnabled("brandReview") ? { reviews: row.reviews.map(toReviewDto) } : {}),
   };
 }
+
+/** What arrived on the deal without an invoice, oldest first, from its Revenue entries: deleting one takes the payment back. */
+function directPayments(row: Pick<DealRow, "ledgerEntries">) {
+  return row.ledgerEntries.filter((entry) => entry.invoiceId === null).map((entry) => {
+    const tdsMinor = entry.tdsMinor === null ? 0 : minorUnitsToNumber(entry.tdsMinor, "tdsMinor");
+    // The entry is the gross; an edited one never says less than nothing reached the bank.
+    return { id: entry.id, key: entry.idempotencyKey, paidAt: entry.closedAt, receivedMinor: Math.max(0, minorUnitsToNumber(entry.amountMinor) - tdsMinor), tdsMinor: tdsMinor || null };
+  });
+}
+
+const grossOf = (payments: ReadonlyArray<{ receivedMinor: number; tdsMinor: number | null }>) => payments.reduce((sum, payment) => sum + payment.receivedMinor + (payment.tdsMinor ?? 0), 0);
 
 /** What the deal's paid invoices brought in: their share of the fee, what arrived, and TDS (null when none was recorded). */
 function invoicePayments(invoices: InvoiceRow[]) {
@@ -274,6 +286,8 @@ async function recordRevenue(
       createdBySeatId: seatId,
       dealId: deal.id,
       invoiceId: invoice?.id ?? null,
+      // Always a number on a direct payment, so a deal's total is never read as each part's.
+      tdsMinor: invoice ? null : BigInt(payment.tdsMinor ?? 0),
     }],
     skipDuplicates: true,
   });
@@ -482,6 +496,8 @@ export async function updateDeal(orgId: OrgId, dealId: string, seatId: string, i
     if (amountMinor !== undefined && amountMinor !== deal.amountMinor && deal.invoices.some((invoice) => invoice.status !== "void")) {
       throw new DomainError("deal_has_invoices", 409);
     }
+    // What has already arrived can't be more than the fee.
+    if (amountMinor !== undefined && amountMinor !== deal.amountMinor && amountMinor < grossOf(directPayments(deal))) throw new DomainError("deal_amount_below_paid", 409);
     // A cancelled deal must not leave an unpaid invoice standing by accident: the person says to keep it, or voids it first.
     if (input.keepInvoices !== undefined && input.stage !== "cancelled") throw new DomainError("keep_invoices_needs_cancelled_stage", 400);
     const openInvoices = deal.invoices.filter((invoice) => invoice.status === "issued").length;
@@ -516,9 +532,10 @@ export async function updateDeal(orgId: OrgId, dealId: string, seatId: string, i
 
 /**
  * Record the money for an open deal: stage paid plus a Revenue entry for what
- * its paid invoices left (all of it without invoices). A deal with an unpaid
- * invoice is paid through that invoice. A retry of the same request returns
- * the paid deal.
+ * its paid invoices and earlier payments left (all of it without either). A
+ * deal with an unpaid invoice is paid through that invoice. With `close`
+ * false and less than that arriving (an advance), the money is recorded and
+ * the deal stays open. A retry of the same request returns the deal.
  */
 export async function markDealPaid(orgId: OrgId, dealId: string, seatId: string, input: DealPaidRequest): Promise<DealDto> {
   await requireSeatInOrg(orgId, seatId);
@@ -528,6 +545,9 @@ export async function markDealPaid(orgId: OrgId, dealId: string, seatId: string,
 
     // Per request, so a deal reopened by deleting its payment can be paid again.
     const ledgerKey = `${deal.idempotencyKey}:paid:${input.idempotencyKey}`;
+    const recorded = directPayments(deal);
+    // A part payment sent twice is still one payment.
+    if (input.close === false && recorded.some((payment) => payment.key === ledgerKey)) return toDealDto(deal);
     if (deal.stage === "paid") {
       const entry = await tx.ledgerEntry.findFirst({ where: { orgId, dealId: deal.id, idempotencyKey: ledgerKey }, select: { id: true } });
       if (!entry) throw new DomainError("deal_already_paid", 409);
@@ -536,12 +556,29 @@ export async function markDealPaid(orgId: OrgId, dealId: string, seatId: string,
     }
     const invoiced = invoicePayments(deal.invoices);
     // A retry is measured against the stored payment date, so a defaulted paidAt matches.
-    const payment = paymentOf(minorUnitsToNumber(deal.amountMinor) - invoiced.subtotalMinor, input, deal.paidAt ?? new Date());
-    // The deal's totals include what its paid invoices brought in.
+    const earlier = recorded.filter((payment) => payment.key !== ledgerKey);
+    const remainingMinor = Math.max(0, minorUnitsToNumber(deal.amountMinor) - invoiced.subtotalMinor - grossOf(earlier));
+    const payment = paymentOf(remainingMinor, input, deal.paidAt ?? new Date());
+    if (input.close === false && deal.stage !== "paid" && payment.revenueMinor < remainingMinor) {
+      if (!isDealOpen(deal)) throw new DomainError("deal_not_open", 409);
+      await recordRevenue(tx, orgId, seatId, deal, payment, ledgerKey);
+      const open = await tx.deal.update({ where: { id: deal.id }, data: { updatedAt: new Date() }, select: DEAL_SELECT });
+      await writeAudit(tx, {
+        orgId,
+        seatId,
+        action: "deal.part_paid",
+        entityType: "deal",
+        entityId: deal.id,
+        detail: { receivedMinor: payment.receivedMinor, tdsMinor: payment.tdsMinor, revenueMinor: minorUnitsToNumber(payment.revenueMinor), leftMinor: remainingMinor - minorUnitsToNumber(payment.revenueMinor) },
+      });
+      return toDealDto(open);
+    }
+    // The deal's totals include what its paid invoices and earlier payments brought in.
+    const anyTds = invoiced.tdsMinor !== null || payment.tdsMinor !== null || earlier.some((part) => part.tdsMinor !== null);
     const values = {
       paidAt: payment.paidAt,
-      receivedMinor: BigInt(invoiced.receivedMinor + payment.receivedMinor),
-      tdsMinor: invoiced.tdsMinor === null && payment.tdsMinor === null ? null : BigInt((invoiced.tdsMinor ?? 0) + (payment.tdsMinor ?? 0)),
+      receivedMinor: BigInt(invoiced.receivedMinor + earlier.reduce((sum, part) => sum + part.receivedMinor, 0) + payment.receivedMinor),
+      tdsMinor: anyTds ? BigInt((invoiced.tdsMinor ?? 0) + earlier.reduce((sum, part) => sum + (part.tdsMinor ?? 0), 0) + (payment.tdsMinor ?? 0)) : null,
     };
     if (deal.stage === "paid") {
       if (deal.paidAt?.getTime() !== values.paidAt.getTime() || deal.receivedMinor !== values.receivedMinor || deal.tdsMinor !== values.tdsMinor) {
@@ -712,7 +749,7 @@ export async function createInvoice(orgId: OrgId, dealId: string, seatId: string
     const invoicedMinor = deal.invoices
       .filter((invoice) => invoice.status !== "void")
       .reduce((sum, invoice) => sum + minorUnitsToNumber(invoice.subtotalMinor), 0);
-    const baseMinor = invoiceShareMinor(input.kind, { amountMinor: minorUnitsToNumber(deal.amountMinor), advancePercent: terms.advancePercent }, invoicedMinor);
+    const baseMinor = invoiceShareMinor(input.kind, { amountMinor: minorUnitsToNumber(deal.amountMinor), advancePercent: terms.advancePercent }, invoicedMinor + grossOf(directPayments(deal)));
 
     const [profile, org] = await Promise.all([
       lockIssuerProfile(tx, orgId, deal.igAccountId),
@@ -790,7 +827,7 @@ async function createDraftInvoice(orgId: OrgId, dealId: string, seatId: string, 
     const invoicedMinor = deal.invoices
       .filter((invoice) => invoice.status !== "void")
       .reduce((sum, invoice) => sum + minorUnitsToNumber(invoice.subtotalMinor), 0);
-    const baseMinor = invoiceShareMinor(input.kind, { amountMinor: minorUnitsToNumber(deal.amountMinor), advancePercent: terms.advancePercent }, invoicedMinor);
+    const baseMinor = invoiceShareMinor(input.kind, { amountMinor: minorUnitsToNumber(deal.amountMinor), advancePercent: terms.advancePercent }, invoicedMinor + grossOf(directPayments(deal)));
     const [profile, org] = await Promise.all([
       lockIssuerProfile(tx, orgId, deal.igAccountId),
       tx.organization.findUniqueOrThrow({ where: { id: orgId }, select: { timezone: true, locale: true } }),
@@ -1042,7 +1079,10 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
       return { invoice: toInvoiceDto(paid), deal: toDealDto(touched), payment: toPaymentDto(created) };
     }
     const invoiced = invoicePayments(deal.invoices.map((row) => (row.id === paid.id ? paid : row)));
-    const covered = deal.stage !== "cancelled" && invoiced.subtotalMinor >= minorUnitsToNumber(deal.amountMinor);
+    const direct = directPayments(deal);
+    const covered = deal.stage !== "cancelled" && invoiced.subtotalMinor + grossOf(direct) >= minorUnitsToNumber(deal.amountMinor);
+    const dealReceived = invoiced.receivedMinor + direct.reduce((sum, part) => sum + part.receivedMinor, 0);
+    const dealTds = invoiced.tdsMinor === null && direct.every((part) => part.tdsMinor === null) ? null : (invoiced.tdsMinor ?? 0) + direct.reduce((sum, part) => sum + (part.tdsMinor ?? 0), 0);
     const dueAt = covered ? undefined : dueAfter(deal, invoice);
     const settled = covered
       ? await tx.deal.update({
@@ -1050,8 +1090,8 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
           data: {
             stage: "paid",
             paidAt,
-            receivedMinor: BigInt(invoiced.receivedMinor),
-            tdsMinor: invoiced.tdsMinor === null ? null : BigInt(invoiced.tdsMinor),
+            receivedMinor: BigInt(dealReceived),
+            tdsMinor: dealTds === null ? null : BigInt(dealTds),
           },
           select: DEAL_SELECT,
         })
@@ -1063,7 +1103,7 @@ export async function markInvoicePaid(orgId: OrgId, invoiceId: string, seatId: s
         action: "deal.paid",
         entityType: "deal",
         entityId: deal.id,
-        detail: { receivedMinor: invoiced.receivedMinor, tdsMinor: invoiced.tdsMinor, invoiceId: invoice.id },
+        detail: { receivedMinor: dealReceived, tdsMinor: dealTds, invoiceId: invoice.id },
       });
     }
     return { invoice: toInvoiceDto(paid), deal: toDealDto(settled), payment: toPaymentDto(created) };

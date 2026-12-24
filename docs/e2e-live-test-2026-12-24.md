@@ -107,4 +107,8 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 62 | A new deal with no dates | "Nothing to do right now · Waiting for the money to arrive", with three pieces to make and an advance unpaid | "Add dates for Reel, Story 1 and Story 2 · Waiting for the ₹37,500 advance", with a button that opens the deal to add them |
 | 63 | Deal page on a narrow window | A scroll bar under the piece tabs | None, and the tabs sit closer |
 | 64 | Reopening a conversation | The reply box covered their last message | The end stays in view |
+| 65 | Mark paid on a "₹37,500 advance sent" message | Opened with the whole ₹75,000 fee filled in; one click recorded double | Opens with the amount the message named |
+| 66 | An advance on a deal with no invoice | Could not be recorded: a smaller amount closed the deal and wrote off the rest | "Record ₹37,500 and keep ₹37,500 owed", the default; each payment keeps its own TDS, shows on the deal, in History and in Revenue, and can be undone |
+| 67 | "Advance sent" on a deal already recorded | The list and the draft said "Record the deal" again | An open deal is what the message is about; Mark paid covers the money |
+| 68 | The note under a draft that thanks them for a payment | "No payment receipt status yet · Add it" | "Check the payment has arrived" |
 

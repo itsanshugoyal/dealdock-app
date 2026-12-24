@@ -26,6 +26,36 @@ describe.runIf(enabled)("deals", () => {
     return { org, seatId: created.seat.id, igAccountId: created.igAccount.id, threadId, nonce };
   }
 
+  it("records an advance without an invoice, keeps the rest owed, and takes either payment back", async () => {
+    const { org, seatId, threadId, nonce } = await setup("deals-parts");
+    const deal = await db.createDeal(org, { threadId, seatId, title: "Reel + stories", dealType: "brand", amountMinor: 7_500_000, terms: { advancePercent: 50 }, idempotencyKey: `${nonce}-deal` });
+    const advance = { idempotencyKey: `${nonce}-adv`, receivedMinor: 3_375_000, tdsMinor: 375_000, close: false };
+    const part = await db.markDealPaid(org, deal.id, seatId, advance);
+    expect(part).toMatchObject({ stage: "agreed", paidAt: null, receivedMinor: null, paidMinor: 3_750_000, payments: [{ receivedMinor: 3_375_000, tdsMinor: 375_000 }] });
+    // A double click is one payment.
+    expect((await db.markDealPaid(org, deal.id, seatId, advance)).payments).toHaveLength(1);
+    expect((await db.getLedger(org)).entries).toMatchObject([{ amountMinor: 3_750_000, tdsMinor: 375_000 }]);
+    // The open deal is what "payment done" is about: no second "record the deal".
+    expect((await db.getThreadDetail(org, threadId))?.dealSignal).toBeNull();
+    await expect(db.updateDeal(org, deal.id, seatId, { amountMinor: 3_000_000 })).rejects.toMatchObject({ status: 409 });
+
+    // "Part" that covers what's left settles it, and the deal's totals hold both payments.
+    const paid = await db.markDealPaid(org, deal.id, seatId, { idempotencyKey: `${nonce}-bal`, close: false });
+    expect(paid).toMatchObject({ stage: "paid", receivedMinor: 7_125_000, tdsMinor: 375_000, paidMinor: 7_500_000 });
+    const entries = (await db.getLedger(org)).entries;
+    // Each sale keeps its own TDS: the deal's total is never counted on both.
+    expect(entries.map((entry) => entry.tdsMinor).sort()).toEqual([0, 375_000]);
+
+    const balance = paid.payments!.find((payment) => payment.receivedMinor === 3_750_000)!;
+    await db.deleteLedgerEntry(org, balance.id, seatId);
+    expect(await db.getDeal(org, deal.id)).toMatchObject({ stage: "agreed", paidMinor: 3_750_000, payments: [{ receivedMinor: 3_375_000 }] });
+    await db.deleteLedgerEntry(org, part.payments![0]!.id, seatId);
+    expect(await db.getDeal(org, deal.id)).toMatchObject({ stage: "agreed", paidMinor: 0, payments: [] });
+
+    // Without `close: false`, a short payment still settles the deal, as before.
+    expect(await db.markDealPaid(org, deal.id, seatId, { idempotencyKey: `${nonce}-short`, receivedMinor: 7_000_000 })).toMatchObject({ stage: "paid", receivedMinor: 7_000_000 });
+  });
+
   it("carries a deal from agreed to paid with one Revenue entry, and reopens it when that entry is deleted", async () => {
     const { org, seatId, igAccountId, threadId, nonce } = await setup("deals-a");
     const input = { threadId, seatId, title: "Reel for Glow", dealType: "brand" as const, amountMinor: 5_000_000, terms: { paymentDays: 30, usage: " Organic only " }, idempotencyKey: `${nonce}-deal` };

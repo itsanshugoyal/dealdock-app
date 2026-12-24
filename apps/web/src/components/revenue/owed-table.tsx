@@ -49,7 +49,7 @@ export function OwedPill({ row }: { row: OwedRow }) {
 export function owedSubLine(row: OwedRow, words: OwedWords): string {
   const { deal, invoice } = row;
   if (row.status.partPaid && row.paidMinor > 0) {
-    const last = invoice?.payments.map((payment) => payment.paidAt).sort().at(-1);
+    const last = (invoice?.status === "issued" ? invoice.payments : deal.payments ?? []).map((payment) => payment.paidAt).sort().at(-1);
     return `${words.money(row.paidMinor)} of ${words.money(row.totalMinor)} arrived${last ? ` ${words.day(last)}` : ""}`;
   }
   const advance = (deal.invoices ?? []).find((item) => item.kind === "advance" && item.status === "paid");

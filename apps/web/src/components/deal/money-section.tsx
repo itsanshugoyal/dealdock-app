@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, Check, FilePlus2 } from "lucide-react";
 import { type DealDto, type DealMoneyFact, type InvoiceDto, type PaymentHintDto } from "@dealdock/core";
-import { invoiceRowWords, moneySentence, totalsLine, type MoneyWordsContext } from "../../lib/deal-words";
+import { invoiceRowWords, moneySentence, totalsLine, weekdayDate, type MoneyWordsContext } from "../../lib/deal-words";
 import { invoiceKinds, dealWith } from "../../lib/deals";
 import { hintInvoice } from "../../lib/today-finds";
 import { appStore, useFeature } from "../../lib/use-demo";
@@ -49,6 +49,8 @@ export function MoneySection({ deal, fact, ctx, taxPercent, hint, onReminder, ma
   const rows = invoicesOn ? (deal.invoices ?? []) : [];
   const kinds = invoicesOn ? invoiceKinds(deal) : [];
   const settled = deal.stage === "paid" || deal.stage === "cancelled";
+  // Parts of the fee that came without an invoice; once it's all paid, the bar and History say it.
+  const payments = settled ? [] : deal.payments ?? [];
   const create = kinds[0] === "balance" ? "Create the balance invoice" : kinds[0] === "advance" ? "Create an invoice" : "Create invoice";
   const hinted = hint ? hintInvoice(hint, deal)?.id ?? null : null;
   const totals = totalsLine(deal, fact, ctx, taxPercent);
@@ -93,7 +95,17 @@ export function MoneySection({ deal, fact, ctx, taxPercent, hint, onReminder, ma
         ) : (
           <div className="flex flex-col gap-3 px-[18px] py-4">
             <MoneyBar fact={fact} />
-            {(invoicesOn || !settled) && <p className="text-[13px] text-ink-2">{invoicesOn ? "Nothing is invoiced yet." : "Mark it paid when the money arrives."}</p>}
+            {payments.length > 0 && (
+              <ul aria-label="Payments" className="flex flex-col gap-1">
+                {payments.map((payment) => (
+                  <li key={payment.id} className="text-[13px] text-ink-2">
+                    <span className="font-semibold text-ink"><MoneyValue minor={payment.receivedMinor + (payment.tdsMinor ?? 0)} mode="exact" kind="confirmed" /></span> arrived {weekdayDate(payment.paidAt, ctx.locale ?? "en-IN", ctx.timeZone)}
+                    {payment.tdsMinor ? <> · <MoneyValue minor={payment.tdsMinor} mode="exact" kind="neutral" /> of it TDS</> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(invoicesOn || !settled) && <p className="text-[13px] text-ink-2">{invoicesOn ? "Nothing is invoiced yet." : payments.length > 0 ? "Mark the rest paid when it arrives." : "Mark it paid when the money arrives."}</p>}
           </div>
         )}
         {!settled && (kinds.length > 0 || rows.length === 0) && (

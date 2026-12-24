@@ -1,6 +1,7 @@
 import {
   addOnPrice, daysOverdue, defaultInvoiceDueAt, formatMoneyExact, invoiceProof, isStoryDeliverable, metricsLine, nextDeliverable,
   type DealDeliverable, type DealDto, type InvoiceDto, type InvoiceKind, type MoneyContext, type OfferDto,
+  dealPaymentsMinor,
 } from "@dealdock/core";
 import { atHandle, dayKey, formatDate, pluralize } from "./format";
 
@@ -109,13 +110,14 @@ export function invoiceStatus(invoice: Pick<InvoiceDto, "status" | "dueAt">, now
  * (invoiceShareMinor): an advance (when agreed, below 100%) or the full fee
  * while nothing is invoiced; afterwards only the balance, while some is left.
  */
-export function invoiceKinds(deal: Pick<DealDto, "amountMinor" | "terms" | "invoices">): InvoiceKind[] {
+export function invoiceKinds(deal: Pick<DealDto, "amountMinor" | "terms" | "invoices" | "payments">): InvoiceKind[] {
   const live = liveInvoices(deal);
-  if (!live.length) {
+  const direct = dealPaymentsMinor(deal);
+  if (!live.length && direct === 0) {
     const advance = deal.terms.advancePercent;
     return advance && advance < 100 ? ["advance", "full"] : ["full"];
   }
-  return deal.amountMinor - live.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0) > 0 ? ["balance"] : [];
+  return deal.amountMinor - live.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0) - direct > 0 ? ["balance"] : [];
 }
 
 /**

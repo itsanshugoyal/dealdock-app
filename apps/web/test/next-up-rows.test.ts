@@ -64,9 +64,12 @@ describe("Next up in words", () => {
 
   it("pieces with no date are something to do: it asks for the dates and names the advance still owed", () => {
     const undated = [piece({ id: "r", label: "1 reel" }), piece({ id: "a", label: "Story 1" }), piece({ id: "b", label: "Story 2" })].map((item) => ({ ...item, status: null, done: false, dueAt: null, draftDueAt: null, goLiveAt: null, postedAt: null }));
-    const agreed = expo({ stage: "agreed", reviews: [], invoices: [], receivedMinor: null, amountMinor: 7_500_000, terms: { ...expo().terms, advancePercent: 50, deliverables: undated } });
+    const agreed = expo({ stage: "agreed", reviews: [], invoices: [], receivedMinor: null, paidMinor: 0, amountMinor: 7_500_000, terms: { ...expo().terms, advancePercent: 50, deliverables: undated } });
     const list = nextUpRows(agreed, nextUp(agreed, NOW, { invoices: false, brandReview: true }), ctx);
     expect(list[0]).toMatchObject({ kind: "nothing", eyebrow: "NO DATES YET", title: "Add dates for Reel, Story 1 and Story 2", detail: "Waiting for the ₹37,500 advance", action: { id: "add_dates", label: "Add dates" } });
+    // The advance arrived without an invoice: it isn't waited for any more, the rest is.
+    const part = { ...agreed, paidMinor: 3_750_000, payments: [{ id: "p", paidAt: new Date(NOW).toISOString(), receivedMinor: 3_750_000, tdsMinor: null }], terms: { ...agreed.terms, deliverables: [] } };
+    expect(nextUpRows(part, nextUp(part, NOW, { invoices: false, brandReview: true }), ctx)[0]).toMatchObject({ title: "Nothing to do right now", detail: "Waiting for the last ₹37,500" });
     expect(nextUpSummary(agreed, list, ctx)).toBe("No piece has a date yet, so DealDock can't remind you.");
   });
 

@@ -225,6 +225,11 @@ describe("findDealSignal", () => {
     expect(findDealSignal({ ...base, recordedAt: [at(0)] })?.messageId).toBe("m4");
   });
 
+  it("is null while a recorded deal is open: the advance arriving is that deal's money, not a new deal", () => {
+    expect(findDealSignal({ ...base, recordedAt: [at(0)], openDeal: true })).toBeNull();
+    expect(findDealSignal({ ...base, recordedAt: [at(0)], openDeal: false })?.messageId).toBe("m4");
+  });
+
   it("ignores the creator's own outbound wording and old history", () => {
     const outbound = [{ id: "o1", direction: "outbound", text: "Payment done on my side", sentAt: at(0) }];
     expect(findDealSignal({ ...base, messages: outbound })).toBeNull();

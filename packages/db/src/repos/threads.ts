@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { checkScam, describeSharedContent, DomainError, findDealSignal, parseDealReadExtract, readInConversation, type DealReadExtract, type DraftContextSummary, type MessageAttachment, type SharedContent } from "@dealdock/core";
+import { checkScam, describeSharedContent, DomainError, findDealSignal, isDealOpen, parseDealReadExtract, readInConversation, type DealReadExtract, type DraftContextSummary, type MessageAttachment, type SharedContent } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
@@ -211,6 +211,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
       currencyCode: org.currencyCode,
       // A recorded deal, paid or not, answers the "looks like a deal" prompt just as a sale does.
       recordedAt: [...thread.ledger.map((l) => l.closedAt), ...deals.map((deal) => new Date(deal.agreedAt))],
+      openDeal: deals.some(isDealOpen),
     }),
     channel: channelOf(thread.igAccount.platform),
     subject: thread.subject,
