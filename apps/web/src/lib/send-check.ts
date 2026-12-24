@@ -1,5 +1,14 @@
 import type { DraftDto, DraftPurpose, ReplyWindow } from "@dealdock/core";
-import { replyWindowInfo } from "./format";
+import { needsYou, replyWindowInfo } from "./format";
+import type { DemoThread } from "./types";
+
+/**
+ * A reply Docky wrote that a person can approve and send now: what every "ready drafts" count and the queue
+ * itself go by. A draft whose reply window closed stays in its conversation, but it isn't ready to send.
+ */
+export function readyReply(thread: Pick<DemoThread, "routedTo" | "state" | "unreplied" | "topLabel" | "draftReady" | "scamReason" | "replyWindow">, now: number): boolean {
+  return needsYou(thread) && thread.draftReady && !thread.scamReason && replyWindowInfo(thread.replyWindow, now, "row").canSend;
+}
 
 /**
  * Why a draft can't go out from where it's shown (the ready-drafts queue, Today's Tonight card),

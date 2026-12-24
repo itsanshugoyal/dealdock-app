@@ -16,7 +16,8 @@ import { CardHead, Count } from "../../components/ui/card-head";
 import { CreatorPicker } from "../../components/ui/creator-picker";
 import { cx } from "../../components/ui/cx";
 import { ErrorState, Skeleton } from "../../components/ui/feedback";
-import { agoText, needsYou, pluralize } from "../../lib/format";
+import { agoText, pluralize } from "../../lib/format";
+import { readyReply } from "../../lib/send-check";
 import { whoFrom } from "../../lib/deals";
 import { dockySentence, HANDLED_ACTIONS, watching, type WatchId } from "../../lib/docky-watch";
 import { FINDS_HREF } from "../../lib/frame";
@@ -205,7 +206,7 @@ function useOnly(finds: Finds, account: string | null): Finds & { replies: numbe
     review: mine(finds.review, (thread) => thread.igAccountId),
     drafted: leads.length + renewals.length,
     // Replies written and waiting in the inbox: the same rule as the ready-drafts queue.
-    replies: mine(threads, (thread) => thread.igAccountId).filter((thread) => needsYou(thread) && thread.draftReady && !thread.scamReason).length,
+    replies: mine(threads, (thread) => thread.igAccountId).filter((thread) => readyReply(thread, finds.now)).length,
   };
 }
 

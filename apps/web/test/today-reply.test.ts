@@ -5,7 +5,7 @@ import type { DemoThread } from "../src/lib/use-demo";
 
 const NOW = Date.parse("2026-12-16T16:17:00Z");
 function thread(id: string, over: Partial<DemoThread> = {}): DemoThread {
-  return { id, state: "open", draftReady: false, unreplied: true, routedTo: "inbox", hasDealSignal: false, nudgeDue: false, replyWindow: { standardClosesAt: null, humanAgentClosesAt: null, open: true }, ...over } as unknown as DemoThread;
+  return { id, state: "open", draftReady: false, unreplied: true, routedTo: "inbox", topLabel: "brand_deal", scamReason: null, hasDealSignal: false, nudgeDue: false, replyWindow: { status: "open", lastInboundAt: null, standardClosesAt: new Date(NOW + 20 * 3_600_000).toISOString(), extendedClosesAt: null, humanAgentEnabled: false }, ...over } as unknown as DemoThread;
 }
 const many = (n: number, prefix = "w") => Array.from({ length: n }, (_, i) => thread(`${prefix}${i}`));
 
@@ -28,6 +28,12 @@ describe("Reply next's rows", () => {
     const none = replyNextRows({ waiting, followUps: [], filter: "followups", now: NOW });
     expect(none.rows).toEqual([]);
     expect(none.empty).toBe("No follow-ups are due.");
+  });
+  it("leaves out a draft that can't go out: its reply window closed", () => {
+    const closed = thread("late", { draftReady: true, replyWindow: { status: "closed", lastInboundAt: null, standardClosesAt: null, extendedClosesAt: null, humanAgentEnabled: false } });
+    const view = replyNextRows({ waiting: [closed, thread("a", { draftReady: true })], followUps: [], filter: "draft", now: NOW });
+    expect(view.rows.map((row) => row.id)).toEqual(["a"]);
+    expect(view.counts.draft).toBe(1);
   });
   it("shows no mark that the next-step chip already says", () => {
     expect(statusMark(thread("x", { hasDealSignal: true }), NOW)).toBeNull();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReplyWindow } from "@dealdock/core";
-import { sendBlocker } from "../src/lib/send-check";
+import { readyReply, sendBlocker } from "../src/lib/send-check";
 
 const now = Date.parse("2026-12-16T15:00:00Z");
 const open: ReplyWindow = { status: "open", standardClosesAt: new Date(now + 3 * 3_600_000).toISOString(), extendedClosesAt: null, humanAgentEnabled: false } as ReplyWindow;
@@ -13,6 +13,16 @@ describe("where a draft can be approved outside its conversation", () => {
   it("sends a plain reply from an open window or an email thread", () => {
     expect(sendBlocker(base)).toBeNull();
     expect(sendBlocker({ ...base, replyWindow: email })).toBeNull();
+  });
+
+  it("counts a draft as ready only while it can be sent", () => {
+    const thread = { routedTo: "inbox", state: "open", unreplied: true, topLabel: "brand_deal", draftReady: true, scamReason: null, replyWindow: open } as Parameters<typeof readyReply>[0];
+    expect(readyReply(thread, now)).toBe(true);
+    expect(readyReply({ ...thread, replyWindow: email }, now)).toBe(true);
+    expect(readyReply({ ...thread, replyWindow: closed }, now)).toBe(false);
+    expect(readyReply(thread, now + 4 * 3_600_000)).toBe(false);
+    expect(readyReply({ ...thread, draftReady: false }, now)).toBe(false);
+    expect(readyReply({ ...thread, unreplied: false }, now)).toBe(false);
   });
 
   it("copies into Instagram once its window has closed", () => {

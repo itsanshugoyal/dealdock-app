@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, MessageSquareText, SkipForward } from "lucide-react";
-import { atHandle, byValueDesc, displayName, needsYou, pluralize, relativeAge } from "../../lib/format";
-import { sendBlocker } from "../../lib/send-check";
+import { atHandle, byValueDesc, displayName, pluralize, relativeAge } from "../../lib/format";
+import { readyReply, sendBlocker } from "../../lib/send-check";
 import { useMinuteClock, useShortcut } from "../../lib/keyboard";
 import { runUndoable } from "../../lib/undo";
 import { errorMessage } from "../../lib/snapshot";
@@ -39,7 +39,7 @@ export default function DraftQueuePage() {
   // What the creator typed, so an Undo brings their edit back with the draft.
   const [edits, setEdits] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (ids === null && loadedAt !== null) setIds(threads.filter((thread) => needsYou(thread) && thread.draftReady && !thread.scamReason).sort(byValueDesc).map((thread) => thread.id));
+    if (ids === null && loadedAt !== null) setIds(threads.filter((thread) => readyReply(thread, Date.now())).sort(byValueDesc).map((thread) => thread.id));
   }, [ids, loadedAt, threads]);
   const remaining = (ids ?? []).filter((id) => !done.has(id));
   const currentId = remaining[0] ?? null;

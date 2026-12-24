@@ -9,6 +9,7 @@ import { dayPart, dockyBrief, justWon, replyTimer, timeLeftWords, todayLine, tod
 import { setupChecklist } from "../lib/setup-checklist";
 import { lastVisit, nothingNew, sinceLastVisit } from "../lib/since-last-visit";
 import { nextReply } from "../lib/today-priority";
+import { readyReply } from "../lib/send-check";
 import { accountActiveFor, rowNextStep } from "../lib/next-step";
 import { foundMinor as sumFound } from "../lib/today-finds";
 import { useFinds } from "../lib/use-finds";
@@ -75,7 +76,7 @@ export default function Today() {
   useCommand("record-sale", (detail) => { if (!detail.threadId && accounts.length) setAdding(true); });
 
   const waiting = threads.filter(needsYou).sort(byValueDesc);
-  const drafts = waiting.filter((thread) => thread.draftReady).length;
+  const drafts = waiting.filter((thread) => readyReply(thread, now)).length;
   const nudges = threads.filter((thread) => thread.routedTo === "inbox" && followUpDue(thread)).sort(byValueDesc);
   const review = threads.filter(toCheck);
   const recommendation = nextReply(waiting, accounts, now);

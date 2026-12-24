@@ -1,4 +1,5 @@
 import { isClosingSoon } from "@dealdock/core";
+import { readyReply } from "./send-check";
 import type { DemoThread } from "./use-demo";
 
 export type ReplyFilter = "biggest" | "draft" | "closing" | "followups";
@@ -21,7 +22,7 @@ export interface ReplyNextView {
  */
 export function replyNextRows(input: { waiting: readonly DemoThread[]; followUps: readonly DemoThread[]; filter: ReplyFilter; now: number }): ReplyNextView {
   const { waiting, followUps, filter, now } = input;
-  const drafts = waiting.filter((thread) => thread.draftReady && thread.state === "open");
+  const drafts = waiting.filter((thread) => readyReply(thread, now));
   const closing = waiting.filter((thread) => isClosingSoon(thread.replyWindow, now))
     .sort((a, b) => Date.parse(a.replyWindow.standardClosesAt!) - Date.parse(b.replyWindow.standardClosesAt!));
   const counts: Record<ReplyFilter, number> = { biggest: waiting.length, draft: drafts.length, closing: closing.length, followups: followUps.length };
