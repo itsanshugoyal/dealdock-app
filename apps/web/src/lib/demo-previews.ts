@@ -59,6 +59,20 @@ export function setAllDemoPreviews(on: boolean): void {
   }
 }
 
+/**
+ * The demo shows comment leads though Meta hasn't approved them, so they aren't
+ * a preview in Settings. `commentLeads: false` under the previews' key shows a
+ * workspace without them, as the API answers while the flag is off.
+ */
+export function demoCommentLeads(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return (JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>).commentLeads !== false;
+  } catch {
+    return true;
+  }
+}
+
 export const DEMO_PLANS = ["solo", "studio", "roster"] as const;
 export type DemoPlan = (typeof DEMO_PLANS)[number];
 const PLAN_KEY = "dealdock-demo-plan";

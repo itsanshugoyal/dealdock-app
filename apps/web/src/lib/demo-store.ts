@@ -171,7 +171,7 @@ import { emptySnapshot, failed, IDLE, ready } from "./snapshot";
 import {
   demoBrandPage, demoCreatorOffers, demoCreatorProfile, demoCreators, DEMO_EXCLUSIVITY, demoExclusivityEnds, DEMO_KNOWLEDGE, DEMO_POST_LINKS, DEMO_POST_RESULTS, demoLabels, demoNotes, demoPublicShortlist, newDemoShortlist, seedCreatorNotes, type DemoCreatorLabels, type DemoCreatorNote,
 } from "./demo-creators";
-import { demoFeatures, demoPlan, demoStart, type DemoPlan, type DemoStart } from "./demo-previews";
+import { demoCommentLeads, demoFeatures, demoPlan, demoStart, type DemoPlan, type DemoStart } from "./demo-previews";
 import { SEED_READS } from "./demo-reads";
 import { demoDealHistory, type DemoDealNote } from "./deal-history";
 import type {
@@ -3348,6 +3348,7 @@ function paymentHintsOf(state: DemoState, now: number): PaymentHintDto[] {
 
 /** GET /comment-leads as the API answers it: every creator's keywords, leads newest first, skipped ones left out. */
 function commentLeadsOf(state: DemoState): CommentLeadsView {
+  if (!demoCommentLeads()) return { available: false, keywords: {}, leads: [] };
   return {
     available: true,
     keywords: state.commentKeywords ?? {},
