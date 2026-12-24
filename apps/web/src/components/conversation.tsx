@@ -110,6 +110,8 @@ export function Conversation({ id }: { id: string }) {
   const phone = useMediaQuery("(max-width: 767.98px)");
   // Landing on their latest message when a conversation opens is not "reading back": the composer stays open for that scroll.
   const quietUntil = useRef(0);
+  // The next scroll is the page's own move to the end, not theirs.
+  const ownScroll = useRef(false);
   useEffect(() => { readingRef.current = readingBack; if (!readingBack) setNewBelow(false); }, [readingBack]);
   // Focus moving into the composer (editor, steers, Regenerate, the "Replace your edits?" prompt) opens it,
   // and while you type in it, scrolling doesn't fold it.
@@ -141,7 +143,11 @@ export function Conversation({ id }: { id: string }) {
     const onScroll = (event: Event) => {
       const target = scroller(event);
       if (!target) return;
-      if (Date.now() < quietUntil.current) { positions.set(target, target.scrollTop); return; }
+      if (ownScroll.current || Date.now() < quietUntil.current) {
+        ownScroll.current = false;
+        positions.set(target, target.scrollTop);
+        return;
+      }
       const top = target.scrollTop;
       // A conversation opens at its end, so the first move is measured from there.
       const previous = positions.get(target) ?? bottom(target);
@@ -167,16 +173,19 @@ export function Conversation({ id }: { id: string }) {
     return () => { window.removeEventListener("scroll", onScroll, { capture: true }); window.removeEventListener("wheel", onWheel); };
   }, [id, ready]);
 
-  // The composer grows after the conversation has opened (a payment or a yes is spotted, the draft arrives): someone at the
-  // end would find their newest message under it, so the end stays in view. Someone reading further up stays where they are.
+  // The page grows after the conversation has opened: a payment or a yes is spotted, the draft or a warning arrives. Someone at
+  // the end would find their newest message under the composer, so the end stays in view. Someone reading further up stays put.
   useEffect(() => {
     const node = composerRef.current;
     const end = endRef.current;
     if (!ready || !node || !end) return;
-    let height = node.offsetHeight;
+    const messages = node.previousElementSibling as HTMLElement | null;
+    const measure = () => node.offsetHeight + (messages?.offsetHeight ?? 0);
+    let height = measure();
     const observer = new ResizeObserver(() => {
-      const grown = node.offsetHeight - height;
-      height = node.offsetHeight;
+      const now = measure();
+      const grown = now - height;
+      height = now;
       if (grown <= 0 || readingRef.current) return;
       let target: Element | null = end.parentElement;
       while (target && !(target.scrollHeight > target.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(target).overflowY))) target = target.parentElement;
@@ -186,6 +195,7 @@ export function Conversation({ id }: { id: string }) {
       if (below > 0 && below - grown <= 8) target.scrollTop += below;
     });
     observer.observe(node);
+    if (messages) observer.observe(messages);
     return () => observer.disconnect();
   }, [id, ready]);
 
@@ -232,6 +242,8 @@ export function Conversation({ id }: { id: string }) {
       const latest = [...(thread?.messages ?? [])].reverse().find((message) => message.direction === "inbound");
       const target = latest && thread?.dealRead ? document.querySelector(`[data-message-id="${CSS.escape(latest.id)}"]`) : null;
       if (target) { quietUntil.current = Date.now() + 800; target.scrollIntoView({ block: "start" }); return; }
+      // A banner arriving in the same frame leaves this short of the end; it still isn't reading back.
+      ownScroll.current = true;
     }
     const count = thread?.messages.length ?? 0;
     const arrived = !first && seenCount.current !== null && count > seenCount.current;
@@ -742,7 +754,7 @@ export function Conversation({ id }: { id: string }) {
       </header>
 
       {/* Conversation */}
-      <div className="mx-auto w-full max-w-[1040px] flex-1 px-3 pb-6 md:px-5">
+      <div className="mx-auto w-full max-w-[1040px] flex-1 px-3 pb-6 md:px-5 [@media(max-height:820px)]:pb-2">
         <Timeline
           view={view}
           thread={thread}

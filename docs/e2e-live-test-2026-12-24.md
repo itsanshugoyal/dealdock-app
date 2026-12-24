@@ -115,4 +115,6 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 70 | The note under a coaching reply | Claimed it used "Your offer: Reel + stories" | An offer is named only when the reply draws on it |
 | 71 | Several messages waiting (a payment, a coaching question, praise, a change to the deal) | The draft answered only the last one | The draft covers every open question, the latest first; praise is skipped |
 | 72 | "No revised total for 2 reels yet · Add it" | Sent a decision about one deal to About you | "Check your revised total for 2 reels" |
+| 73 | Opening a conversation with a payment banner on a phone | The page took its own opening scroll for reading back and left the newest line and any warning under the banner | It opens on the last line, warnings included |
+| 74 | The banner in a short laptop window | Its buttons took a second row, leaving about 80 px of conversation | The buttons sit beside the words when they fit |
 
