@@ -7,7 +7,7 @@ import {
   AudioLines, BadgeCheck, Banknote, BookUser, Check, ChartNoAxesColumn, ChevronRight, Clapperboard, FilePlus2, Hand, Handshake, Lock, MessageCircle, PencilLine, Send, ShieldCheck, Tag, type LucideIcon,
 } from "lucide-react";
 import { knowledgeSections, withInstagramProfile, type VoiceStudio } from "@dealdock/core";
-import { describeAudit } from "../../components/activity-words";
+import { brandDid, describeAudit } from "../../components/activity-words";
 import { Docky } from "../../components/docky";
 import { usePostScan } from "../../components/detection";
 import { FindingNav } from "../../components/docky-finding";
@@ -24,6 +24,7 @@ import { FINDS_HREF } from "../../lib/frame";
 import { useMinuteClock } from "../../lib/keyboard";
 import { useLiveRefresh } from "../../lib/live-refresh";
 import { putOff } from "../../lib/put-off";
+import { isNews } from "../../lib/today-finds";
 import { appStore, useApp, useAudit, useFeatures, useKnowledge, useLazy, useLeaveToMe, useMoneyContext, useOffers } from "../../lib/use-demo";
 import { useFinds, type Finds } from "../../lib/use-finds";
 
@@ -69,6 +70,9 @@ function DockyDesk() {
   const at = Math.max(0, ready.findIndex((find) => find.key === picked));
   const open = ready[at] ?? null;
   const step = (by: 1 | -1) => { const next = ready[at + by]; if (next) setPicked(next.key); };
+  const news = ready.filter(isNews).length;
+  // Only updates waiting: nothing here is "to apply".
+  const readyTitle = news > 0 && news === ready.length ? "Updates for you" : "Ready to apply";
   const replies = finds.replies;
   const draftedTotal = drafted + replies;
   const total = ready.length + draftedTotal + review.length;
@@ -91,13 +95,13 @@ function DockyDesk() {
               <span className="md:hidden"><Docky mood={total > 0 ? "curious" : "happy"} size={48} still /></span>
               <h1 className="dd-page-title text-ink">Docky</h1>
             </div>
-            <p className="mt-1 max-w-[58ch] text-[14.5px] leading-[21px] text-ink-2">{loading ? "Looking through your messages, posts and deals…" : dockySentence({ ready: ready.length, drafted: draftedTotal, teach: review.length })}</p>
+            <p className="mt-1 max-w-[58ch] text-[14.5px] leading-[21px] text-ink-2">{loading ? "Looking through your messages, posts and deals…" : dockySentence({ ready: ready.length - news, news, drafted: draftedTotal, teach: review.length })}</p>
             <p className="mt-1.5 flex items-start gap-1.5 text-[12.5px] leading-[18px] text-ink-3"><Lock aria-hidden size={12} className="mt-[3px] shrink-0" />Only your team sees this. Nothing is sent or changed until you say so.</p>
           </div>
           <div className="flex shrink-0 flex-col gap-2.5 md:items-end">
             {multi && <CreatorPicker label="Whose finds" creators={accounts} value={account} onPick={(id) => { setAccount(id); setPicked(null); }} className="max-md:self-start" />}
             <nav aria-label="On this page" className="grid grid-cols-3 gap-2">
-              <Jump href="#ready" label="Ready to apply" count={loading ? null : ready.length} />
+              <Jump href="#ready" label={readyTitle} count={loading ? null : ready.length} />
               <Jump href="#drafted" label="Drafted" count={loading ? null : draftedTotal} />
               <Jump href="#teach" label="Teach me" count={loading ? null : review.length} />
             </nav>
@@ -108,7 +112,7 @@ function DockyDesk() {
       <div className="grid gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_352px] lg:items-start">
         <div className="flex min-w-0 flex-col gap-4 md:gap-5">
           <section id="ready" aria-labelledby="ready-title" className="scroll-mt-6 rounded-card bg-surface shadow-card">
-            <CardHead id="ready-title" title="Ready to apply" count={loading ? null : ready.length} countTone={ready.length ? "docky" : "neutral"} aside={<FindingNav at={at} count={ready.length} onStep={step} what="find" />} />
+            <CardHead id="ready-title" title={readyTitle} count={loading ? null : ready.length} countTone={ready.length ? "docky" : "neutral"} aside={<FindingNav at={at} count={ready.length} onStep={step} what="find" />} />
             {loading ? <div className="px-[18px] pb-[18px]"><Skeleton className="h-[232px] w-full rounded-[14px]" /></div> : open ? (
               <div className="px-[18px] pb-2">
                 <OpenFind key={open.key} find={open} text={text} now={now} creatorOf={creatorOf} actions={actions} className="dd-fade-in" />
@@ -291,7 +295,7 @@ function Handled() {
             const handle = row.handle ? <bdi className="font-semibold text-ink">{whoFrom(row.handle, row.threadId !== null)}</bdi> : null;
             return (
               <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-t border-hairline py-2 text-[13px] leading-[19px] text-ink-2 first:border-t-0">
-                <span className="min-w-0"><span className="font-semibold text-ink">{row.actor?.name?.split(/\s+/)[0] ?? "Someone"}</span> {describeAudit(row).text(handle)}</span>
+                <span className="min-w-0">{brandDid(row) ? <>{handle ?? "A brand"} {describeAudit(row).text(null)}</> : <><span className="font-semibold text-ink">{row.actor?.name?.split(/\s+/)[0] ?? "Someone"}</span> {describeAudit(row).text(handle)}</>}</span>
                 <span className="whitespace-nowrap text-[12px] text-ink-3">{agoText(Date.parse(row.at), now, locale, timezone)}</span>
               </li>
             );

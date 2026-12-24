@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, GraduationCap, ListChecks, Lock, PencilLine } from "lucide-react";
-import { ALSO_READY, digestCounts } from "../lib/today-finds";
+import { ALSO_READY, digestCounts, isNews } from "../lib/today-finds";
 import { pluralize } from "../lib/format";
 import { useCommand } from "../lib/commands";
 import { DOCKY_HREF } from "../lib/frame";
@@ -50,6 +50,7 @@ export function DockyFinds({ finds, away, creatorOf }: {
   // The open find, or the first one once the open one was handled.
   const at = Math.max(0, ready.findIndex((find) => find.key === picked));
   const open = ready[at] ?? null;
+  const news = ready.filter(isNews).length;
   const others = ready.filter((find) => find !== open);
   const shown = seeAll ? others : others.slice(0, ALSO_READY);
   const step = (by: 1 | -1) => { const next = ready[at + by]; if (next) setPicked(next.key); };
@@ -72,7 +73,7 @@ export function DockyFinds({ finds, away, creatorOf }: {
           <h2 id="finds-title" className="text-[15px] font-[650] leading-5 tracking-[-0.015em] text-ink">{total} {pluralize(total, "thing")} I found {away ? "while you were away" : "for you"}</h2>
           <p className="mt-px flex items-center gap-1 text-[12.5px] leading-[18px] text-ink-3"><Lock aria-hidden size={11} className="shrink-0" />Only you see these · nothing changes until you apply</p>
         </div>
-        <p className="text-[12.5px] text-ink-2 max-sm:hidden">{digestCounts({ ready: ready.length, drafted, teach: review.length })}</p>
+        <p className="text-[12.5px] text-ink-2 max-sm:hidden">{digestCounts({ ready: ready.length - news, news, drafted, teach: review.length })}</p>
         <FindingNav at={at} count={ready.length} onStep={step} what="find" />
       </div>
       {open ? (

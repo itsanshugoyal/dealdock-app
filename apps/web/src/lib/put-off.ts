@@ -1,13 +1,15 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { ReadyFind } from "./today-finds";
+import { isNews, type ReadyFind } from "./today-finds";
 
 /**
  * Docky's finds put off with "Not now" (Today guide 06 · B5, B6, B8). A note to self kept in this browser: it changes
  * no deal, invoice or message, and the find comes back by itself after three days, or at once with Undo or "Bring back".
  */
 export const PUT_OFF_DAYS = 3;
+/** "Got it" on news: longer than a brand's answer stays a find (brandAnswers, 7 days), so it doesn't come back. */
+export const SEEN_DAYS = 8;
 const KEY = "dealdock.putOff";
 const EMPTY: Readonly<Record<string, number>> = {};
 const listeners = new Set<() => void>();
@@ -38,8 +40,8 @@ export function usePutOff(): Readonly<Record<string, number>> {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, read, () => EMPTY);
 }
 
-/** The finds to show now and the ones put off, in their order. */
+/** The finds to show now and the ones put off, in their order. News that was read is neither: there's nothing to bring back. */
 export function splitPutOff(finds: readonly ReadyFind[], off: Readonly<Record<string, number>>, now: number): { ready: ReadyFind[]; later: ReadyFind[] } {
   const isOff = (find: ReadyFind) => (off[find.key] ?? 0) > now;
-  return { ready: finds.filter((find) => !isOff(find)), later: finds.filter(isOff) };
+  return { ready: finds.filter((find) => !isOff(find)), later: finds.filter((find) => isOff(find) && !isNews(find)) };
 }

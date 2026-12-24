@@ -10,7 +10,7 @@ import { homePill } from "../../lib/deals-home";
 import { agoText, atHandle, pluralize } from "../../lib/format";
 import { errorMessage } from "../../lib/snapshot";
 import { appStore, useApp, useCan, useCreatorActivity, useCreatorNotes } from "../../lib/use-demo";
-import { describeAudit } from "../activity-words";
+import { brandDid, describeAudit } from "../activity-words";
 import { CoverTile } from "../deal/cover-tile";
 import { DealPill } from "../deal/deal-pill";
 import { Button, buttonClasses, IconButton } from "../ui/button";
@@ -271,7 +271,7 @@ function ActivityPanel({ view, ctx }: { view: CreatorView; ctx: WordsContext }) 
             {rows.map((row) => (
               <li key={row.id} className="flex gap-3 py-2">
                 <Avatar handle={row.actor?.name ?? "DealDock"} name={row.actor?.name ?? "DealDock"} size={28} />
-                <span className="min-w-0"><span className="block text-[14px] leading-5 text-ink"><b className="font-semibold">{row.actor?.name?.split(/\s+/)[0] ?? "DealDock"}</b> {describeAudit(row).text(row.handle ? atHandle(row.handle) : null)}</span><span className="block text-caption text-ink-3">{agoText(Date.parse(row.at), ctx.now, ctx.locale, ctx.timeZone)}</span></span>
+                <span className="min-w-0"><span className="block text-[14px] leading-5 text-ink"><b className="font-semibold">{brandDid(row) ? (row.handle ? atHandle(row.handle) : "A brand") : row.actor?.name?.split(/\s+/)[0] ?? "DealDock"}</b> {describeAudit(row).text(row.handle ? atHandle(row.handle) : null)}</span><span className="block text-caption text-ink-3">{agoText(Date.parse(row.at), ctx.now, ctx.locale, ctx.timeZone)}</span></span>
               </li>
             ))}
           </ul>

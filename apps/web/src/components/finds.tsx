@@ -7,8 +7,8 @@ import type { ClassificationLabel, CommentLeadDto, DealDto, InvoiceKind, Renewal
 import { dealWith, deliverableName, resultsReminderText, usageReminderText } from "../lib/deals";
 import { brandOf } from "../lib/today-deals";
 import { agoText, atHandle, displayName, formatDate, labelText, textLang } from "../lib/format";
-import { changeTiles, confidence, deltaChip, findAsk, findReason, findTitle, revenueDelta, type ChangeTile, type FindText, type ReadyFind } from "../lib/today-finds";
-import { PUT_OFF_DAYS, putOff } from "../lib/put-off";
+import { changeTiles, confidence, deltaChip, findAsk, findReason, findTitle, isNews, revenueDelta, type ChangeTile, type FindText, type ReadyFind } from "../lib/today-finds";
+import { PUT_OFF_DAYS, putOff, SEEN_DAYS } from "../lib/put-off";
 import { errorMessage } from "../lib/snapshot";
 import { runUndoable } from "../lib/undo";
 import { appStore, useCan, useFeature, useMoneyContext, type DemoThread } from "../lib/use-demo";
@@ -234,7 +234,7 @@ function Apply({ find, title, actions }: { find: ReadyFind; title: string; actio
       return <PostYes find={find} />;
     case "brand": {
       const approved = find.link.status === "approved";
-      return <Link href={`/deals/${encodeURIComponent(find.deal.id)}?piece=${encodeURIComponent(find.item.id)}&tab=${approved ? "post" : "review"}`} aria-label={`${approved ? "Open checklist" : "See their note"}: ${title}`} className={buttonClasses({ variant: "primary", size: "sm" })}>{approved ? "Open checklist" : "See their note"}</Link>;
+      return <Link href={`/deals/${encodeURIComponent(find.deal.id)}?piece=${encodeURIComponent(find.item.id)}&tab=${approved ? "post" : "review"}`} onClick={() => { if (approved) seen(find); }} aria-label={`${approved ? "Open checklist" : "See their note"}: ${title}`} className={buttonClasses({ variant: "primary", size: "sm" })}>{approved ? "Open checklist" : "See their note"}</Link>;
     }
     case "invoice":
       return <Button size="sm" variant="primary" icon={FilePlus2} onClick={() => actions.onInvoice(find)} aria-label={`Create invoice: ${brandOf(find.deal)}`}>Create invoice</Button>;
@@ -259,7 +259,7 @@ const quiet = buttonClasses({ variant: "ghost", size: "sm" });
 /** The quieter answers: not this, done, or a look at the source. */
 function Secondary({ find, title }: { find: ReadyFind; title: string }) {
   const dealsWorkspace = useFeature("dealsWorkspace");
-  const openDeal = (deal: DealDto) => (dealsWorkspace ? <Link href={`/deals/${encodeURIComponent(deal.id)}`} aria-label={`Open the deal with ${brandOf(deal)}`} className={quiet}>Open deal</Link> : null);
+  const openDeal = (deal: DealDto) => (dealsWorkspace ? <Link onClick={() => { if (isNews(find)) seen(find); }} href={`/deals/${encodeURIComponent(deal.id)}`} aria-label={`Open the deal with ${brandOf(deal)}`} className={quiet}>Open deal</Link> : null);
   switch (find.kind) {
     case "agreed":
       return <><NotNow find={find} title={title} label="Not yet" /><Link href={`/thread/${encodeURIComponent(find.thread.id)}`} aria-label={`See the message from ${displayName(find.thread.participant, find.thread.handle)}`} className={quiet}>See the message</Link></>;
@@ -267,8 +267,20 @@ function Secondary({ find, title }: { find: ReadyFind; title: string }) {
     case "post": return <PostSecondary find={find} />;
     case "usage": return <><UsageDone deal={find.deal} text={title} />{openDeal(find.deal)}</>;
     case "invoice": case "results": return <><NotNow find={find} title={title} label="Not now" />{openDeal(find.deal)}</>;
-    default: return openDeal(find.deal);
+    // An approval already moved the piece: read it and it's gone. Asked-for changes are work, so they can only wait.
+    case "brand": return <>{isNews(find) ? <GotIt find={find} title={title} /> : <NotNow find={find} title={title} label="Not now" />}{openDeal(find.deal)}</>;
   }
+}
+
+const seen = (find: ReadyFind) => putOff(find.key, Date.now() + SEEN_DAYS * 86_400_000);
+
+/** News read: off the list for good. The approval stays on the deal and in Activity. */
+function GotIt({ find, title }: { find: ReadyFind; title: string }) {
+  const read = () => {
+    seen(find);
+    toast("Cleared. It's still on the deal.", { action: { label: "Undo", onClick: () => putOff(find.key, null) } });
+  };
+  return <Button size="sm" variant="secondary" icon={Check} onClick={read} aria-label={`Got it: ${title}`}>Got it</Button>;
 }
 
 /** Put off for three days: only this browser's list changes. */

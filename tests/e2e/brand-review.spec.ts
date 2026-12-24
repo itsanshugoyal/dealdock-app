@@ -52,7 +52,7 @@ test.describe("brand review in the demo", () => {
 
   test("a brand asks for changes, then approves the new draft, without signing in", async ({ page }) => {
     test.setTimeout(150_000);
-    await previews(page, { dealsWorkspace: true, brandReview: true });
+    await previews(page, { dealsWorkspace: true, brandReview: true, dockyPage: true });
     const first = await seededLink(page);
 
     // The brand's page: the draft, their brief, and two answers.
@@ -103,5 +103,23 @@ test.describe("brand review in the demo", () => {
     await expect(answer.getByRole("link", { name: "Open the deal with Pune Run Expo" })).toHaveAttribute("href", "/deals/deal-expo");
     await noOverflow(page);
     await noAxeViolations(page);
+    // Nothing is left to apply, so it can be cleared, with Undo; the approval stays on the deal.
+    await answer.getByRole("button", { name: /^Got it: Meera approved Reel 2/ }).click();
+    await expect(finds.getByText(/Meera approved Reel 2/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(finds.getByText(/Meera approved Reel 2/).first()).toBeVisible();
+
+    // On his page too, and opening the checklist reads it.
+    await page.goto("/docky");
+    const ready = page.locator("#ready");
+    await expect(ready.getByText(/Meera approved Reel 2/).first()).toBeVisible({ timeout: 30_000 });
+    const card = ready.getByRole("article", { name: /Meera approved Reel 2/ });
+    if (!(await card.count())) await ready.getByRole("button", { name: /^Open: Meera approved Reel 2/ }).click();
+    await noAxeViolations(page);
+    await card.getByRole("link", { name: /^Open checklist: Meera approved Reel 2/ }).click();
+    await expect(page).toHaveURL(/\/deals\/deal-expo\?/, { timeout: 30_000 });
+    await page.goto("/docky");
+    await expect(page.locator("#ready-title")).toBeVisible({ timeout: 30_000 });
+    await expect(ready.getByText(/Meera approved Reel 2/)).toHaveCount(0);
   });
 });

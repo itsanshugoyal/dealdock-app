@@ -121,4 +121,5 @@ Production web, API and worker, with a real Instagram account connected and a se
 | 76 | "Do you give 1:1 coaching?" with no coaching offer | The draft said "Yes, I do 1:1 coaching" | A yes is sent back for a rewrite, and the composer says "Check you offer coaching" |
 | 77 | "2 reels in the same ₹75,000?" | One draft in two offered it back as agreed | A change they ask for is never confirmed for the creator |
 | 78 | Hinglish drafts | "karta/karte hoon", both forms left in | Sent back for one form |
+| 79 | A brand approved a draft (Docky, Today) | The card had only links, so it stayed up to 7 days with nothing to do | "Got it" clears it, and so does opening it; it reads as an update, and Activity says who approved |
 

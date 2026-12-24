@@ -36,6 +36,11 @@ export type ReadyFind =
 
 export type FindKind = ReadyFind["kind"];
 
+/** Already done, nothing left to answer: a brand's yes on an approval link. It's told once and goes with "Got it", or once it's opened. */
+export function isNews(find: ReadyFind): boolean {
+  return find.kind === "brand" && find.link.status === "approved";
+}
+
 /** A conversation that reads as agreed or paid, for an "agreed" find: still open, in the inbox, never a likely scam. */
 export function looksAgreed(thread: Pick<DemoThread, "routedTo" | "hasDealSignal" | "state" | "scamReason">): boolean {
   return thread.routedTo === "inbox" && Boolean(thread.hasDealSignal) && thread.state !== "closed" && !thread.scamReason;
@@ -329,9 +334,11 @@ export function findsTotal(input: { ready: number; leads: number; renewals: numb
 }
 
 /** The header's quiet counts: "3 ready · 5 drafted · 5 to teach me", only the groups that exist. */
-export function digestCounts(input: { ready: number; drafted: number; teach: number }): string {
+export function digestCounts(input: { ready: number; news?: number; drafted: number; teach: number }): string {
+  const news = input.news ?? 0;
   return [
     input.ready > 0 && `${input.ready} ready`,
+    news > 0 && `${news} ${news === 1 ? "update" : "updates"}`,
     input.drafted > 0 && `${input.drafted} drafted`,
     input.teach > 0 && `${input.teach} to teach me`,
   ].filter(Boolean).join(" · ");

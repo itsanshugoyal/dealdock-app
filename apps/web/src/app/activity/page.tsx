@@ -8,7 +8,7 @@ import { atHandle, dayKey, dayLabel, formatTime } from "../../lib/format";
 import { whoFrom } from "../../lib/deals";
 import { useMinuteClock } from "../../lib/keyboard";
 import { appStore, useApp, useAudit } from "../../lib/use-demo";
-import { describeAudit, type ActivityKind } from "../../components/activity-words";
+import { brandDid, describeAudit, type ActivityKind } from "../../components/activity-words";
 import { LargeTitle, Logo } from "../../components/kit";
 import { cx } from "../../components/ui/cx";
 import { EmptyState, ErrorState, Skeleton } from "../../components/ui/feedback";
@@ -128,7 +128,7 @@ function ActivityRow({ row, first, locale, timezone }: { row: AuditRow; first: b
           {/* One line: who did what, with the time on the right like a message list. */}
           <div className="flex items-baseline gap-3">
             <p className="min-w-0 flex-1 text-[15px] leading-5 text-ink-2">
-              <span className="font-semibold text-ink">{name}</span> {text(handle)}
+              {brandDid(row) ? <>{handle ?? <span className="font-semibold text-ink">A brand</span>} {text(null)}</> : <><span className="font-semibold text-ink">{name}</span> {text(handle)}</>}
             </p>
             <time dateTime={row.at} className="shrink-0 text-caption tabular-nums text-ink-3">{formatTime(row.at, locale, timezone)}</time>
           </div>

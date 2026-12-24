@@ -38,10 +38,11 @@ export function watching({ ready, leads, renewals, features, comments }: WatchIn
   ];
 }
 
-/** "I found 3 things to apply, drafted 5 for you and need your help with 4 messages." */
-export function dockySentence({ ready, drafted, teach }: { ready: number; drafted: number; teach: number }): string {
+/** "I found 3 things to apply, have 1 update, drafted 5 for you and need your help with 4 messages." */
+export function dockySentence({ ready, news = 0, drafted, teach }: { ready: number; news?: number; drafted: number; teach: number }): string {
   const parts = [
     ready > 0 && `found ${ready} ${ready === 1 ? "thing" : "things"} to apply`,
+    news > 0 && `have ${news} ${news === 1 ? "update" : "updates"} for you`,
     drafted > 0 && `drafted ${drafted} ${drafted === 1 ? "message" : "messages"} for you`,
     teach > 0 && `need your help with ${teach} ${teach === 1 ? "message" : "messages"}`,
   ].filter((part): part is string => Boolean(part));

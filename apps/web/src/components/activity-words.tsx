@@ -67,8 +67,8 @@ const ACTIONS: Record<AuditAction, Described> = {
   "rate_card.stats_hidden": { kind: "studio", text: () => "took their Instagram numbers off the rate card" },
   "review.link_created": { kind: "sale", text: (handle) => <>made an approval link{handle ? <> for {handle}</> : null}</> },
   "review.link_revoked": { kind: "sale", text: (handle) => <>turned off an approval link{handle ? <> for {handle}</> : null}</> },
-  "review.approved": { kind: "sale", text: (handle) => <>recorded {handle ?? "a brand"} approving a draft</> },
-  "review.changes_requested": { kind: "sale", text: (handle) => <>recorded {handle ?? "a brand"} asking for changes to a draft</> },
+  "review.approved": { kind: "sale", text: () => "approved a draft" },
+  "review.changes_requested": { kind: "sale", text: () => "asked for changes to a draft" },
   "post.confirmed": { kind: "sale", text: (handle) => <>marked a post live{handle ? <> for {handle}</> : null}</> },
   "post.dismissed": { kind: "sale", text: (handle) => <>said a post wasn&apos;t{handle ? <> for {handle}</> : " a deliverable"}</> },
   "post.restored": { kind: "sale", text: (handle) => <>asked Docky to look at a post again{handle ? <> for {handle}</> : null}</> },
@@ -118,6 +118,11 @@ const ACTIONS: Record<AuditAction, Described> = {
   "ig.released": { kind: "settings", text: () => "disconnected Instagram here when it was connected in another workspace" },
   "email.released": { kind: "settings", text: () => "disconnected an email inbox here when it was connected in another workspace" },
 };
+
+/** The brand did this one, on its approval link: the row starts with the brand, not with a teammate. */
+export function brandDid(row: Pick<AuditRow, "action" | "actor">): boolean {
+  return !row.actor && (row.action === "review.approved" || row.action === "review.changes_requested");
+}
 
 /** Words for the row; an action this screen doesn't know yet (a newer API) still reads as plain words. */
 export function describeAudit(row: AuditRow): Described {
