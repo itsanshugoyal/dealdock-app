@@ -374,7 +374,7 @@ export class ApiStore implements AppStoreApi {
 
   /**
    * A light refresh for the page that is open (Today): threads, dashboard and ledger again,
-   * deals and what Docky noticed marked stale. Never sets `state` to loading and never throws:
+   * deals, comment leads and what Docky noticed marked stale. Never sets `state` to loading and never throws:
    * a failure keeps the last data and shows nothing.
    */
   async refreshLive(): Promise<void> {
@@ -384,7 +384,7 @@ export class ApiStore implements AppStoreApi {
       const { next } = await this.fetchCore(["dashboard", "inbox", "waiting", "review", "ledger"]);
       if (this.epoch !== epoch) return;
       this.patch(next);
-      this.markStale("deals", "paymentHints", "postSuggestions");
+      this.markStale("deals", "paymentHints", "postSuggestions", "commentLeads");
       // The conversation on screen too: a list that moved on beside an old message and its old draft invites the wrong reply.
       await Promise.all([...this.watched.keys()].map((threadId) => this.reloadDetail(threadId, true)));
     } catch { /* keep the last data on screen; the next tick tries again */ }

@@ -346,6 +346,19 @@ describe("v2 store invariants", () => {
     expect(loads).toHaveLength(before);
   });
 
+  it("a live refresh marks comment leads stale, so an open Comments tab shows a new comment", async () => {
+    online();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const path = pathOf(url);
+      return Response.json(path === "/comment-leads" ? { configured: true, keywords: [], leads: [] } : core(path));
+    }));
+    const store = await signedIn();
+    await store.loadCommentLeads();
+    expect(store.getSnapshot().commentLeads.stale).toBeFalsy();
+    await store.refreshLive();
+    expect(store.getSnapshot().commentLeads.stale).toBe(true);
+  });
+
   it("sends the draft that was approved, not one that landed since, and reloads when they wrote again", async () => {
     online();
     const bodies: Array<Record<string, unknown>> = [];
