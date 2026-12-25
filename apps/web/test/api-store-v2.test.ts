@@ -242,6 +242,28 @@ describe("v2 store invariants", () => {
     expect(store.getSnapshot().voice.data?.rebuildingSince).toBe(since);
   });
 
+  it("shows no error when sign-in flickers and the same account comes straight back", async () => {
+    online();
+    const pending: Array<() => void> = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
+      const { pathname, search } = new URL(url);
+      init.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      pending.push(() => resolve(Response.json(core(`${pathname}${search}`))));
+    })));
+    const store = new ApiStore();
+    const seen: string[] = [];
+    store.subscribe(() => { seen.push(store.getSnapshot().state); });
+    store.authenticate("actor", async () => "actor");
+    await vi.waitFor(() => expect(pending).toHaveLength(6));
+    store.authenticate(null, null);
+    store.authenticate("actor", async () => "actor");
+    await vi.waitFor(() => expect(pending).toHaveLength(12));
+    expect(store.getSnapshot()).toMatchObject({ state: "loading", error: null });
+    pending.slice(6).forEach((answer) => answer());
+    await vi.waitFor(() => expect(store.getSnapshot().state).toBe("ready"));
+    expect(seen).not.toContain("error");
+  });
+
   it("clears lazy slices on an account switch and never publishes a late old-tenant slice", async () => {
     online();
     let releaseOld: (() => void) | undefined;

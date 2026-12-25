@@ -177,6 +177,7 @@ export class ApiStore implements AppStoreApi {
   private snapshot: AppSnapshot = emptySnapshot("idle");
   private tokenProvider: TokenProvider | null = null;
   private identity: string | null = null;
+  /** Moves on each time the signed-in account changes, even when the same one comes back: work started before then no longer counts. */
   private epoch = 0;
   private controllers = new Set<AbortController>();
   private localDevelopment = false;
@@ -355,19 +356,19 @@ export class ApiStore implements AppStoreApi {
   /** The full core refresh (sign-in, retry, back online, onboarding): every part at once. */
   private async loadSnapshot() {
     if (!this.identity || (!this.tokenProvider && !this.localDevelopment)) return;
-    const requestedFor = this.identity;
+    const epoch = this.epoch;
     // A retry, coming back online or onboarding — not the first load, whose screens are loading their slices right now.
     const reloaded = this.snapshot.loadedAt !== null || this.snapshot.state === "error";
     this.patch({ state: "loading", error: null });
     try {
       const { next, refetch } = await this.fetchCore(CORE_PARTS);
-      if (this.identity !== requestedFor) return;
+      if (this.epoch !== epoch) return;
       this.patch({ ...next, state: "ready", error: null, loadedAt: Date.now() });
       if (refetch.length) void this.refreshParts(refetch);
       // What threads and the ledger feed may have moved as well: screens showing it reload now, the rest on their next mount.
       if (reloaded) this.markStale(...CORE_DERIVED);
     } catch (error) {
-      if (this.identity === requestedFor) this.failCore(error);
+      if (this.epoch === epoch) this.failCore(error);
     }
   }
 
@@ -378,10 +379,10 @@ export class ApiStore implements AppStoreApi {
    */
   async refreshLive(): Promise<void> {
     if (!this.identity || this.snapshot.state !== "ready" || this.refreshing) return;
-    const requestedFor = this.identity;
+    const epoch = this.epoch;
     try {
       const { next } = await this.fetchCore(["dashboard", "inbox", "waiting", "review", "ledger"]);
-      if (this.identity !== requestedFor) return;
+      if (this.epoch !== epoch) return;
       this.patch(next);
       this.markStale("deals", "paymentHints", "postSuggestions");
       // The conversation on screen too: a list that moved on beside an old message and its old draft invites the wrong reply.
@@ -392,14 +393,14 @@ export class ApiStore implements AppStoreApi {
   /** After a write: refetch only the core parts it changed, keeping everything on screen meanwhile. Never throws. */
   private async refreshParts(parts: CorePart[]): Promise<void> {
     if (!parts.length || !this.identity) return;
-    const requestedFor = this.identity;
+    const epoch = this.epoch;
     try {
       const { next, refetch } = await this.fetchCore(parts);
-      if (this.identity !== requestedFor) return;
+      if (this.epoch !== epoch) return;
       this.patch(next);
       if (refetch.length) await this.refreshParts(refetch);
     } catch (error) {
-      if (this.identity === requestedFor) this.failCore(error);
+      if (this.epoch === epoch) this.failCore(error);
     }
   }
 
