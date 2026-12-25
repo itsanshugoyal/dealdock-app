@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { describeSharedContent } from "../src/shared-content";
+import { describeSharedContent, UNSENT_CONTENT } from "../src/shared-content";
 
 describe("describeSharedContent", () => {
+  it("says a message was unsent, and marks it", () => {
+    expect(describeSharedContent(UNSENT_CONTENT)).toEqual({ label: "Unsent a message", url: null, unsent: true });
+  });
+
   it("names what a webhook attachment is", () => {
     const of = (type: string, url = "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1") => describeSharedContent({ message: { mid: "m", attachments: [{ type, payload: { url } }] } });
     expect(of("ig_reel")).toEqual({ label: "Shared a reel", url: null });

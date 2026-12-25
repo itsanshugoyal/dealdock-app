@@ -17,6 +17,7 @@ import {
   type UserProfile,
   type WebhookRequest,
 } from "../provider";
+import { MEDIA_COMMENT_FIELDS, parseMediaComments, type InboundComment } from "./comments";
 import { InMemoryGraphRateBudget, type GraphRateBudget } from "./graph-rate-budget";
 
 /**
@@ -60,6 +61,8 @@ const ACCOUNT_FIELDS = "username,name,biography,website,followers_count,media_co
 /** Recent feed posts for engagement: counts only, never captions or media. */
 const RECENT_MEDIA_FIELDS = "id,timestamp,like_count,comments_count";
 const RECENT_MEDIA_LIMIT = "25";
+/** Posts whose comments the sync reads: fewer than above, since each brings up to 50 comments with it. */
+const COMMENTED_MEDIA_LIMIT = "10";
 /** Recent posts to match to deliverables (flag postDetection): captions and links, no pictures. */
 const RECENT_POST_FIELDS = "id,caption,permalink,timestamp,media_type,media_product_type";
 /** Instagram's caption limit. */
@@ -208,6 +211,8 @@ export class InstagramGraphAdapter implements MessagingProvider {
             mid?: string;
             text?: string;
             is_echo?: boolean;
+            /** The message was unsent; its text and attachments no longer come with it. */
+            is_deleted?: boolean;
             attachments?: WebhookAttachment[];
             reply_to?: { story?: unknown };
             referral?: Referral;
@@ -242,6 +247,7 @@ export class InstagramGraphAdapter implements MessagingProvider {
             raw: m,
             ...(attachment ? { media: { kind: attachment.type ?? "unknown", url: attachment.payload?.url ?? null } } : {}),
             ...(threadSource ? { threadSource } : {}),
+            ...(m.message.is_deleted === true ? { unsent: true as const } : {}),
           },
         });
       }
@@ -460,6 +466,12 @@ export class InstagramGraphAdapter implements MessagingProvider {
         productType: stringOrNull(media.media_product_type),
       }];
     });
+  }
+
+  /** The newest comments on the last 10 posts: one read from the account's budget. */
+  async listRecentComments(account: ConnectedAccount): Promise<InboundComment[]> {
+    const body = await this.graphGet<{ data?: unknown }>(account, `${accountPath(account)}/media`, { fields: MEDIA_COMMENT_FIELDS, limit: COMMENTED_MEDIA_LIMIT });
+    return parseMediaComments(account.platformUserId, body.data, this.now());
   }
 
   // ── Send (called ONLY by the API-layer send gate) ────────────────────────

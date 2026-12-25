@@ -97,6 +97,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
           chosenAlternative: true,
           generationContext: true,
           invoiceId: true,
+          replyToMessageId: true,
         },
       },
       ledger: {
@@ -194,6 +195,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
             chosenAlternative: draft.chosenAlternative,
             generationContext: draft.generationContext,
             invoiceId: draft.invoiceId,
+            replyToMessageId: draft.replyToMessageId,
           }
         : null,
     closedDeals: thread.ledger.map((l) => ({

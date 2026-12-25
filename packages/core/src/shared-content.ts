@@ -8,7 +8,12 @@ export interface SharedContent {
   label: string;
   /** The reel's or post's own Instagram page; null when Meta sent none (its media links expire, so they aren't kept). */
   url: string | null;
+  /** They unsent it: DealDock erased what it said. */
+  unsent?: true;
 }
+
+/** What a message's stored payload becomes once it's unsent on Instagram: nothing of the message itself. */
+export const UNSENT_CONTENT = { unsent: true } as const;
 
 const UNREADABLE: SharedContent = { label: "Sent something only Instagram can show", url: null };
 
@@ -62,6 +67,7 @@ function kindOfPage(url: string | null): string | null {
 export function describeSharedContent(raw: unknown): SharedContent {
   const root = fields(raw);
   if (!root) return UNREADABLE;
+  if (root.unsent === true) return { label: "Unsent a message", url: null, unsent: true };
   const node = fields(root.message) ?? root;
 
   const share = first(node.shares);

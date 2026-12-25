@@ -53,6 +53,58 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     await prisma?.$disconnect();
   });
 
+  it("erases an unsent message everywhere, and keeps its place in the conversation", async () => {
+    const { orgId, igAccount } = await organization();
+    const other = await organization();
+    const igMessageId = `unsent-${orgId}`;
+    const dedupeKey = `instagram:ingestion:${igAccount.id}:${igMessageId}`;
+    const sent = { igAccountId: igAccount.id, igThreadId: "u9", participantHandle: "u9", participantIgId: "u9", igMessageId, direction: "inbound" as const, text: "My number is 98765", sentAt: new Date() };
+    await db.enqueueIngestionOutbox(orgId, { dedupeKey, payload: { ...sent, contentType: "text", sentAt: sent.sentAt.toISOString(), mediaUrl: "https://cdn.example/a", raw: { message: { text: sent.text } } } });
+    const message = await created(orgId, { ...sent, raw: { message: { text: sent.text } } });
+    await prisma.classification.create({ data: { orgId, messageId: message.messageId, label: "brand_deal", confidence: 0.9, language: "en", currencyCode: "INR", rationale: "Gave a number", dealRead: { ask: "call 98765" }, modelVersion: "t", promptVersion: "t", routedTo: "inbox" } });
+
+    // Another workspace can't erase it.
+    expect(await db.markMessageUnsent(other.orgId, { igAccountId: other.igAccount.id, igMessageId, dedupeKey: "instagram:ingestion:x:y" })).toBe(false);
+    expect((await prisma.message.findUniqueOrThrow({ where: { id: message.messageId } })).text).toBe(sent.text);
+
+    expect(await db.markMessageUnsent(orgId, { igAccountId: igAccount.id, igMessageId, dedupeKey })).toBe(true);
+    const [stored, classification, queued] = await Promise.all([
+      prisma.message.findUniqueOrThrow({ where: { id: message.messageId } }),
+      prisma.classification.findUniqueOrThrow({ where: { messageId: message.messageId } }),
+      prisma.outboxEvent.findUniqueOrThrow({ where: { dedupeKey } }),
+    ]);
+    expect(stored).toMatchObject({ text: "", contentType: "attachment", raw: { unsent: true } });
+    expect(classification).toMatchObject({ label: "brand_deal", rationale: null, dealRead: null });
+    expect(JSON.stringify([stored, classification, queued])).not.toContain("98765");
+    expect(queued.payload).not.toHaveProperty("mediaUrl");
+    const detail = await db.getThreadDetail(orgId, message.threadId);
+    expect(detail!.messages.map((m) => m.shared)).toEqual([{ label: "Unsent a message", url: null, unsent: true }]);
+
+    // Unsent before the worker stored it: it is written already erased.
+    const early = { ...sent, igMessageId: `${igMessageId}-2` };
+    const earlyKey = `${dedupeKey}-2`;
+    await db.enqueueIngestionOutbox(orgId, { dedupeKey: earlyKey, payload: { ...early, contentType: "text", sentAt: early.sentAt.toISOString(), raw: {} } });
+    expect(await db.markMessageUnsent(orgId, { igAccountId: igAccount.id, igMessageId: early.igMessageId, dedupeKey: earlyKey })).toBe(true);
+    expect((await prisma.outboxEvent.findUniqueOrThrow({ where: { dedupeKey: earlyKey } })).payload).toMatchObject({ text: "", contentType: "attachment", raw: { unsent: true } });
+  });
+
+  it("erases an unsent voice note's audio and transcript", async () => {
+    const { orgId, igAccount } = await organization();
+    const igMessageId = `unsent-voice-${orgId}`;
+    const note = await created(orgId, { igAccountId: igAccount.id, igThreadId: "u8", participantHandle: "u8", participantIgId: "u8", igMessageId, direction: "inbound", contentType: "audio", text: "", sentAt: new Date(), mediaUrl: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=2" });
+    await db.completeInboundMedia(orgId, note.messageId, { status: "ready", audio: { bytes: clip(), mimeType: "audio/mp4", durationMs: 900 }, transcript: "secret", transcriptLanguage: "en" });
+    expect(await db.markMessageUnsent(orgId, { igAccountId: igAccount.id, igMessageId, dedupeKey: "none" })).toBe(true);
+    expect(await prisma.message.findUniqueOrThrow({ where: { id: note.messageId } })).toMatchObject({ audioAssetId: null, transcript: null, mediaStatus: null, durationMs: null });
+    expect(await prisma.audioAsset.count({ where: { orgId } })).toBe(0);
+  });
+
+  it("queues a keyword comment under its own kind", async () => {
+    const { orgId } = await organization();
+    const dedupeKey = `instagram:comment:${orgId}:c1`;
+    await db.enqueueIngestionOutbox(orgId, { kind: db.COMMENT_LEAD_OUTBOX_KIND, dedupeKey, payload: { commentId: "c1" } });
+    expect(await prisma.outboxEvent.findUniqueOrThrow({ where: { dedupeKey } })).toMatchObject({ kind: "comment_lead" });
+  });
+
   it("holds a voice note's classification until its transcript is stored", async () => {
     const { orgId, igAccount } = await organization();
     const note = await created(orgId, {

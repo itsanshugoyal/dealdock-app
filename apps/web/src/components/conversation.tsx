@@ -7,7 +7,7 @@ import { EMPTY_DEAL_TERMS, invoiceProof, isDealOpen, isMoneyOpen, isShortlistLiv
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Copy, Download, ExternalLink, Handshake, Hourglass, Info, Link2, Lock, MoreHorizontal, PenLine, RefreshCw, ScrollText, ShieldAlert, Sparkles, Tag as TagIcon, TriangleAlert, Undo2 } from "lucide-react";
 import { useCommand } from "../lib/commands";
 import { dealBrief } from "../lib/deal-brief";
-import { draftNotes, namesPrice } from "../lib/draft-notes";
+import { draftAnswersUnsent, draftIsBehind, draftNotes, namesPrice } from "../lib/draft-notes";
 import { atHandle, byValueDesc, chipText, confidenceReason, confidenceWords, displayName, needsYou, replyWindowInfo, textLang } from "../lib/format";
 import { useMediaQuery, useMinuteClock, useOnline, useReducedMotion, useShortcut } from "../lib/keyboard";
 import { conversationHref, inboxHref } from "../lib/inbox-navigation";
@@ -656,7 +656,7 @@ export function Conversation({ id }: { id: string }) {
   const holdBack = !draft?.purpose ? brief?.read?.quote?.holdBack?.replace(/[.!\s]+$/, "") ?? null : null;
   // Said only while it's true: not once the reply names a price, whoever typed it.
   const keptRule = holdBack && !namesPrice(text) ? `${holdBack.charAt(0).toLowerCase()}${holdBack.slice(1)}` : null;
-  const notes = draft ? draftNotes(draft.context, text, { rateCardUrl, igAccountId: view.igAccountId, aboutYou: features.creatorKnowledge, keptRule: keptRule ? holdBack : null }) : [];
+  const notes = draft ? draftNotes(draft.context, text, { rateCardUrl, igAccountId: view.igAccountId, aboutYou: features.creatorKnowledge, keptRule: keptRule ? holdBack : null, behind: draftIsBehind(draft, view.messages), unsent: draftAnswersUnsent(draft, view.messages) }) : [];
   // "22h" from "Reply window · 22h left": the header's pill and the footer say it their way.
   const windowLeft = !email && windowInfo?.visible && !windowInfo.closed ? windowInfo.text.match(/·\s*(.+?) left$/)?.[1] ?? null : null;
   // The reply window matters while there's something to send: not once the reply has gone ("34m to reply" after sending misled).
