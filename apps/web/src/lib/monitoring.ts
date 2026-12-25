@@ -1,18 +1,21 @@
 import * as Sentry from "@sentry/nextjs";
 import posthog from "posthog-js";
-import { MONITORING_DATA_COLLECTION, redactSecretPaths, scrubBreadcrumb, scrubEvent, scrubSpan } from "@dealdock/core";
+import { MONITORING_DATA_COLLECTION, redactSecretPaths, redactSecretsDeep, scrubBreadcrumb, scrubEvent, scrubSpan } from "@dealdock/core";
 
 /**
  * Browser error tracking (Sentry) and product analytics (PostHog). Each starts
  * only when its key is set, so local runs and tests send nothing. Neither may
  * carry DM text or a secret link token (ARCHITECTURE.md §8): Sentry collects
  * no bodies or headers and scrubs every event; PostHog masks all text, inputs
- * and attributes (autocapture and replay) and redacts token paths. Session
- * Replay in Sentry stays off.
+ * and attributes (autocapture and replay) and redacts token paths, also in the
+ * links on a creator's own pages. Session Replay in Sentry stays off.
  */
 
-/** Pages people open without an account (a brand's rate-card link, a payer's link): no analytics there. */
-const PUBLIC_PAGE = /^\/(rates|pay)(\/|$)/;
+/** Pages people open without an account (a brand's or a payer's private link): no analytics there. */
+const PUBLIC_PAGE = /^\/(rates|approve|s|invoice|pay)(\/|$)/;
+
+/** Replay data arrives already compressed (`cv`); its link addresses were masked before that, and editing it would break it. */
+const redactReplay = (data: unknown) => (Array.isArray(data) ? data.map((item) => (item && typeof item === "object" && "cv" in item ? item : redactSecretsDeep(item))) : redactSecretsDeep(data));
 
 export function startBrowserMonitoring() {
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
@@ -39,11 +42,13 @@ export function startBrowserMonitoring() {
       capture_pageview: "history_change",
       mask_all_text: true,
       mask_all_element_attributes: true,
-      session_recording: { maskAllInputs: true, maskTextSelector: "*" },
+      session_recording: { maskAllInputs: true, maskTextSelector: "*", maskAttributeFn: (_name, value) => redactSecretPaths(value) },
       before_send: (event) => {
         if (!event) return null;
-        const properties = Object.fromEntries(Object.entries(event.properties ?? {}).map(([name, value]) => [name, typeof value === "string" ? redactSecretPaths(value) : value]));
-        return { ...event, properties };
+        const { $snapshot_data: replay, ...rest } = event.properties ?? {};
+        const properties = redactSecretsDeep(rest);
+        if (replay !== undefined) properties.$snapshot_data = redactReplay(replay);
+        return { ...event, properties, $set: redactSecretsDeep(event.$set), $set_once: redactSecretsDeep(event.$set_once) };
       },
     });
   }

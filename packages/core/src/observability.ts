@@ -59,24 +59,38 @@ export interface ScrubbableEvent {
   message?: unknown;
   logentry?: unknown;
   extra?: unknown;
+  contexts?: unknown;
+  tags?: unknown;
   transaction?: string;
   request?: { url?: string; method?: string; headers?: Record<string, string>; data?: unknown; cookies?: unknown; query_string?: unknown; env?: unknown };
   exception?: { values?: Array<{ type?: string; value?: string }> };
   breadcrumbs?: ScrubbableBreadcrumb[];
 }
 
-/** Path segments that are themselves a secret: the link or webhook token is the access. */
-const SECRET_SEGMENTS = /\/(rates|public\/rate-cards|webhooks\/leads)\/[^/?#\s"]+/g;
+/**
+ * Path segments that are themselves a secret: the link or webhook token is the
+ * access. A new `[token]` page or `/:token` route goes here
+ * (apps/web/test/monitoring.test.ts fails until it does).
+ */
+const SECRET_SEGMENTS = /\/(rates|approve|s|invoice|public\/(?:rate-cards|reviews|shortlists|invoices)|webhooks\/leads)\/[^/?#\s"]+/g;
 
 /** Any text with secret path tokens replaced by `:token`. */
 export function redactSecretPaths(text: string): string {
   return text.replace(SECRET_SEGMENTS, "/$1/:token");
 }
 
+/** The same for every string inside lists and plain objects; anything else (dates, class instances) is returned as it is. */
+export function redactSecretsDeep<T>(value: T): T {
+  if (typeof value === "string") return redactSecretPaths(value) as T;
+  if (Array.isArray(value)) return value.map(redactSecretsDeep) as T;
+  if (value && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, redactSecretsDeep(inner)])) as T;
+  }
+  return value;
+}
+
 const SAFE_HEADERS = new Set(["user-agent", "content-type", "content-length"]);
 const withoutQuery = (url: unknown) => (typeof url === "string" ? redactSecretPaths(url.split(/[?#]/)[0]!) : undefined);
-const redactValues = (data: Record<string, unknown> | undefined) =>
-  data && Object.fromEntries(Object.entries(data).map(([key, value]) => [key, typeof value === "string" ? redactSecretPaths(value) : value]));
 
 /** Network breadcrumbs keep method, path and status; console output and every other payload go. */
 export function scrubBreadcrumb<T extends ScrubbableBreadcrumb>(crumb: T): T | null {
@@ -95,7 +109,8 @@ export function scrubBreadcrumb<T extends ScrubbableBreadcrumb>(crumb: T): T | n
  * Last line of defence before an event leaves the process: exception
  * messages become their type (the stack and `fault` context still locate
  * it), free-text messages and extras go, the request keeps only method, path
- * and safe headers, and breadcrumbs are scrubbed.
+ * and safe headers, breadcrumbs are scrubbed, and link tokens are redacted
+ * from contexts (Next.js adds the page path), tags and stack file names.
  */
 export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
   const scrubbed: T = { ...event, message: undefined, logentry: undefined, extra: undefined };
@@ -104,19 +119,21 @@ export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
     scrubbed.request = { method: event.request.method, url: withoutQuery(event.request.url), headers };
   }
   if (event.exception?.values) {
-    scrubbed.exception = { ...event.exception, values: event.exception.values.map((value) => ({ ...value, value: value.type ?? "Error" })) };
+    scrubbed.exception = { ...event.exception, values: event.exception.values.map((value) => redactSecretsDeep({ ...value, value: value.type ?? "Error" })) };
   }
   if (event.breadcrumbs) scrubbed.breadcrumbs = event.breadcrumbs.map(scrubBreadcrumb).filter((crumb): crumb is ScrubbableBreadcrumb => crumb !== null);
+  if (event.contexts) scrubbed.contexts = redactSecretsDeep(event.contexts);
+  if (event.tags) scrubbed.tags = redactSecretsDeep(event.tags);
   if (event.transaction) scrubbed.transaction = redactSecretPaths(event.transaction);
   return scrubbed;
 }
 
 /**
  * Streamed spans (Sentry v11's default trace format) bypass `beforeSend`:
- * redact secret path tokens in the span name and every string attribute.
+ * redact secret path tokens in the span name and every attribute.
  * Bodies, queries, prompts and job arguments are never collected at all
  * (MONITORING_DATA_COLLECTION).
  */
 export function scrubSpan<T extends { name: string; attributes?: Record<string, unknown> }>(span: T): T {
-  return { ...span, name: redactSecretPaths(span.name), attributes: redactValues(span.attributes) };
+  return { ...span, name: redactSecretPaths(span.name), attributes: redactSecretsDeep(span.attributes) };
 }

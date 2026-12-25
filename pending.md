@@ -46,10 +46,6 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 
 - Inbox shows "Reading your last 30 days" whenever a connected account has no conversations, even after the scan has finished or failed. It should say that the scan is done and that new messages appear within about two minutes.
 
-## Privacy fixes found on 25 December
-
-- **Private link tokens reach monitoring.** `/approve/…`, `/s/…` and `/invoice/…`, and the API's `/public/reviews/…`, `/public/shortlists/…` and `/public/invoices/…`, aren't covered by `SECRET_SEGMENTS` (`packages/core/src/observability.ts`) or `PUBLIC_PAGE` (`apps/web/src/lib/monitoring.ts`), so those tokens can appear in PostHog and Sentry. Add them, with tests.
-
 ## Hosting and backups (owner, before real creators)
 
 The owner decided on 25 December to skip both for now.

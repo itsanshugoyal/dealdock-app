@@ -4,12 +4,11 @@ Only what blocks launch. Launch is the private pilot first: Instagram DMs and Gm
 
 ## 1. Before the first creator uses production
 
-1. **Private link tokens reach monitoring** (code fix). Links to a brand review, a shortlist or an invoice can appear, token included, in PostHog and Sentry, and brand reviews and shortlists are on. Details in [pending.md](pending.md#privacy-fixes-found-on-25-december).
-2. **Sign-in and team flows** on `app.dealdock.io`: sign up, sign in with Google and with email and password, invite a teammate, sign out. Clerk production already uses DealDock's own Google OAuth client and has email/password on (checked 7 Dec).
-3. **Razorpay live (A8).** The dashboard settings are done (see below). Left: one real ₹4,000 charge and refund; no plan has a subscription yet.
-4. **Push notifications** on a real iPhone and a real Android phone.
-5. **Export and deletion drill:** one account export (Settings → Your data → Download everything) and one account deletion, checked after its 7 days.
-6. **Blind 50-draft review.** Both founders blind-score 50 real drafts from the production model (OpenAI `gpt-6-luna` at high effort). At least 70% rated A or B, scores recorded.
+1. **Sign-in and team flows** on `app.dealdock.io`: sign up, sign in with Google and with email and password, invite a teammate, sign out. Clerk production already uses DealDock's own Google OAuth client and has email/password on (checked 7 Dec).
+2. **Razorpay live (A8).** The dashboard settings are done (see below). Left: one real ₹4,000 charge and refund; no plan has a subscription yet.
+3. **Push notifications** on a real iPhone and a real Android phone.
+4. **Export and deletion drill:** one account export (Settings → Your data → Download everything) and one account deletion, checked after its 7 days.
+5. **Blind 50-draft review.** Both founders blind-score 50 real drafts from the production model (OpenAI `gpt-6-luna` at high effort). At least 70% rated A or B, scores recorded.
 
 ## 2. Gmail
 
@@ -47,6 +46,7 @@ Business Verification is approved (7 Dec). Until App Review passes, only account
 
 ## Done and verified
 
+- **25 Dec, private links:** the tokens in brand review, shortlist, invoice, rate card and lead webhook links are redacted before anything goes to Sentry or PostHog, and PostHog doesn't start on those pages. A test fails if a new token page or route is missed.
 - **25 Dec, Meta review:** submitted by the owner. Real DM test finished: DMs in, a draft, an approved reply, an unsent message erased, a keyword comment with its private reply, and disconnect and reconnect (@dealdock.io). Not checked: that one DM shows as a single Sentry trace from web to worker. dealdock.io/privacy names OpenAI and no longer Groq. Meta's Verification page asks only for Business Verification, which is approved; it shows no Access Verification questionnaire, so that item is dropped unless Meta asks.
 - **25 Dec, later:** the API's OpenAI key is fixed: redeployed, a redraft returned 200, and no "main AI provider failed" lines. The website platform is added to the Meta app.
 - **25 Dec:** Razorpay live settings: webhook enabled with 7 events, the three plans, UPI Autopay and card mandates active, international cards unavailable. Alerts reach the inbox: Sentry issue emails (7, 8, 22 and 24 Dec) and UptimeRobot's DOWN and UP emails for a real outage. That outage was Railway's trial expiring: the API was down from 22 Dec 21:07 to 23 Dec 23:01 UTC. Railway is now on the paid Hobby plan. API and worker run the latest `main` (`10f81e0`), and both cron monitors are healthy.

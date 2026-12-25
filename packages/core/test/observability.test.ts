@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { faultFields, scrubBreadcrumb, scrubEvent, scrubSpan } from "../src/observability";
+import { faultFields, redactSecretPaths, redactSecretsDeep, scrubBreadcrumb, scrubEvent, scrubSpan } from "../src/observability";
 
 const DM = "hey can you do a reel for 40k";
 
@@ -62,5 +62,40 @@ describe("scrubEvent", () => {
 
   it("keeps navigation paths without their query strings", () => {
     expect(scrubBreadcrumb({ category: "navigation", data: { from: "/inbox?q=reel", to: "/threads/t1" } })?.data).toEqual({ from: "/inbox", to: "/threads/t1" });
+  });
+});
+
+describe("private links", () => {
+  const token = "Kq3v_Z8-x".repeat(4);
+  const LINKS = ["/rates/", "/approve/", "/s/", "/invoice/", "/public/rate-cards/", "/public/reviews/", "/public/shortlists/", "/public/invoices/", "/webhooks/leads/"];
+
+  it.each(LINKS)("redacts the token in %s links", (path) => {
+    expect(redactSecretPaths(`https://dealdock.io${path}${token}?ref=ig`)).toBe(`https://dealdock.io${path}:token?ref=ig`);
+  });
+
+  it("keeps the rest of the path, and leaves other pages alone", () => {
+    expect(redactSecretPaths(`/public/reviews/${token}/decision`)).toBe("/public/reviews/:token/decision");
+    expect(redactSecretPaths(`/public/invoices/${token}/pdf`)).toBe("/public/invoices/:token/pdf");
+    for (const path of ["/invoices/inv_1", "/deals/d1", "/settings/billing", "/drafts/d1/approve", "/thread/t1"]) expect(redactSecretPaths(path)).toBe(path);
+  });
+
+  it("redacts inside nested values and keeps everything else as it was", () => {
+    const at = new Date(0);
+    expect(redactSecretsDeep({ a: [{ href: `/approve/${token}` }], n: 1, none: null, at })).toEqual({ a: [{ href: "/approve/:token" }], n: 1, none: null, at });
+  });
+
+  it("removes the token from an error's page context, tags and stack", () => {
+    const event = scrubEvent({
+      contexts: { nextjs: { request_path: `/approve/${token}`, router_kind: "App Router" } },
+      tags: { page: `/s/${token}` },
+      exception: { values: [{ type: "TypeError", value: "x", stacktrace: { frames: [{ filename: `https://app.dealdock.io/invoice/${token}`, lineno: 3 }] } } as { type: string; value: string }] },
+    });
+    expect(JSON.stringify(event)).not.toContain(token);
+    expect(event.contexts).toEqual({ nextjs: { request_path: "/approve/:token", router_kind: "App Router" } });
+    expect(JSON.stringify(event.exception)).toContain('"lineno":3');
+  });
+
+  it("removes the token from list attributes on a span", () => {
+    expect(scrubSpan({ name: "GET", attributes: { urls: [`/public/shortlists/${token}`] } }).attributes).toEqual({ urls: ["/public/shortlists/:token"] });
   });
 });

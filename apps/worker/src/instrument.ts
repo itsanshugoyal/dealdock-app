@@ -17,7 +17,10 @@ if (dsn) {
     dataCollection: MONITORING_DATA_COLLECTION,
     tracesSampler: ({ inheritOrSampleWith }) => inheritOrSampleWith(0.2),
     beforeBreadcrumb: (crumb) => scrubBreadcrumb(crumb),
-    beforeSend: (event, hint) => ({ ...scrubEvent(event), contexts: { ...event.contexts, fault: faultFields(hint.originalException) } }),
+    beforeSend: (event, hint) => {
+      const scrubbed = scrubEvent(event);
+      return { ...scrubbed, contexts: { ...scrubbed.contexts, fault: faultFields(hint.originalException) } };
+    },
     beforeSendSpan: (span) => scrubSpan(span),
   });
 }
