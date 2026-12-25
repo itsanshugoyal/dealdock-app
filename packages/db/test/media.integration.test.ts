@@ -88,6 +88,27 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     expect((await prisma.outboxEvent.findUniqueOrThrow({ where: { dedupeKey: earlyKey } })).payload).toMatchObject({ text: "", contentType: "attachment", raw: { unsent: true } });
   });
 
+  it("erases what Docky drafted from an unsent message, and keeps the creator's own words", async () => {
+    const { orgId, igAccount } = await organization();
+    const base = { igAccountId: igAccount.id, igThreadId: "u6", participantHandle: "u6", participantIgId: "u6", direction: "inbound" as const };
+    const first = await created(orgId, { ...base, igMessageId: `draft-${orgId}-1`, text: "Hi", sentAt: new Date(Date.now() - 60_000) });
+    const draft = { orgId, threadId: first.threadId, kind: "reply" as const, modelVersion: "t", promptVersion: "t" };
+    const before = await prisma.draft.create({ data: { ...draft, body: "Hello", status: "discarded", version: 1, replyToMessageId: first.messageId, createdAt: new Date(Date.now() - 30_000) } });
+    const unsent = await created(orgId, { ...base, igMessageId: `draft-${orgId}-2`, text: "Our budget is 60,000", sentAt: new Date() });
+    const replaced = await prisma.draft.create({ data: { ...draft, body: "60,000 works", status: "discarded", version: 2, replyToMessageId: unsent.messageId } });
+    const edited = await prisma.draft.create({ data: { ...draft, body: "My own 60,000", status: "edited", version: 3, replyToMessageId: unsent.messageId } });
+    const live = await prisma.draft.create({ data: { ...draft, body: "Noted on 60,000", alternatives: ["60,000 it is"], status: "ready", version: 4, replyToMessageId: unsent.messageId } });
+
+    await db.markMessageUnsent(orgId, { igAccountId: igAccount.id, igMessageId: `draft-${orgId}-2`, dedupeKey: "none" });
+    const rows = await prisma.draft.findMany({ where: { orgId }, orderBy: { version: "asc" }, select: { id: true, status: true, body: true, alternatives: true } });
+    expect(rows).toEqual([
+      { id: before.id, status: "discarded", body: "Hello", alternatives: [] },
+      { id: replaced.id, status: "discarded", body: "", alternatives: [] },
+      { id: edited.id, status: "edited", body: "My own 60,000", alternatives: [] },
+      { id: live.id, status: "discarded", body: "", alternatives: [] },
+    ]);
+  });
+
   it("lists what people sent lately for the unsend check, without what's already unsent or the creator's own", async () => {
     const { orgId, igAccount } = await organization();
     const now = Date.now();

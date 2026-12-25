@@ -34,7 +34,7 @@ export const FEATURE_FLAGS = {
   instagramOpenAccess: {
     env: "META_ADVANCED_ACCESS_ENABLED",
     default: false,
-    description: "On once Meta grants Advanced Access: any professional account can connect, so onboarding drops the private-pilot Instagram Tester steps.",
+    description: "Onboarding drops the private-pilot Instagram Tester steps. On from the Meta review submission (reviewers read onboarding); it changes wording only, so until Advanced Access an account still needs a role on the Meta app.",
   },
   dealRead: {
     env: "FEATURE_DEAL_READ_ENABLED",

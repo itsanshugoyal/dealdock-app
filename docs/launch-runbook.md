@@ -256,7 +256,7 @@ All must be filled. Most were done on 7 Dec; the icon is the one to check.
 4. Tell me the time. I check the logs for which id Meta sent (an open question in pending.md). Then reconnect the tester.
 
 **G. When Meta approves.**
-1. Tell me. I set `META_ADVANCED_ACCESS_ENABLED="true"` in Doppler `prd_api`, which drops the tester step from onboarding.
+1. Tell me. `META_ADVANCED_ACCESS_ENABLED` is already on in Doppler `prd_api` (since 25 December), so onboarding has no tester step to drop.
 2. You switch the Meta app's **App mode** (top of the dashboard) from Development to **Live**.
 
 If Meta rejects, forward me the reason. Most fixes are a re-recorded screencast or clearer instructions.

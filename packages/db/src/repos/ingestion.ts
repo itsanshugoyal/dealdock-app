@@ -208,7 +208,8 @@ export async function upsertInboundMessage(orgId: OrgId, input: InboundMessageIn
 /**
  * Someone unsent a message on Instagram: erase what it said everywhere DealDock
  * kept it (the message, a voice note's audio and transcript, Docky's read of
- * it, the queued copy the worker may not have stored yet), and keep its place
+ * it and the replies Docky drafted since, the queued copy the worker may not
+ * have stored yet), and keep its place
  * in the conversation as "Unsent a message". False when it was never stored.
  */
 export async function markMessageUnsent(orgId: OrgId, input: { igAccountId: string; igMessageId: string; dedupeKey: string }): Promise<boolean> {
@@ -222,7 +223,7 @@ export async function markMessageUnsent(orgId: OrgId, input: { igAccountId: stri
     }
     const message = await tx.message.findFirst({
       where: { orgId, igMessageId: input.igMessageId, thread: { igAccountId: input.igAccountId } },
-      select: { id: true, audioAssetId: true },
+      select: { id: true, threadId: true, createdAt: true, audioAssetId: true },
     });
     if (!message) return Boolean(queued);
     await tx.message.update({
@@ -232,6 +233,11 @@ export async function markMessageUnsent(orgId: OrgId, input: { igAccountId: stri
     if (message.audioAssetId) await tx.audioAsset.deleteMany({ where: { id: message.audioAssetId, orgId } });
     // Its label stays, so the conversation keeps its place in the inbox.
     await tx.classification.updateMany({ where: { orgId, messageId: message.id }, data: { rationale: null, dealRead: Prisma.DbNull } });
+    // A suggestion written since may repeat it. One the creator edited is their own words: the web warns on it instead.
+    await tx.draft.updateMany({
+      where: { orgId, threadId: message.threadId, status: { in: ["ready", "discarded"] }, createdAt: { gte: message.createdAt } },
+      data: { status: "discarded", body: "", alternatives: [] },
+    });
     return true;
   });
 }
