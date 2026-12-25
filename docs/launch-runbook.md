@@ -1,6 +1,6 @@
 # Launch runbook
 
-Step-by-step instructions for every open item in [launch-pending.md](../launch-pending.md) and the owner items in [pending.md](../pending.md). Each item says who does it, roughly how long it takes, the exact steps, and how you know it's done. Written 12 December 2026.
+Step-by-step instructions for every open item in [launch-pending.md](../launch-pending.md) and the owner items in [pending.md](../pending.md). Each item says who does it, roughly how long it takes, the exact steps, and how you know it's done. Written 12 December 2026; statuses updated 25 December.
 
 Vendor dashboards rename their menus often. If a label below doesn't match exactly, look for the closest one. In-app labels (DealDock's own buttons) are taken from the code.
 
@@ -8,8 +8,8 @@ Vendor dashboards rename their menus often. If a label below doesn't match exact
 
 | When | Items |
 |---|---|
-| Today (about 1½ hours) | 1 Paddle payouts, 2 Razorpay settings, 3 alert tests, 4 Gmail setup |
-| This week | 5 real DM test, 6 sign-in tests, 7 push, 8 payment tests, 9 export and deletion, 10 Meta App Review, 11 Google verification |
+| Done | 1 Paddle payouts (submitted, waiting for Paddle), 2 Razorpay settings, 3 alert tests, 5 real DM test, 10 Meta App Review (submitted, waiting for Meta; F and G come after the decision) |
+| Next | 4 Gmail setup, 6 sign-in tests, 7 push, 8 payment tests, 9 export and deletion, then 11 Google verification |
 | Before the first creators | 12 blind draft review |
 | Ongoing | 13 adding testers, 14 billing alerts |
 | Not blocking launch | 15 Vercel Pro and 16 Railway backups (both before real creators), 17–23 |
@@ -244,10 +244,7 @@ All must be filled. Most were done on 7 Dec; the icon is the one to check.
 3. **App Review → Requests** → open the draft submission. For each permission, paste the use description **I** draft, upload the screencast, paste the reviewer instructions and reviewer login, and answer the data-handling questions.
 4. **Submit for review.**
 
-**E. Access Verification (Tech Provider).** In the app dashboard's review requirements (or **Verification**), start **Access verification** and answer the questionnaire with the answers **I** draft:
-- encryption: TLS, and AES-256-GCM tokens
-- deletion: the callbacks, and the 30 days after cancellation
-- subprocessors: OpenAI, Groq, Railway, Vercel, Clerk, Sentry, PostHog
+**E. Access Verification (Tech Provider).** Not shown on the app's Verification page on 25 December. If Meta asks for it, the providers to name are OpenAI, Railway and Doppler, as in [meta-app-review-answers.md](meta-app-review-answers.md).
 
 **F. Removal test (A7b),** after the recording.
 1. `instagram.com` as the tester → Settings → **Website permissions → Apps and websites → Active** → DealDock → **Remove**. If Instagram offers to send a data deletion request, send it.

@@ -21,8 +21,8 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 ## Meta after Advanced Access
 
 - **Second review round:** `instagram_manage_insights` (proof of results), with Advanced Access (Unified Login names; `instagram_business_*` only for Instagram Login apps). Then turn on `META_INSIGHTS_ENABLED` and, once approved, `META_HUMAN_AGENT_ENABLED`.
-- **Remove `META_ADVANCED_ACCESS_ENABLED`** from the registry and the onboarding Connect step once it's on in production.
-- **Unified Login questions** (`META_UNIFIED_LOGIN_ENABLED`), to answer on a live account during the first real DM and the A7b removal:
+- **Remove `META_ADVANCED_ACCESS_ENABLED`** from the registry and the onboarding Connect step once Meta approves. It's on in production since 25 December.
+- **Unified Login questions** (`META_UNIFIED_LOGIN_ENABLED`), to answer from the logs and during the A7b removal:
   - Is `/me/assigned_instagram_accounts` empty when the app and the account share a portfolio? The `debug_token` fallback then applies.
   - Is `expires_in` absent for "never" tokens, and does the exchange need `redirect_uri`?
   - Do echoes (`is_echo`) arrive?
@@ -59,6 +59,7 @@ The owner decided on 25 December to skip both for now.
 
 ## Accounts (owner)
 
+- **Decide whether this repository stays public.** It is public on GitHub (checked 25 December), so anyone can read the code, these lists and the launch docs. A scan for live keys found none in the current files; older commits weren't scanned. Going private uses up GitHub's free Actions minutes, and the browser gate is the biggest user of them.
 - **Two-factor login** on Meta (business portfolio and developer account), Paddle, Doppler (most important: it holds every secret), Vercel, Railway, GitHub, Clerk, Sentry, PostHog, Razorpay, Google and the registrar. Keep the recovery codes in a password manager, and make sure the co-founder can get in.
 - **Domain (A9):** turn on auto-renew and the transfer lock for `dealdock.io` (expires 25 Oct 2027, renews at about ₹7,259).
 - **Old Vercel project:** disconnect or delete `dealdock-app-web` in `infinitys-projects`, which posts a failing check on every PR. First confirm it doesn't serve `app.dealdock.io`.
