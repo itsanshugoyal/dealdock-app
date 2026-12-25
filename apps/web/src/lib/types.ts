@@ -360,7 +360,7 @@ export interface OnboardingView {
   timezone: string;
   businessContext: Record<string, unknown> | null;
   /** Creator accounts first (Instagram, then a Gmail-first creator's inbox), then inboxes a creator owns. */
-  igAccounts: Array<{ id: string; handle: string; platform: "instagram" | "email"; ownerAccountId: string | null; voice: { enabled: boolean; consentedAt: string | null; revokedAt: string | null } | null }>;
+  igAccounts: Array<{ id: string; handle: string; platform: "instagram" | "email"; status: AccountStatus; ownerAccountId: string | null; voice: { enabled: boolean; consentedAt: string | null; revokedAt: string | null } | null }>;
   voiceConsent: Array<{ igAccountId: string; consented: boolean }>;
   complete: boolean;
 }

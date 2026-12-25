@@ -226,6 +226,39 @@ describe("per-account rate budget", () => {
   });
 });
 
+describe("noticing an unsent message", () => {
+  const read = (handler: Parameters<typeof fakeFetch>[0]) => new InstagramGraphAdapter({ appSecret: APP_SECRET, fetchImpl: fakeFetch(handler) });
+  const message = (id: string, created_time?: string) => ({ id, ...(created_time ? { created_time } : {}) });
+
+  it("lists a conversation's newest messages in one read, looking the conversation up only when needed", async () => {
+    const urls: string[] = [];
+    const adapter = read((url) => {
+      urls.push(url);
+      return { body: url.includes("/conversations?") ? { data: [{ id: "conv-1" }] } : { data: [message("m1", "2026-12-25T10:00:00+0000"), message("m2")] } };
+    });
+    const listed = { messages: [{ id: "m1", sentAt: new Date("2026-12-25T10:00:00Z") }], complete: true };
+    expect(await adapter.listedMessages(ACCOUNT, "igsid-1", "conv-1")).toEqual(listed);
+    expect(urls).toHaveLength(1);
+    expect(await adapter.listedMessages(ACCOUNT, "igsid-1")).toEqual(listed);
+    expect(urls).toHaveLength(3);
+  });
+
+  it("says when a conversation has older messages it didn't list, and lists none without a conversation", async () => {
+    const more = read(() => ({ body: { data: [message("m1", "2026-12-25T10:00:00+0000")], paging: { next: "https://graph.instagram.com/next" } } }));
+    expect((await more.listedMessages(ACCOUNT, "igsid-1", "conv-1")).complete).toBe(false);
+    expect(await read(() => ({ body: { data: [] } })).listedMessages(ACCOUNT, "igsid-1")).toEqual({ messages: [], complete: false });
+  });
+
+  it("reads only Instagram's no-such-object answer as gone", async () => {
+    const failing = (code: number) => read(() => ({ status: 400, body: { error: { code, message: "no" } } })).isMessageGone(ACCOUNT, "m1");
+    expect(await read(() => ({ body: { id: "m1" } })).isMessageGone(ACCOUNT, "m1")).toBe(false);
+    expect(await failing(100)).toBe(true);
+    await expect(failing(10)).rejects.toThrow("Graph API error 10");
+    await expect(failing(4)).rejects.toBeInstanceOf(RateBudgetExceededError);
+    await expect(failing(190)).rejects.toBeInstanceOf(TokenExpiredError);
+  });
+});
+
 describe("listConversations mapping", () => {
   it("keys threads by counterparty and skips self", async () => {
     const adapter = new InstagramGraphAdapter({

@@ -5,6 +5,7 @@ import { QUEUES, type IngestionJob } from "@dealdock/core";
 import { adoptParticipantHandles, asOrgId, getConnectedAccount, listActiveGraphAccounts, markLeakScanCompleted, markTokenExpired, updateBackfillCheckpoint, enqueueIngestionOutbox, saveRefreshedGraphToken } from "@dealdock/db";
 import { MockInstagramAdapter, TokenExpiredError, ingestionContent, ingestionDedupeKey, refreshLongLivedToken, type RemoteMessage, type RemoteThread } from "@dealdock/messaging";
 import { syncKeywordComments } from "./comment-sync";
+import { syncUnsentMessages } from "./unsent-sync";
 import { getGraphAdapter } from "./graph";
 import { isUnifiedLoginEnabled } from "./feature-flags";
 import { bullmqOptions } from "./queues";
@@ -17,7 +18,7 @@ const BACKFILL_OVERLAP_MS = 5 * 60_000;
 /**
  * Meta sends no webhooks while its app is in Development mode, so this sweep is how DMs arrive then: two
  * minutes keeps them close to live. A quiet run costs one listing call of an account's 180 an hour, and one
- * more for a creator with comment keywords.
+ * more for a creator with comment keywords; new messages add a few to notice an unsent one (unsent-sync.ts).
  */
 const BACKFILL_EVERY_MINUTES = 2;
 /** The scan is the only read of the last 30 days (the sync looks back a day), so one slow answer from Meta mustn't end it. */
@@ -131,6 +132,7 @@ export function startGraphMaintenance() {
         try {
           await scanAccountHistory(account.orgId, account.igAccountId, new Date((account.lastBackfillAt?.getTime() ?? Date.now() - 864e5) - BACKFILL_OVERLAP_MS), "live");
           await syncKeywordComments(account);
+          await syncUnsentMessages(account);
         } catch (error) {
           if (error instanceof TokenExpiredError) await markTokenExpired(asOrgId(account.orgId), account.igAccountId);
           else throw error;

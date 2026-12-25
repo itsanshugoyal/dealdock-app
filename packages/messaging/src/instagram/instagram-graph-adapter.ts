@@ -63,6 +63,8 @@ const RECENT_MEDIA_FIELDS = "id,timestamp,like_count,comments_count";
 const RECENT_MEDIA_LIMIT = "25";
 /** Posts whose comments the sync reads: fewer than above, since each brings up to 50 comments with it. */
 const COMMENTED_MEDIA_LIMIT = "10";
+/** Meta gives details of a conversation's 20 newest messages only; an older one reads as deleted. */
+const LISTED_MESSAGES = "20";
 /** Recent posts to match to deliverables (flag postDetection): captions and links, no pictures. */
 const RECENT_POST_FIELDS = "id,caption,permalink,timestamp,media_type,media_product_type";
 /** Instagram's caption limit. */
@@ -566,6 +568,30 @@ export class InstagramGraphAdapter implements MessagingProvider {
   }
 
   // ── Internals ─────────────────────────────────────────────────────────────
+
+  /**
+   * The newest messages a conversation still lists: one read, and no more than Meta gives details of. `complete` when
+   * the conversation has no others, so an older message missing here is really missing.
+   */
+  async listedMessages(account: ConnectedAccount, participantId: string, listedConversationId?: string | null): Promise<{ messages: Array<{ id: string; sentAt: Date }>; complete: boolean }> {
+    const conversationId = listedConversationId ?? (await this.conversationWith(account, participantId));
+    if (!conversationId) return { messages: [], complete: false };
+    const page = await this.graphGet<{ data?: Array<{ id: string; created_time?: string }>; paging?: { next?: string } }>(
+      account, `/${conversationId}/messages`, { fields: "id,created_time", limit: LISTED_MESSAGES });
+    const messages = (page.data ?? []).flatMap((message) => (message.created_time ? [{ id: message.id, sentAt: new Date(message.created_time) }] : []));
+    return { messages, complete: !page.paging?.next && messages.length < Number(LISTED_MESSAGES) };
+  }
+
+  /** Whether Instagram no longer has a message: it answers "no such object" (100). Any other failure is thrown, never read as gone. */
+  async isMessageGone(account: ConnectedAccount, messageId: string): Promise<boolean> {
+    try {
+      await this.graphGet(account, `/${messageId}`, { fields: "id,created_time" });
+      return false;
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Graph API error 100:")) return true;
+      throw error;
+    }
+  }
 
   /** The conversation id for a counterparty IGSID (one Graph read). */
   private async conversationWith(account: ConnectedAccount, participantId: string): Promise<string | undefined> {

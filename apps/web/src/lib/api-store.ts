@@ -1957,7 +1957,7 @@ function toOnboarding(row: Json): OnboardingView {
     igAccounts: arr(row.igAccounts).map((item) => {
       const account = obj(item);
       const voice = account.voice ? obj(account.voice) : null;
-      return { id: str(account.id), handle: str(account.handle), platform: account.platform === "email" ? "email" as const : "instagram" as const, ownerAccountId: str(account.ownerAccountId) || null, voice: voice ? { enabled: Boolean(voice.enabled), consentedAt: iso(voice.consentedAt), revokedAt: iso(voice.revokedAt) } : null };
+      return { id: str(account.id), handle: str(account.handle), platform: account.platform === "email" ? "email" as const : "instagram" as const, status: account.status === "disconnected" || account.status === "token_expired" ? account.status : "active" as const, ownerAccountId: str(account.ownerAccountId) || null, voice: voice ? { enabled: Boolean(voice.enabled), consentedAt: iso(voice.consentedAt), revokedAt: iso(voice.revokedAt) } : null };
     }),
     voiceConsent: arr(row.voiceConsent).map((item) => { const consent = obj(item); return { igAccountId: str(consent.igAccountId), consented: Boolean(consent.consented) }; }),
     complete: Boolean(row.complete),

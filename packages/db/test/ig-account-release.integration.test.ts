@@ -122,6 +122,50 @@ describe.runIf(enabled)("connecting an account linked to another workspace", () 
     expect(await connect(solo.orgId, `${crypto.randomUUID()}-next`)).toMatchObject({ orgId: solo.orgId, status: "active" });
   });
 
+  /** A Solo workspace (one Instagram account) with `igUserId` connected and nothing else. */
+  async function solo(label: string, igUserId: string) {
+    const org = await workspace(label);
+    await prisma.organization.update({ where: { id: org.orgId }, data: { tier: "solo" } });
+    await prisma.igAccount.deleteMany({ where: { orgId: org.orgId } });
+    return { ...org, ...(await linked(org, igUserId)) };
+  }
+
+  it("a disconnected account frees its place, and its history stays", async () => {
+    const mine = await solo("swap", `${crypto.randomUUID()}-first`);
+    await expect(connect(mine.orgId, `${crypto.randomUUID()}-early`)).rejects.toMatchObject({ code: "ig_account_limit:1" });
+    await db.disconnectAccount(mine.orgId, mine.account.id, mine.seatId);
+    expect(await connect(mine.orgId, `${crypto.randomUUID()}-second`)).toMatchObject({ orgId: mine.orgId, status: "active" });
+    // Onboarding's voice step and scan use the first account: the one in use.
+    expect((await db.getOnboardingProfile(mine.orgId))?.igAccounts.map((account) => account.status)).toEqual(["active", "disconnected"]);
+    expect((await prisma.thread.findUniqueOrThrow({ where: { id: mine.thread.id } })).igAccountId).toBe(mine.account.id);
+  });
+
+  it("reconnecting a disconnected account needs a free place too", async () => {
+    const firstId = `${crypto.randomUUID()}-back`;
+    const mine = await solo("swap-back", firstId);
+    await db.disconnectAccount(mine.orgId, mine.account.id, mine.seatId);
+    const second = await connect(mine.orgId, `${crypto.randomUUID()}-now`);
+    await expect(connect(mine.orgId, firstId)).rejects.toMatchObject({ code: "ig_account_limit:1", status: 409 });
+    expect((await prisma.igAccount.findUniqueOrThrow({ where: { id: mine.account.id } })).status).toBe("disconnected");
+    await db.disconnectAccount(mine.orgId, second.id, mine.seatId);
+    expect(await connect(mine.orgId, firstId)).toMatchObject({ id: mine.account.id, status: "active" });
+  });
+
+  it("an account whose access ran out keeps its place and reconnects", async () => {
+    const igUserId = `${crypto.randomUUID()}-expired`;
+    const mine = await solo("expired", igUserId);
+    await db.markTokenExpired(mine.orgId, mine.account.id);
+    await expect(connect(mine.orgId, `${crypto.randomUUID()}-other`)).rejects.toMatchObject({ code: "ig_account_limit:1" });
+    expect(await connect(mine.orgId, igUserId)).toMatchObject({ id: mine.account.id, status: "active" });
+  });
+
+  it("a new Gmail inbox joins the account in use, not a disconnected one", async () => {
+    const mine = await solo("swap-inbox", `${crypto.randomUUID()}-old`);
+    await db.disconnectAccount(mine.orgId, mine.account.id, mine.seatId);
+    const second = await connect(mine.orgId, `${crypto.randomUUID()}-live`);
+    expect((await db.resolveInboxOwner(mine.orgId))?.id).toBe(second.id);
+  });
+
   it("Meta's data deletion still finds a released row", async () => {
     const igUserId = `${crypto.randomUUID()}-meta`;
     const clerkUserId = `${crypto.randomUUID()}-meta-owner`;

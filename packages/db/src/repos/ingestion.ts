@@ -236,6 +236,21 @@ export async function markMessageUnsent(orgId: OrgId, input: { igAccountId: stri
   });
 }
 
+/** What people sent an account since a moment, newest first, for the unsend check (API unsent-sync.ts). Already unsent ones are left out. */
+export async function listRecentInboundIds(orgId: OrgId, igAccountId: string, since: Date) {
+  const rows = await prisma.message.findMany({
+    where: { orgId, direction: "inbound", sentAt: { gt: since }, thread: { igAccountId } },
+    orderBy: { sentAt: "desc" },
+    take: 50,
+    select: { igMessageId: true, sentAt: true, raw: true, thread: { select: { participantIgId: true } } },
+  });
+  return rows.flatMap((row) => {
+    const raw = (row.raw ?? {}) as { unsent?: unknown; conversationId?: unknown };
+    if (raw.unsent === true) return [];
+    return [{ igMessageId: row.igMessageId, sentAt: row.sentAt, participantIgId: row.thread.participantIgId, conversationId: typeof raw.conversationId === "string" ? raw.conversationId : null }];
+  });
+}
+
 /** Durable classification hand-off for legacy/manual producers. */
 export async function enqueueClassificationOutbox(
   orgId: OrgId,

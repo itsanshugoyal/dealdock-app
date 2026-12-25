@@ -88,6 +88,24 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     expect((await prisma.outboxEvent.findUniqueOrThrow({ where: { dedupeKey: earlyKey } })).payload).toMatchObject({ text: "", contentType: "attachment", raw: { unsent: true } });
   });
 
+  it("lists what people sent lately for the unsend check, without what's already unsent or the creator's own", async () => {
+    const { orgId, igAccount } = await organization();
+    const now = Date.now();
+    const base = { igAccountId: igAccount.id, igThreadId: "u7", participantHandle: "u7", participantIgId: "u7", direction: "inbound" as const, text: "hi", sentAt: new Date(now - 60_000) };
+    await created(orgId, { ...base, igMessageId: `list-${orgId}-a`, raw: { conversationId: "conv" } });
+    await created(orgId, { ...base, igMessageId: `list-${orgId}-b`, sentAt: new Date(now - 30_000) });
+    await created(orgId, { ...base, igMessageId: `list-${orgId}-old`, sentAt: new Date(now - 3 * 3_600_000) });
+    await created(orgId, { ...base, igMessageId: `list-${orgId}-mine`, direction: "outbound" });
+    await created(orgId, { ...base, igMessageId: `list-${orgId}-gone` });
+    await db.markMessageUnsent(orgId, { igAccountId: igAccount.id, igMessageId: `list-${orgId}-gone`, dedupeKey: "none" });
+    expect(await db.listRecentInboundIds(orgId, igAccount.id, new Date(now - 2 * 3_600_000))).toEqual([
+      { igMessageId: `list-${orgId}-b`, sentAt: new Date(now - 30_000), participantIgId: "u7", conversationId: null },
+      { igMessageId: `list-${orgId}-a`, sentAt: new Date(now - 60_000), participantIgId: "u7", conversationId: "conv" },
+    ]);
+    const other = await organization();
+    expect(await db.listRecentInboundIds(other.orgId, igAccount.id, new Date(0))).toEqual([]);
+  });
+
   it("erases an unsent voice note's audio and transcript", async () => {
     const { orgId, igAccount } = await organization();
     const igMessageId = `unsent-voice-${orgId}`;

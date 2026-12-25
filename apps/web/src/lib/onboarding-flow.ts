@@ -4,6 +4,7 @@
  */
 
 import type { CurrencyCode } from "@dealdock/core";
+import type { AccountStatus } from "./types";
 
 export type Step = "welcome" | "connect" | "business" | "voice" | "scan" | "reveal" | "done";
 
@@ -58,6 +59,11 @@ const NO_SETUP_REDIRECT = ["/onboarding", "/sign-in", "/sign-up", "/settings"];
 /** A signed-in person with no workspace yet goes straight to onboarding; demo mode always has one. */
 export function shouldRedirectToSetup({ demo, setupNeeded, pathname }: { demo: boolean; setupNeeded: boolean; pathname: string }): boolean {
   return !demo && setupNeeded && !NO_SETUP_REDIRECT.some((prefix) => pathname.startsWith(prefix));
+}
+
+/** The Instagram account the connect step shows as connected. A disconnected one is history: the step offers to connect instead. */
+export function connectedCreator<T extends { platform: "instagram" | "email"; status: AccountStatus; ownerAccountId: string | null }>(accounts: readonly T[]): T | null {
+  return accounts.find((account) => account.platform === "instagram" && !account.ownerAccountId && account.status !== "disconnected") ?? null;
 }
 
 export const PILOT_CONTACT = "hello@dealdock.io";

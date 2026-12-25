@@ -315,7 +315,8 @@ function InstagramSection() {
                 </div>
                 {canManage !== false && (healthy
                   ? <Button variant="ghost" size="sm" onClick={() => setDisconnecting({ id: account.id, handle: account.handle })}>Disconnect</Button>
-                  : <Button variant={disconnected ? "secondary" : "primary"} size="sm" loading={busy} loadingLabel="Opening…" onClick={() => void connect()}>Reconnect</Button>)}
+                  // A disconnected account needs a free place on the plan to come back.
+                  : (!disconnected || connected < limit) && <Button variant={disconnected ? "secondary" : "primary"} size="sm" loading={busy} loadingLabel="Opening…" onClick={() => void connect()}>Reconnect</Button>)}
               </div>
             </li>
           );

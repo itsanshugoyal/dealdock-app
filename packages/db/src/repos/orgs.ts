@@ -149,6 +149,7 @@ export async function getOnboardingProfile(orgId: OrgId) {
           id: true,
           handle: true,
           platform: true,
+          status: true,
           ownerAccountId: true,
           voice: { select: { enabled: true, consentedAt: true, revokedAt: true } },
         },
@@ -158,8 +159,8 @@ export async function getOnboardingProfile(orgId: OrgId) {
   });
   if (!org) return null;
   // Creator accounts first (Instagram, then an inbox a Gmail-first creator owns alone), then inboxes owned by a creator:
-  // onboarding's voice step and Leak Scan use the first.
-  const rank = (account: { platform: string; ownerAccountId: string | null }) => (account.ownerAccountId ? 2 : account.platform === "email" ? 1 : 0);
+  // onboarding's voice step and Leak Scan use the first, so a disconnected account comes last.
+  const rank = (account: { platform: string; status: string; ownerAccountId: string | null }) => (account.status === "disconnected" ? 3 : account.ownerAccountId ? 2 : account.platform === "email" ? 1 : 0);
   const igAccounts = [...org.igAccounts].sort((a, b) => rank(a) - rank(b));
   return {
     ...org,

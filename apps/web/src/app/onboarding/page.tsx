@@ -6,7 +6,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { CURRENCY_SYMBOL, DEFAULT_LOCALE, formatMoneyExact, parseMoneyInput, type CurrencyCode } from "@dealdock/core";
 import { ArrowLeft, ArrowRight, AudioLines, Camera, Check, CheckCheck, ChevronDown, ChevronRight, Eye, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
 import { atHandle, compactCount, zoneText } from "../../lib/format";
-import { EMAIL_ERRORS, PILOT_CONTACT, currencyForTimeZone, friendlyConnectError, nextStep, pilotInviteHelp, progressIndex, progressSteps, stepFromQuery, type Step } from "../../lib/onboarding-flow";
+import { connectedCreator, EMAIL_ERRORS, PILOT_CONTACT, currencyForTimeZone, friendlyConnectError, nextStep, pilotInviteHelp, progressIndex, progressSteps, stepFromQuery, type Step } from "../../lib/onboarding-flow";
 import { errorMessage } from "../../lib/snapshot";
 import { IS_DEMO_MODE, appStore, useApp, useEmailAccounts, useFeature, useKnowledge, useMoneyContext, useOnboarding } from "../../lib/use-demo";
 import type { LeakScanSummary } from "../../lib/types";
@@ -234,7 +234,7 @@ function Connect({ onNext, onLater, instagram, igError, emailReturned, emailErro
 }) {
   const onboarding = useOnboarding();
   const inboxes = useEmailAccounts();
-  const creator = onboarding.data?.igAccounts.find((account) => account.platform === "instagram" && !account.ownerAccountId) ?? null;
+  const creator = connectedCreator(onboarding.data?.igAccounts ?? []);
   const inbox = inboxes.data?.accounts.find((account) => account.status === "active") ?? null;
   // The demo workspace comes pre-connected: there, only the sign-in just made counts.
   const igHandle = instagram ?? (IS_DEMO_MODE ? null : creator?.handle ?? null);

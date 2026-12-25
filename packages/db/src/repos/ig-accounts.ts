@@ -1,4 +1,4 @@
-import { DomainError, can } from "@dealdock/core";
+import { DomainError, TIER_LIMITS, can } from "@dealdock/core";
 import { prisma } from "../client";
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "../audit-log";
@@ -104,6 +104,15 @@ export async function connectGraphAccount(
       await releaseFromOtherWorkspace(tx, existing, input.claimantClerkUserId);
       existing = null;
     }
+    const org = await tx.organization.findUnique({ where: { id: orgId }, select: { tier: true } });
+    if (!org) throw new DomainError("org_not_found", 404);
+    // Only accounts in use take a place on the plan: a disconnected one keeps its history and frees its place, so
+    // reconnecting it needs a free place again. One whose access ran out is still in use.
+    if (!existing || existing.status === "disconnected") {
+      const cap = TIER_LIMITS[org.tier].igAccounts;
+      const inUse = await tx.igAccount.count({ where: { orgId, platform: "instagram", status: { not: "disconnected" } } });
+      if (inUse >= cap) throw new DomainError(`ig_account_limit:${cap}`, 409);
+    }
     // The free days (billing.ts FREE_DAYS) count from the first Instagram connect; a reconnect never restarts them.
     await tx.subscription.updateMany({ where: { orgId, activeUseStartedAt: null }, data: { activeUseStartedAt: new Date() } });
     if (existing) {
@@ -123,12 +132,8 @@ export async function connectGraphAccount(
         },
       });
     }
-    const org = await tx.organization.findUnique({ where: { id: orgId }, select: { tier: true } });
-    if (!org) throw new DomainError("org_not_found", 404);
-    const cap = org.tier === "roster" ? 5 : 1;
-    // An account that moved to another workspace no longer takes a place on this plan.
-    const accountCount = await tx.igAccount.count({ where: { orgId, platform: "instagram", NOT: { igUserId: { contains: RELEASED_MARK } } } });
-    if (accountCount >= cap) throw new DomainError(`ig_account_limit:${cap}`, 409);
+    // Disconnected ones count here: an inbox already belongs to one of them.
+    const isFirst = (await tx.igAccount.count({ where: { orgId, platform: "instagram", NOT: { igUserId: { contains: RELEASED_MARK } } } })) === 0;
     const account = await tx.igAccount.create({
       data: {
         orgId,
@@ -152,7 +157,7 @@ export async function connectGraphAccount(
     // A creator who started with Gmail: their inbox joins the first Instagram account, so it stays one creator,
     // and what they recorded on the inbox (deals, Revenue, offers, ignored senders) moves with it. Voice consent
     // does not: it was given for Gmail replies, so Instagram asks again.
-    if (accountCount === 0) {
+    if (isFirst) {
       const inboxes = (await tx.igAccount.findMany({ where: { orgId, platform: "email", ownerAccountId: null }, select: { id: true } })).map((inbox) => inbox.id);
       if (inboxes.length) {
         const moved = { where: { orgId, igAccountId: { in: inboxes } }, data: { igAccountId: account.id } };
@@ -169,7 +174,7 @@ export async function connectGraphAccount(
 
 /**
  * The creator account a new email inbox belongs to: the given Instagram
- * account, else the org's only one. Roster workspaces have several creators,
+ * account, else the org's one in use. Roster workspaces have several creators,
  * so they must say which. Null when a solo workspace has no Instagram yet:
  * a creator starting with Gmail, whose inbox is then their creator account.
  */
@@ -177,11 +182,13 @@ export async function resolveInboxOwner(orgId: OrgId, igAccountId?: string) {
   const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { tier: true } });
   if (!org) throw new DomainError("org_not_found", 404);
   if (!igAccountId && org.tier === "roster") throw new DomainError("ig_account_required", 400);
-  const owner = await prisma.igAccount.findFirst({
+  const accounts = await prisma.igAccount.findMany({
     where: { orgId, platform: "instagram", ...(igAccountId ? { id: igAccountId } : {}) },
     orderBy: [{ connectedAt: "asc" }, { id: "asc" }],
-    select: { id: true, handle: true },
+    select: { id: true, handle: true, status: true },
   });
+  const found = accounts.find((account) => account.status !== "disconnected") ?? accounts[0];
+  const owner = found ? { id: found.id, handle: found.handle } : null;
   if (!owner && igAccountId) throw new DomainError("ig_account_not_in_org", 404);
   return owner ?? null;
 }

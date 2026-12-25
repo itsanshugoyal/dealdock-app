@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { featureFlags } from "@dealdock/core";
-import { currencyForTimeZone, flowSteps, pilotInviteHelp, progressIndex, friendlyConnectError, nextStep, progressSteps, shouldRedirectToSetup, stepFromQuery, type FlowContext, type Step } from "../src/lib/onboarding-flow";
+import { connectedCreator, currencyForTimeZone, flowSteps, pilotInviteHelp, progressIndex, friendlyConnectError, nextStep, progressSteps, shouldRedirectToSetup, stepFromQuery, type FlowContext, type Step } from "../src/lib/onboarding-flow";
 import { demoStore } from "../src/lib/demo-store";
 import { ApiStore } from "../src/lib/api-store";
 
@@ -41,6 +41,15 @@ describe("onboarding steps", () => {
     expect(stepFromQuery("region", false)).toBe("welcome");
     expect(stepFromQuery("done", false)).toBe("done");
     expect(flowSteps({ connected: true })).not.toContain("email");
+  });
+});
+
+describe("the account the connect step shows as connected", () => {
+  const account = (id: string, status: "active" | "disconnected" | "token_expired", over: { platform?: "instagram" | "email"; ownerAccountId?: string | null } = {}) => ({ id, status, platform: "instagram" as const, ownerAccountId: null, ...over });
+  it("is the one in use, and none when every account was disconnected", () => {
+    expect(connectedCreator([account("old", "disconnected"), account("new", "active")])?.id).toBe("new");
+    expect(connectedCreator([account("expired", "token_expired")])?.id).toBe("expired");
+    expect(connectedCreator([account("old", "disconnected"), account("mail", "active", { platform: "email" })])).toBeNull();
   });
 });
 

@@ -636,7 +636,7 @@ class DemoStore implements AppStoreApi {
       locale: state.money.locale ?? "en-IN",
       timezone: state.settings.timezone,
       businessContext: state.businessContext,
-      igAccounts: state.settings.accounts.map((account) => ({ id: account.id, handle: account.handle, platform: "instagram" as const, ownerAccountId: null, voice: { enabled: true, consentedAt: state.consent[account.id]?.consentedAt ?? null, revokedAt: state.consent[account.id]?.revokedAt ?? null } })),
+      igAccounts: state.settings.accounts.map((account) => ({ id: account.id, handle: account.handle, platform: "instagram" as const, status: account.status, ownerAccountId: null, voice: { enabled: true, consentedAt: state.consent[account.id]?.consentedAt ?? null, revokedAt: state.consent[account.id]?.revokedAt ?? null } })),
       voiceConsent: state.settings.voiceConsent,
       complete: state.onboarded,
     };
