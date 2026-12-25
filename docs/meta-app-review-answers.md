@@ -7,9 +7,9 @@ For the DealDock app (ID 1507632491179829), use case Instagram API, Unified Logi
 
 ## State of the form (25 December)
 
-Saved in Meta's form: the three permission texts and their agreements, the service providers, the responsible entity (DealDock, India), "No" to national security requests, "None of the above" for policies on authority requests (DealDock has no written policy), the website platform (https://app.dealdock.io/), the reviewer steps, "Yes" to Facebook Login, and one video for each permission. All five sections are ticked, and the owner has entered the reviewer's password. **Nothing is submitted.**
+Saved in Meta's form: the three permission texts and their agreements, the service providers, the responsible entity (DealDock, India), "No" to national security requests, "None of the above" for policies on authority requests (DealDock has no written policy), the website platform (https://app.dealdock.io/), the reviewer steps, "Yes" to Facebook Login, and one video for each permission. All five sections are ticked, and the owner has entered the reviewer's password. **The owner submitted it on 25 December 2026; Meta shows "Review in progress"** and says most submissions are reviewed within 20 days (about 14 January 2027).
 
-Left for the owner: **Submit for review.** Don't change the reviewer's password until Meta decides.
+Until Meta decides, keep the reviewer's path working: don't change the reviewer's password, disconnect @dealdock.io from DealDock Review, remove the keyword PRICE, or change the Meta app's settings. If the reviewer disconnects @dealdock.io, connect it again.
 
 Done on 25 December:
 
@@ -137,7 +137,6 @@ Not listed: **Vercel** (serves the web app's code; Instagram data goes from the 
 ## Only the owner can answer
 
 - **Database encryption at rest:** not confirmed for Railway's Postgres. Say only that tokens are encrypted by the application, unless Railway confirms the rest.
-- **Submit for review.**
 
 ## Screencast script (under 3 minutes, one take)
 
