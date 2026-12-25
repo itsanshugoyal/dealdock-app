@@ -1,4 +1,4 @@
-import type { DraftContextSummary } from "@dealdock/core";
+import type { DraftContextSummary, DraftDto, SharedContent } from "@dealdock/core";
 import { aboutSection } from "./about-you";
 
 /**
@@ -39,18 +39,37 @@ function drawsOn(body: string, offer: string): boolean {
   return words(offer).some((word) => !NOT_NAMES.has(word) && said.has(word));
 }
 
+/** They wrote again after the message this draft answers: Docky's next one is still coming, or that message didn't need one. */
+export function draftIsBehind(draft: Pick<DraftDto, "replyToMessageId"> | null | undefined, messages: ReadonlyArray<{ id: string; direction: "inbound" | "outbound" }>): boolean {
+  const answered = draft?.replyToMessageId ? messages.findIndex((message) => message.id === draft.replyToMessageId) : -1;
+  return answered >= 0 && messages.slice(answered + 1).some((message) => message.direction === "inbound");
+}
+
+/** The message this draft answers was unsent. */
+export function draftAnswersUnsent(draft: Pick<DraftDto, "replyToMessageId"> | null | undefined, messages: ReadonlyArray<{ id: string; shared?: SharedContent }>): boolean {
+  return Boolean(draft?.replyToMessageId && messages.find((message) => message.id === draft.replyToMessageId)?.shared?.unsent);
+}
+
 export function draftNotes(
   context: DraftContextSummary | null | undefined,
   body: string,
-  { rateCardUrl = null, igAccountId = null, aboutYou = false, keptRule = null }: {
+  { rateCardUrl = null, igAccountId = null, aboutYou = false, keptRule = null, behind = false, unsent = false }: {
     rateCardUrl?: string | null;
     igAccountId?: string | null;
     aboutYou?: boolean;
     /** The rule the composer's header already names ("Kept your rule: …"): not counted again; the rest count as "more". */
     keptRule?: string | null;
+    /** The draft answers an older message (draftIsBehind): said first. */
+    behind?: boolean;
+    /** The message it answers was unsent (draftAnswersUnsent): said first. */
+    unsent?: boolean;
   } = {},
 ): DraftNote[] {
-  if (!context) return [];
+  const first: DraftNote[] = [
+    ...(unsent ? [{ tone: "check" as const, text: "They unsent the message this answers. Check you still want to reply" }] : []),
+    ...(behind ? [{ tone: "check" as const, text: "They wrote again after this draft. Check it still fits" }] : []),
+  ];
+  if (!context) return first;
   const scope = igAccountId ? `?account=${encodeURIComponent(igAccountId)}` : "";
   const gaps: DraftNote[] = context.missingFacts.map((fact) => {
     const clean = fact.trim().replace(/[.\s]+$/, "");
@@ -80,5 +99,5 @@ export function draftNotes(
   const rules = keptRule ? context.rules.filter((rule) => plain(rule.text) !== plain(keptRule)).length : context.rules.length;
   if (rules > 0) used.push({ tone: "used", text: `${rules}${keptRule ? " more" : ""} ${rules === 1 ? "rule" : "rules"} from Your voice` });
   if (context.exemplars.length) used.push({ tone: "used", text: `Written like ${context.exemplars.length} of your past replies` });
-  return [...gaps, ...used.slice(0, MAX_USED)];
+  return [...first, ...gaps, ...used.slice(0, MAX_USED)];
 }

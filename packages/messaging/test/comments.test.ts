@@ -168,3 +168,50 @@ describe("comment permission and webhook field", () => {
     await expect(subscribeToInstagramWebhooks({ fetchImpl: fetch.impl }, "IGQVJ-token", CREATOR, [])).rejects.toThrow("invalid");
   });
 });
+
+describe("comments read from the creator's posts", () => {
+  const comment = (overrides: Record<string, unknown> = {}) => ({ id: "c1", text: " PRICE? ", timestamp: "2026-11-07T09:30:00+0000", from: { id: "232", username: "fan.one" }, ...overrides });
+  const media = (comments: unknown[], overrides: Record<string, unknown> = {}) => ({ id: "111", media_product_type: "REELS", comments: { data: comments }, ...overrides });
+
+  it("reads the recent posts and their comments in one call, in the webhook's shape", async () => {
+    const fetch = fakeFetch(() => ({ body: { data: [media([comment()]), { id: "222", media_product_type: "FEED" }] } }));
+    const adapter = new InstagramGraphAdapter({ fetchImpl: fetch.impl, now: () => NOW });
+    expect(await adapter.listRecentComments(ACCOUNT)).toEqual([{
+      accountPlatformUserId: CREATOR,
+      commentId: "c1",
+      mediaId: "111",
+      mediaProductType: "REELS",
+      commenterId: "232",
+      commenterHandle: "fan.one",
+      text: "PRICE?",
+      commentedAt: new Date("2026-11-07T09:30:00Z"),
+    }]);
+    expect(fetch.calls).toHaveLength(1);
+    const url = new URL(fetch.calls[0]!.url);
+    expect(url.origin + url.pathname).toBe(`https://graph.instagram.com/v25.0/${CREATOR}/media`);
+    expect(url.searchParams.get("fields")).toBe("id,media_product_type,comments.limit(50){id,text,timestamp,from}");
+    expect(url.searchParams.get("limit")).toBe("10");
+  });
+
+  it("leaves out the creator's own comments, ones without text, a commenter or a real time, and bad ids", async () => {
+    const fetch = fakeFetch(() => ({ body: { data: [
+      media([
+        comment({ id: "own", from: { id: CREATOR, username: "demo.creator" } }),
+        comment({ id: "sticker", text: undefined }),
+        comment({ id: "nobody", from: undefined }),
+        comment({ id: "timeless", timestamp: "soon" }),
+        comment({ id: "../me" }),
+        null,
+        comment({ id: "kept" }),
+      ]),
+      media([comment({ id: "bad-media" })], { id: "../111" }),
+    ] } }));
+    const adapter = new InstagramGraphAdapter({ fetchImpl: fetch.impl, now: () => NOW });
+    expect((await adapter.listRecentComments(ACCOUNT)).map((item) => item.commentId)).toEqual(["kept"]);
+  });
+
+  it("maps an expired token like every other read", async () => {
+    const adapter = new InstagramGraphAdapter({ fetchImpl: fakeFetch(() => ({ status: 400, body: { error: { code: 190, message: "expired" } } })).impl });
+    await expect(adapter.listRecentComments(ACCOUNT)).rejects.toBeInstanceOf(TokenExpiredError);
+  });
+});

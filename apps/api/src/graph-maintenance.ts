@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { QUEUES, type IngestionJob } from "@dealdock/core";
 import { adoptParticipantHandles, asOrgId, getConnectedAccount, listActiveGraphAccounts, markLeakScanCompleted, markTokenExpired, updateBackfillCheckpoint, enqueueIngestionOutbox, saveRefreshedGraphToken } from "@dealdock/db";
 import { MockInstagramAdapter, TokenExpiredError, ingestionContent, ingestionDedupeKey, refreshLongLivedToken, type RemoteMessage, type RemoteThread } from "@dealdock/messaging";
+import { syncKeywordComments } from "./comment-sync";
 import { getGraphAdapter } from "./graph";
 import { isUnifiedLoginEnabled } from "./feature-flags";
 import { bullmqOptions } from "./queues";
@@ -15,9 +16,12 @@ const LEAK_SCAN_WINDOW_MS = 30 * 864e5;
 const BACKFILL_OVERLAP_MS = 5 * 60_000;
 /**
  * Meta sends no webhooks while its app is in Development mode, so this sweep is how DMs arrive then: two
- * minutes keeps them close to live. A quiet run costs one listing call of an account's 180 an hour.
+ * minutes keeps them close to live. A quiet run costs one listing call of an account's 180 an hour, and one
+ * more for a creator with comment keywords.
  */
 const BACKFILL_EVERY_MINUTES = 2;
+/** The scan is the only read of the last 30 days (the sync looks back a day), so one slow answer from Meta mustn't end it. */
+const LEAK_SCAN_ATTEMPTS = 3;
 
 let graphQueue: Queue | undefined;
 export async function scheduleLeakScan(orgId: string, igAccountId: string) {
@@ -28,9 +32,21 @@ export async function scheduleLeakScan(orgId: string, igAccountId: string) {
   const previous = await graphQueue.getJob(jobId);
   if (previous && (await previous.isFailed())) await previous.remove();
   await graphQueue.add("leak-scan", { orgId, igAccountId }, {
-    jobId,
+    jobId, attempts: LEAK_SCAN_ATTEMPTS, backoff: { type: "exponential", delay: 5_000 },
     removeOnComplete: true, removeOnFail: { age: 3600 },
   });
+}
+
+/** Runs one try of the scan. The reveal settles when a try works or the last one fails, on whatever was found, rather than staying "running". */
+export async function settleLeakScan<T>(job: { attemptsMade: number; attempts: number }, scan: () => Promise<T>, settle: () => Promise<unknown>): Promise<T> {
+  try {
+    const result = await scan();
+    await settle();
+    return result;
+  } catch (error) {
+    if (job.attemptsMade + 1 >= job.attempts) await settle();
+    throw error;
+  }
 }
 
 /** API owns all Graph credentials and I/O. Only normalized data reaches workers. */
@@ -99,13 +115,11 @@ export function startGraphMaintenance() {
   const worker = new Worker(QUEUES.backfill, async job => {
     if (job.name === "leak-scan") {
       const orgId = asOrgId(job.data.orgId);
-      let enqueued = 0;
-      try {
-        enqueued = await scanAccountHistory(orgId, job.data.igAccountId, new Date(Date.now() - LEAK_SCAN_WINDOW_MS), "leak_scan");
-      } finally {
-        // Even a failed scan settles the reveal on what it found, rather than leaving it "running".
-        await markLeakScanCompleted(orgId, job.data.igAccountId);
-      }
+      const enqueued = await settleLeakScan(
+        { attemptsMade: job.attemptsMade, attempts: job.opts.attempts ?? 1 },
+        () => scanAccountHistory(orgId, job.data.igAccountId, new Date(Date.now() - LEAK_SCAN_WINDOW_MS), "leak_scan"),
+        () => markLeakScanCompleted(orgId, job.data.igAccountId),
+      );
       // The scanned history (their own replies included) lands through ingestion; re-read the voice once it settles.
       if (enqueued > 0) await scheduleVoiceRefreshAfterScan(orgId, job.data.igAccountId);
       return { enqueued };
@@ -116,6 +130,7 @@ export function startGraphMaintenance() {
       await eachAccount(accounts, async (account) => {
         try {
           await scanAccountHistory(account.orgId, account.igAccountId, new Date((account.lastBackfillAt?.getTime() ?? Date.now() - 864e5) - BACKFILL_OVERLAP_MS), "live");
+          await syncKeywordComments(account);
         } catch (error) {
           if (error instanceof TokenExpiredError) await markTokenExpired(asOrgId(account.orgId), account.igAccountId);
           else throw error;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DraftContextSummary } from "@dealdock/core";
-import { draftNotes } from "../src/lib/draft-notes";
+import { draftAnswersUnsent, draftIsBehind, draftNotes } from "../src/lib/draft-notes";
 
 const empty: DraftContextSummary = { rules: [], exemplars: [], offers: [], lessons: [], missingFacts: [] };
 
@@ -59,5 +59,46 @@ describe("draftNotes", () => {
     expect(draftNotes({ ...empty, rules: [rules[0]!] }, "Hi", { keptRule: kept })).toEqual([]);
     // A kept rule that isn't among the draft's own: every one of them is "more".
     expect(draftNotes({ ...empty, rules: [rules[1]!] }, "Hi", { keptRule: kept }).map((note) => note.text)).toEqual(["1 more rule from Your voice"]);
+  });
+});
+
+describe("draftAnswersUnsent", () => {
+  const messages = [{ id: "m1", shared: { label: "Unsent a message", url: null, unsent: true as const } }, { id: "m2" }];
+  it("is true only when the answered message itself was unsent, and is said first", () => {
+    expect(draftAnswersUnsent({ replyToMessageId: "m1" }, messages)).toBe(true);
+    expect(draftAnswersUnsent({ replyToMessageId: "m2" }, messages)).toBe(false);
+    expect(draftAnswersUnsent({ replyToMessageId: null }, messages)).toBe(false);
+    expect(draftAnswersUnsent(null, messages)).toBe(false);
+    expect(draftNotes(empty, "Hi", { unsent: true })).toEqual([{ tone: "check", text: "They unsent the message this answers. Check you still want to reply" }]);
+  });
+});
+
+describe("draftIsBehind", () => {
+  const messages = [
+    { id: "m1", direction: "inbound" as const },
+    { id: "m2", direction: "outbound" as const },
+    { id: "m3", direction: "inbound" as const },
+  ];
+
+  it("is true once they've written after the message the draft answers", () => {
+    expect(draftIsBehind({ replyToMessageId: "m1" }, messages)).toBe(true);
+    expect(draftIsBehind({ replyToMessageId: "m3" }, messages)).toBe(false);
+  });
+
+  it("doesn't count the creator's own messages", () => {
+    expect(draftIsBehind({ replyToMessageId: "m1" }, messages.slice(0, 2))).toBe(false);
+  });
+
+  it("says nothing when it can't tell: a nudge, an older API, or a message that's gone", () => {
+    expect(draftIsBehind({ replyToMessageId: null }, messages)).toBe(false);
+    expect(draftIsBehind({}, messages)).toBe(false);
+    expect(draftIsBehind({ replyToMessageId: "deleted" }, messages)).toBe(false);
+    expect(draftIsBehind(null, messages)).toBe(false);
+  });
+
+  it("is the first note, with or without a draft context", () => {
+    const behind = { tone: "check", text: "They wrote again after this draft. Check it still fits" };
+    expect(draftNotes(null, "Hi", { behind: true })).toEqual([behind]);
+    expect(draftNotes({ ...empty, missingFacts: ["your usual turnaround"] }, "Hi", { behind: true })[0]).toEqual(behind);
   });
 });

@@ -345,6 +345,7 @@ export async function listActiveGraphAccounts(provider: "instagram_graph" | "gma
     orgId: a.orgId,
     igUserId: a.igUserId,
     handle: a.handle,
+    commentKeywords: a.commentKeywords,
     lastBackfillAt: a.checkpoint?.lastBackfillAt ?? null,
   }));
 }

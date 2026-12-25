@@ -540,3 +540,13 @@ describe("getUserProfile", () => {
     await expect(adapter.getUserProfile(ACCOUNT, "123456")).rejects.toBeInstanceOf(TokenExpiredError);
   });
 });
+
+describe("an unsent message's webhook", () => {
+  const parse = (message: Record<string, unknown>) => new InstagramGraphAdapter({ appSecret: "s" }).parseWebhook({
+    object: "instagram", entry: [{ id: "178", messaging: [{ sender: { id: "u1" }, recipient: { id: "178" }, timestamp: 1, message }] }],
+  });
+  it("is marked, so nobody stores it as an empty message", () => {
+    expect(parse({ mid: "m1", is_deleted: true })[0]!.message).toMatchObject({ platformMessageId: "m1", unsent: true });
+    expect(parse({ mid: "m1", text: "hi" })[0]!.message).not.toHaveProperty("unsent");
+  });
+});

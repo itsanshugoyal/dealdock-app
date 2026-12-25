@@ -103,3 +103,13 @@ describe("GET /threads/:id dealRead", () => {
     expect((await get()).json().dealRead).toBeNull();
   });
 });
+
+describe("GET /threads/:id currentDraft", () => {
+  it("says which message the draft answers, so the web can tell when they've written since", async () => {
+    vi.mocked(db.resolveDraftContext).mockResolvedValue(null);
+    vi.mocked(db.getThreadDetail).mockResolvedValue(detail({
+      currentDraft: { id: "d1", body: "Hi", kind: "reply", status: "ready", version: 1, label: null, instruction: null, chips: [], alternatives: [], chosenAlternative: null, generationContext: null, replyToMessageId: "m_1" },
+    }) as never);
+    expect((await get()).json().currentDraft).toMatchObject({ id: "d1", replyToMessageId: "m_1" });
+  });
+});

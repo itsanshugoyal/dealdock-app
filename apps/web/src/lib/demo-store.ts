@@ -370,6 +370,7 @@ class DemoStore implements AppStoreApi {
       const thread = typeof item.threadId === "string" ? this.thread(item.threadId) : undefined;
       if (!thread || typeof item.text !== "string" || !item.text.trim()) continue;
       const at = Date.now();
+      const answered = thread.messages.filter((message) => message.direction === "inbound").at(-1)?.id ?? null;
       thread.messages.push({ id: `${thread.id}-in-${at}`, direction: "inbound", text: item.text, sentAt: at, contentType: "text", origin: null, audio: null });
       thread.state = "open";
       thread.waitingSince = null;
@@ -379,7 +380,9 @@ class DemoStore implements AppStoreApi {
       thread.preview = item.text;
       thread.previewOutbound = false;
       thread.messageCount = thread.messages.length;
-      if (item.draft && thread.draft) thread.draft = { ...thread.draft, id: `${thread.draft.id}-${at}`, body: item.draft, version: thread.draft.version + 1, alternatives: [], chosenAlternative: null };
+      if (item.draft && thread.draft) thread.draft = { ...thread.draft, id: `${thread.draft.id}-${at}`, body: item.draft, version: thread.draft.version + 1, alternatives: [], chosenAlternative: null, replyToMessageId: `${thread.id}-in-${at}` };
+      // Until Docky writes the next one, the reply on screen still answers what they said before.
+      else if (thread.draft && !thread.draft.replyToMessageId) thread.draft = { ...thread.draft, replyToMessageId: answered };
       changed = true;
     }
     if (changed) this.emit();

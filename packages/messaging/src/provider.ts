@@ -1,4 +1,5 @@
 import type { DeliverableMetrics, MessageDirection, MessageSource, RawInstagramProfile, RecentPost } from "@dealdock/core";
+import type { InboundComment } from "./instagram/comments";
 
 /**
  * MessagingProvider — the single seam between DealDock and any DM platform.
@@ -48,6 +49,8 @@ export interface RemoteMessage {
   media?: { kind: string; url: string | null };
   /** Where the conversation came from when the payload says so (story reply, reel share, ad/link referral). */
   threadSource?: MessageSource;
+  /** The platform says this message was unsent: erase it (markMessageUnsent); it is never a new message. */
+  unsent?: true;
 }
 
 export interface InboundEvent {
@@ -221,6 +224,15 @@ export interface MessagingProvider {
    * @throws TokenExpiredError / RateBudgetExceededError like other reads.
    */
   listRecentPosts?(account: ConnectedAccount): Promise<RecentPost[]>;
+
+  /**
+   * Other people's newest comments with text on the account's recent posts
+   * (comment leads, flag commentLeads): the same comments the webhook brings,
+   * for when Meta sends no webhook. Needs the comments permission.
+   * Token-bearing read: API process only, within the account's budget.
+   * @throws TokenExpiredError / RateBudgetExceededError like other reads.
+   */
+  listRecentComments?(account: ConnectedAccount): Promise<InboundComment[]>;
 }
 
 /** A post's results as the platform reports them (lifetime totals); null where it returned no number. */

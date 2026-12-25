@@ -1,16 +1,18 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { IngestionJob, matchCommentKeyword } from "@dealdock/core";
+import { IngestionJob } from "@dealdock/core";
 import {
-  COMMENT_LEAD_OUTBOX_KIND,
+  asOrgId,
   findAccountByPlatformUserId,
   findCommentLeadAccount,
+  markMessageUnsent,
   markWebhookProcessed,
   recordWebhookIngress,
   type IngestionOutboxInput,
 } from "@dealdock/db";
 import { ingestionContent, ingestionDedupeKey, parseCommentWebhook } from "@dealdock/messaging";
+import { commentLeadEvent } from "../comment-sync";
 import { captureRawBody, rawBodyOf } from "../raw-body";
 import { getGraphAdapter } from "../graph";
 import { isCommentLeadsEnabled } from "../feature-flags";
@@ -96,6 +98,11 @@ export async function webhookRoutes(app: FastifyInstance) {
       for (const event of events) {
         const account = await findAccountByPlatformUserId(event.accountPlatformUserId);
         if (!account) continue; // not one of ours (or disconnected) — ack and drop
+        if (event.message.unsent) {
+          const igMessageId = event.message.platformMessageId;
+          await markMessageUnsent(asOrgId(account.orgId), { igAccountId: account.id, igMessageId, dedupeKey: ingestionDedupeKey(account.id, igMessageId) });
+          continue;
+        }
 
         normalized.push({
           orgId: account.orgId,
@@ -136,34 +143,14 @@ export async function webhookRoutes(app: FastifyInstance) {
   );
 }
 
-/**
- * The outbox events for keyword comments: a comment by someone other than
- * the creator, on the creator's media, that uses one of their keywords. Any
- * other comment is dropped here, before anything about it is stored.
- */
+/** The outbox events for a webhook's keyword comments; every other comment is dropped here, unstored. */
 async function commentLeadEvents(body: unknown): Promise<IngestionOutboxInput[]> {
   const leads: IngestionOutboxInput[] = [];
   for (const comment of parseCommentWebhook(body)) {
     const account = await findCommentLeadAccount(comment.accountPlatformUserId);
     if (!account) continue; // not one of ours (or disconnected): ack and drop
-    if (comment.commenterId === account.igUserId || comment.commenterHandle.toLowerCase() === account.handle.toLowerCase()) continue;
-    const keyword = matchCommentKeyword(comment.text, account.commentKeywords);
-    if (!keyword) continue;
-    leads.push({
-      orgId: account.orgId as never,
-      kind: COMMENT_LEAD_OUTBOX_KIND,
-      dedupeKey: `instagram:comment:${account.id}:${comment.commentId}`,
-      payload: {
-        igAccountId: account.id,
-        commentId: comment.commentId,
-        mediaId: comment.mediaId,
-        commenterIgId: comment.commenterId,
-        commenterHandle: comment.commenterHandle,
-        text: comment.text,
-        keyword,
-        commentedAt: comment.commentedAt.toISOString(),
-      },
-    });
+    const event = commentLeadEvent({ ...account, igAccountId: account.id }, comment);
+    if (event) leads.push(event);
   }
   return leads;
 }

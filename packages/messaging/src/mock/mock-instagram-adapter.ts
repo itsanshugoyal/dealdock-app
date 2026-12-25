@@ -1,5 +1,6 @@
 import { postShortcode } from "../provider";
 import type { RawInstagramProfile, RecentPost } from "@dealdock/core";
+import type { InboundComment } from "../instagram/comments";
 import type {
   ConnectedAccount,
   InboundEvent,
@@ -161,6 +162,11 @@ export class MockInstagramAdapter implements MessagingProvider {
       { mediaId: "17900000000000001", permalink: "https://www.instagram.com/reel/MOCKREEL01/", caption: "#ad Race day with @punerunexpo! Use DIYA15 for 15% off #RunPune", postedAt: new Date(now - 3 * 3_600_000).toISOString(), mediaType: "VIDEO", productType: "REELS" },
       { mediaId: "17900000000000002", permalink: "https://www.instagram.com/p/MOCKPOST02/", caption: "Sunday long run, done.", postedAt: new Date(now - 2 * 86_400_000).toISOString(), mediaType: "IMAGE", productType: "FEED" },
     ];
+  }
+
+  /** None: demo comment leads arrive through the webhook route. */
+  async listRecentComments(_account: ConnectedAccount): Promise<InboundComment[]> {
+    return [];
   }
 
   private receipt(kind: "sent" | "audio" | "file" | "private", target: SendTarget): SendReceipt {

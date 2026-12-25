@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+import { UNSENT_CONTENT } from "@dealdock/core";
 import { withOutboxTrace } from "../outbox-trace";
 import { channelOf } from "./deals";
 import { prisma } from "../client";
@@ -203,6 +205,37 @@ export async function upsertInboundMessage(orgId: OrgId, input: InboundMessageIn
   });
 }
 
+/**
+ * Someone unsent a message on Instagram: erase what it said everywhere DealDock
+ * kept it (the message, a voice note's audio and transcript, Docky's read of
+ * it, the queued copy the worker may not have stored yet), and keep its place
+ * in the conversation as "Unsent a message". False when it was never stored.
+ */
+export async function markMessageUnsent(orgId: OrgId, input: { igAccountId: string; igMessageId: string; dedupeKey: string }): Promise<boolean> {
+  const erased = { text: "", contentType: "attachment", raw: UNSENT_CONTENT } as const;
+  return prisma.$transaction(async (tx) => {
+    // The queued copy first: a worker that hasn't stored it yet then stores it already erased.
+    const queued = await tx.outboxEvent.findFirst({ where: { orgId, kind: "ingestion", dedupeKey: input.dedupeKey }, select: { id: true, payload: true } });
+    if (queued) {
+      const { mediaUrl: _url, mediaKind: _kind, ...payload } = queued.payload as Record<string, unknown>;
+      await tx.outboxEvent.update({ where: { id: queued.id }, data: { payload: { ...payload, ...erased } as never } });
+    }
+    const message = await tx.message.findFirst({
+      where: { orgId, igMessageId: input.igMessageId, thread: { igAccountId: input.igAccountId } },
+      select: { id: true, audioAssetId: true },
+    });
+    if (!message) return Boolean(queued);
+    await tx.message.update({
+      where: { id: message.id },
+      data: { ...erased, audioAssetId: null, transcript: null, transcriptLanguage: null, mediaStatus: null, durationMs: null },
+    });
+    if (message.audioAssetId) await tx.audioAsset.deleteMany({ where: { id: message.audioAssetId, orgId } });
+    // Its label stays, so the conversation keeps its place in the inbox.
+    await tx.classification.updateMany({ where: { orgId, messageId: message.id }, data: { rationale: null, dealRead: Prisma.DbNull } });
+    return true;
+  });
+}
+
 /** Durable classification hand-off for legacy/manual producers. */
 export async function enqueueClassificationOutbox(
   orgId: OrgId,
@@ -342,7 +375,7 @@ export async function recordWebhookIngress(
 export async function enqueueIngestionOutbox(orgId: OrgId, input: Omit<IngestionOutboxInput, "orgId">) {
   return prisma.outboxEvent.upsert({
     where: { dedupeKey: input.dedupeKey },
-    create: { orgId, kind: "ingestion", dedupeKey: input.dedupeKey, payload: withOutboxTrace(input.payload as object) as never },
+    create: { orgId, kind: input.kind ?? "ingestion", dedupeKey: input.dedupeKey, payload: withOutboxTrace(input.payload as object) as never },
     update: {},
     select: { id: true, dedupeKey: true },
   });

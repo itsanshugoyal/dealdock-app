@@ -17,6 +17,8 @@ export interface DraftRecord {
   generationContext: unknown;
   /** An invoice cover note's invoice (its PDF goes with the send). */
   invoiceId?: string | null;
+  /** The inbound message the draft was written for. */
+  replyToMessageId?: string | null;
 }
 
 /** The deal a purpose draft was written for, as the drafting route stored it. */
@@ -48,5 +50,6 @@ export function toDraftDto(draft: DraftRecord, context: DraftContextSummary | nu
     purpose: purposeOf(draft.generationContext),
     dealId: dealIdOf(draft.generationContext),
     invoiceId: draft.invoiceId ?? null,
+    replyToMessageId: draft.replyToMessageId ?? null,
   };
 }

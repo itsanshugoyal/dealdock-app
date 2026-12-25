@@ -253,6 +253,8 @@ export interface DraftDto {
   invoiceId?: string | null;
   /** The deal a purpose draft is for (a renewal pitch's paid deal included). */
   dealId?: string | null;
+  /** The message a reply answers: they may have written again since. Null for a nudge. */
+  replyToMessageId?: string | null;
 }
 
 export interface DealSignal {

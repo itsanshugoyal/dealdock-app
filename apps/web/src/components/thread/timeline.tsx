@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Archive, CheckCheck, CircleX, FileText, Handshake, Hourglass, Image as ImageIcon, Mail, ShieldAlert } from "lucide-react";
+import { Archive, Ban, CheckCheck, CircleX, FileText, Handshake, Hourglass, Image as ImageIcon, Mail, ShieldAlert } from "lucide-react";
 import { formatMoneyExact, type DealDto, type ExclusivityNote } from "@dealdock/core";
 import { dealTypeText } from "../../lib/format";
 import { systemLines } from "../../lib/inbox-rules";
@@ -87,11 +87,12 @@ export function MessageBubble({ message, locale, timezone, lead = null }: { mess
   );
 }
 
-/** A reel, photo or story someone sent: named in words, since only Instagram shows it. */
+/** A reel, photo or story someone sent, or a message they unsent: named in words. */
 export function SharedNote({ shared, inbound = true }: { shared: NonNullable<DemoMessage["shared"]>; inbound?: boolean }) {
+  const Icon = shared.unsent ? Ban : ImageIcon;
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-message">
-      <span className="inline-flex items-center gap-2"><ImageIcon aria-hidden size={16} className={cx("shrink-0", inbound ? "text-ink-3" : "text-on-primary/70")} />{shared.label}</span>
+      <span className="inline-flex items-center gap-2"><Icon aria-hidden size={16} className={cx("shrink-0", inbound ? "text-ink-3" : "text-on-primary/70")} />{shared.label}</span>
       {shared.url && <a href={shared.url} target="_blank" rel="noopener noreferrer" className={cx("rounded text-[13.5px] font-medium underline underline-offset-2", inbound ? "text-ink-2 hover:text-ink" : "text-on-primary/80")}>Open on Instagram</a>}
     </p>
   );
