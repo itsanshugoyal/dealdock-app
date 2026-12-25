@@ -432,7 +432,7 @@ The options and trade-offs are in [pending.md](../pending.md#gmail-extras). My r
 1. **I** add insights to the login configuration if needed and write the use descriptions.
 2. You record a short screencast: a comment on a post becoming a lead and a reply you approve, plus the results screen.
 3. Request **Advanced Access** for `instagram_manage_comments` and `instagram_manage_insights` the same way as item 10D.
-4. On approval I turn on `META_COMMENTS_ENABLED` and `META_INSIGHTS_ENABLED`.
+4. On approval I turn on `META_INSIGHTS_ENABLED` (`META_COMMENTS_ENABLED` has been on since 25 December, for the first review).
 
 ---
 

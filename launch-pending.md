@@ -9,8 +9,8 @@ Only what blocks launch. Launch is the private pilot first: Instagram DMs and Gm
 3. **Razorpay live (A8).** The dashboard settings are done (see below). Left: one real ₹4,000 charge and refund; no plan has a subscription yet.
 4. **Push notifications** on a real iPhone and a real Android phone.
 5. **Export and deletion drill:** one account export (Settings → Your data → Download everything) and one account deletion, checked after its 7 days.
-6. **Blind 50-draft review.** Both founders blind-score 50 real drafts from the production model (OpenAI `gpt-6-luna` at high effort, Groq fallback). At least 70% rated A or B, scores recorded.
-7. **Marketing site:** the privacy policy now names Sentry and PostHog (live 25 December). Left: take Groq out of it once the fallback is off in production.
+6. **Blind 50-draft review.** Both founders blind-score 50 real drafts from the production model (OpenAI `gpt-6-luna` at high effort). At least 70% rated A or B, scores recorded.
+7. **Marketing site:** the privacy policy now names Sentry and PostHog (live 25 December). Left: merge the branch `legal/openai-only` in the website repo, which takes Groq out of it (production stopped using Groq on 25 December).
 
 ## 2. Gmail
 
@@ -35,15 +35,13 @@ The site sells "Instagram DMs and Gmail in one inbox" on every plan, but product
 
 ## 4. Public signup: Meta App Review (start now, takes weeks)
 
-Business Verification is approved (7 Dec). Until App Review passes, only accounts with a role on the app can connect (Instagram Testers, cap 500). On 25 December: Tech Provider accepted; `ads_management`, `ads_read` and `instagram_content_publish` removed; the submission draft holds the permission texts, service providers and reviewer steps. Not submitted. What's left, in order, is at the top of [docs/meta-app-review-answers.md](docs/meta-app-review-answers.md).
+Business Verification is approved (7 Dec). Until App Review passes, only accounts with a role on the app can connect (Instagram Testers, cap 500). On 25 December: Tech Provider accepted; `ads_management`, `ads_read` and `instagram_content_publish` removed; the submission draft is complete except the reviewer's password. Not submitted. The state of the form is at the top of [docs/meta-app-review-answers.md](docs/meta-app-review-answers.md).
 
-0. **Before recording:** the comment reader and unsent messages went to `main` on 25 December; once they are deployed, turn on `META_COMMENTS_ENABLED`, and take the Groq fallback (`AI_FALLBACK_PROVIDER`) out of production, since the form doesn't list Groq.
-1. **Screencasts, one per permission:** under 3 minutes each, English captions. Connect @dealdock.io (on Meta's screen, choose the Deal Dock Facebook account), DM arrives, edit the draft, Approve & Send, reply in Instagram, disconnect. Say on camera that nothing sends automatically.
-2. **Reviewer access:** the login and its workspace exist, and Clerk's "App review account" is on for it (25 December). @dealdock.io is connected there. The login works in a private window with only the password (25 December). Left: save the keyword PRICE once comments are on. Steps: [the review answers](docs/meta-app-review-answers.md#state-of-the-form-25-december).
-3. **Submit** (the owner presses it). The agreements are ticked and the legal questions answered. The draft asks for `instagram_basic`, `instagram_manage_messages` and `instagram_manage_comments`. Insights go in a second round.
-4. **Access Verification (Tech Provider)** questionnaire. Subprocessors as in [docs/meta-app-review.md](docs/meta-app-review.md) §4 and the privacy policy: for Meta data these are OpenAI, Railway and Doppler.
-5. **A7b, after the screencast:** remove DealDock from the tester's Instagram and request deletion. The account shows as disconnected and the status page reads "deleted". Reconnect afterwards.
-6. **On approval:** set `META_ADVANCED_ACCESS_ENABLED="true"` in production, so onboarding drops the tester step.
+1. **Password (the owner):** type it after "Password:" in the test credentials box of [the form](docs/meta-app-review-answers.md#state-of-the-form-25-december), then select Next.
+2. **Submit** (the owner presses it). The agreements are ticked and the legal questions answered. The draft asks for `instagram_basic`, `instagram_manage_messages` and `instagram_manage_comments`. Insights go in a second round.
+3. **Access Verification (Tech Provider)** questionnaire. Subprocessors as in [docs/meta-app-review.md](docs/meta-app-review.md) §4 and the privacy policy: for Meta data these are OpenAI, Railway and Doppler.
+4. **A7b, after the decision:** remove DealDock from the tester's Instagram and request deletion. The account shows as disconnected and the status page reads "deleted". Reconnect afterwards.
+5. **On approval:** set `META_ADVANCED_ACCESS_ENABLED="true"` in production, so onboarding drops the tester step.
 
 ## 5. While the pilot runs
 

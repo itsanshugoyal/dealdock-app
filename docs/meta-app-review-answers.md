@@ -7,15 +7,20 @@ For the DealDock app (ID 1507632491179829), use case Instagram API, Unified Logi
 
 ## State of the form (25 December)
 
-Saved in Meta's form: the three permission texts and their agreements, the service providers, the responsible entity (DealDock, India), "No" to national security requests, "None of the above" for policies on authority requests (DealDock has no written policy), the website platform (https://app.dealdock.io/), the reviewer steps, and "Yes" to Facebook Login. **Nothing is submitted.**
+Saved in Meta's form: the three permission texts and their agreements, the service providers, the responsible entity (DealDock, India), "No" to national security requests, "None of the above" for policies on authority requests (DealDock has no written policy), the website platform (https://app.dealdock.io/), the reviewer steps, "Yes" to Facebook Login, and one video for each permission. Every section is ticked except Reviewer instructions. **Nothing is submitted.**
 
-Left, in this order:
+Left, both the owner's:
 
-1. **Deploy the code** (on `main` since 25 December): DealDock reads keyword comments from the creator's last 10 posts every two minutes, and shows unsent messages as "Unsent a message". The 30-day scan after connecting is also tried again when Meta is slow: @dealdock.io's scan timed out on 25 December and its older chats were not loaded, which keeps them out of the reviewer's sight. Then turn on `META_COMMENTS_ENABLED` in production (`prd_api`).
-2. **Reviewer login: made on 25 December.** `meta-review@dealdock.io` (an alias of hello@) has its own workspace, DealDock Review. An invite wouldn't do: Solo has one seat, and an invited assistant can't open the comment keywords or disconnect Instagram. In Clerk, "App review account" is on for that one user, so they aren't asked for an emailed code; Device Trust stays on for everyone else. Tried in a private window on 25 December: only the password is asked for.
-3. **Test account: connected on 25 December.** @dealdock.io (the owner's choice) is an Instagram Tester and is connected to DealDock Review with the profile, messages and comments permissions; setup is finished, with sample prices (₹50,000–1,50,000 for a brand deal). Left, after item 1: save the keyword PRICE (Settings shows Comment leads only when `META_COMMENTS_ENABLED` is on) and test a real DM and a real comment. The reviewer can read this account's DMs. For the connect scene of the video, disconnect and reconnect it: on Meta's screen choose the Deal Dock Facebook account. @_luffy_110 can't be connected (private, so not professional), but it can write and comment.
-4. **Videos, one per permission** ([Meta](https://developers.facebook.com/docs/app-review/submission-guide/screen-recordings)).
-5. The test login in the "test credentials" box, the Groq fallback off in production, and Submit: the owner's.
+1. **The password.** In Reviewer instructions, type it after "Password:" in the test credentials box, then select Next. An agent doesn't enter passwords.
+2. **Submit for review.**
+
+Done on 25 December:
+
+- **Code and settings:** deployed. `META_COMMENTS_ENABLED` is on in `prd_api`, and `AI_FALLBACK_PROVIDER` is `openai` in `prd_api` and `prd_worker`, which means no fallback, so Groq gets no messages.
+- **Reviewer login:** `meta-review@dealdock.io` (an alias of hello@) has its own workspace, DealDock Review. An invite wouldn't do: Solo has one seat, and an invited assistant can't open the comment keywords or disconnect Instagram. In Clerk, "App review account" is on for that one user, so they aren't asked for an emailed code; Device Trust stays on for everyone else. Tried in a private window: only the password is asked for.
+- **Test account:** @dealdock.io (the owner's choice) is an Instagram Tester, connected to DealDock Review with the profile, messages and comments permissions, sample prices and the keyword PRICE. The reviewer can read this account's DMs. @_luffy_110 can't be connected (private, so not professional), but it can write and comment.
+- **Real tests from @_luffy_110:** a DM came in, was edited, approved and arrived in Instagram; a PRICE comment came into Inbox → Comments, and its private reply arrived. The app was still unpublished.
+- **Videos** ([Meta's rules](https://developers.facebook.com/docs/app-review/submission-guide/screen-recordings)): profile 1:29, messages 3:11, comments 3:14, with captions and waits marked as sped up. They start with the reviewer already signed in to DealDock, and don't show an unsent message. Meta's [guide for apps used by other businesses](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/app-review/apps-for-other-businesses) asks for both, so a request for another video is possible.
 
 Don't switch the app to Live, and don't change its settings, between Submit and the decision: Meta says settings changes can mean another review. Each permission needs one successful API call in the 30 days before Submit.
 
@@ -47,13 +52,15 @@ Don't switch the app to Live, and don't change its settings, between Submit and 
 > Without this permission DealDock could not show a creator their enquiries or send the replies they approve, which is the whole purpose of the app.
 >
 > In the video: a brand account sends a message, it appears in DealDock, the creator edits the suggested reply and taps "Approve & send", and the reply appears in the same Instagram conversation.
+>
+> Unsent messages: when someone unsends a message in Instagram, Meta tells us through the messages webhook. DealDock then erases what the message said and shows "Unsent a message" in its place. To test it, send @dealdock.io a message, wait until it appears in DealDock, then unsend it in Instagram. This needs Meta's live webhook, which our app does not receive until it is published, so it is not in the video.
 
 ## instagram_manage_comments
 
 **In this round** (the owner's decision, 25 December). What to know:
 
 - Private replies need it ([Meta](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/features/private-replies)), so asking for it is legitimate.
-- Meta sends comment webhooks only to apps that already have Advanced Access ([Meta](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup)), so DealDock also reads comments from the creator's recent posts. **Not tried on a live account yet:** if a comment by someone without a role on the app doesn't show up, comment from an account that has one.
+- Meta sends comment webhooks only to apps that already have Advanced Access ([Meta](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup)), so DealDock also reads comments from the creator's recent posts. Tried on 25 December with the app unpublished: a comment from @_luffy_110 came in and the private reply arrived.
 - Meta describes the permission as reading, updating and deleting comments. Another developer reports a rejection because the video didn't show a comment added, edited and deleted from the app ([their pull request](https://github.com/YATB-Labs/glendy/pull/276); their wording, not Meta's). DealDock only reads and replies privately, so a refusal on this one permission is possible.
 
 > DealDock uses instagram_manage_comments to help a creator answer people who ask about buying in the comments on the creator's own posts.
@@ -89,7 +96,7 @@ This is the text saved in the form.
 > COMMENTS (instagram_manage_comments)
 > 8. In DealDock, open Settings, Connections, Comment leads. The keyword PRICE is already saved.
 > 9. In Instagram, from another account, comment PRICE on any post by @dealdock.io.
-> 10. In DealDock, open Inbox, then Comments. The comment appears with a suggested private reply.
+> 10. In DealDock, open Inbox, then Comments. The comment appears with a suggested private reply. It can take a few minutes. If it isn't there, refresh the page once.
 > 11. Edit the text if you like, then select "Approve & send privately". Instagram allows one private reply for each comment.
 > 12. In Instagram, the reply arrives in the commenter's messages.
 >
@@ -121,7 +128,7 @@ Meta changes the wording of these questions. Match each one to the closest answe
 | Railway Corporation | Hosts the API, worker and database: stored messages, encrypted tokens | Singapore, US |
 | Doppler | Stores the Meta app secret | US |
 
-Not listed: **Vercel** (serves the web app's code; Instagram data goes from the browser straight to the API on Railway), **Groq** (owner's decision: production will use OpenAI only), and **Clerk, Sentry and PostHog** (sign-in, errors and analytics without Instagram data). Railway and Doppler publish no full list of the countries their support staff work from.
+Not listed: **Vercel** (serves the web app's code; Instagram data goes from the browser straight to the API on Railway), **Groq** (owner's decision: production uses OpenAI only), and **Clerk, Sentry and PostHog** (sign-in, errors and analytics without Instagram data). Railway and Doppler publish no full list of the countries their support staff work from.
 
 ## Only the owner can answer
 
