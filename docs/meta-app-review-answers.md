@@ -7,20 +7,18 @@ For the DealDock app (ID 1507632491179829), use case Instagram API, Unified Logi
 
 ## State of the form (25 December)
 
-Saved in Meta's form: the three permission texts and their agreements, the service providers, the responsible entity (DealDock, India), "No" to national security requests, "None of the above" for policies on authority requests (DealDock has no written policy), the website platform (https://app.dealdock.io/), the reviewer steps, "Yes" to Facebook Login, and one video for each permission. Every section is ticked except Reviewer instructions. **Nothing is submitted.**
+Saved in Meta's form: the three permission texts and their agreements, the service providers, the responsible entity (DealDock, India), "No" to national security requests, "None of the above" for policies on authority requests (DealDock has no written policy), the website platform (https://app.dealdock.io/), the reviewer steps, "Yes" to Facebook Login, and one video for each permission. All five sections are ticked, and the owner has entered the reviewer's password. **Nothing is submitted.**
 
-Left, both the owner's:
-
-1. **The password.** In Reviewer instructions, type it after "Password:" in the test credentials box, then select Next. An agent doesn't enter passwords.
-2. **Submit for review.**
+Left for the owner: **Submit for review.** Don't change the reviewer's password until Meta decides.
 
 Done on 25 December:
 
 - **Code and settings:** deployed. `META_COMMENTS_ENABLED` is on in `prd_api`, and `AI_FALLBACK_PROVIDER` is `openai` in `prd_api` and `prd_worker`, which means no fallback, so Groq gets no messages.
 - **Reviewer login:** `meta-review@dealdock.io` (an alias of hello@) has its own workspace, DealDock Review. An invite wouldn't do: Solo has one seat, and an invited assistant can't open the comment keywords or disconnect Instagram. In Clerk, "App review account" is on for that one user, so they aren't asked for an emailed code; Device Trust stays on for everyone else. Tried in a private window: only the password is asked for.
 - **Test account:** @dealdock.io (the owner's choice) is an Instagram Tester, connected to DealDock Review with the profile, messages and comments permissions, sample prices and the keyword PRICE. The reviewer can read this account's DMs. @_luffy_110 can't be connected (private, so not professional), but it can write and comment.
-- **Real tests from @_luffy_110:** a DM came in, was edited, approved and arrived in Instagram; a PRICE comment came into Inbox → Comments, and its private reply arrived. The app was still unpublished.
-- **Videos** ([Meta's rules](https://developers.facebook.com/docs/app-review/submission-guide/screen-recordings)): profile 1:29, messages 3:11, comments 3:14, with captions and waits marked as sped up. They start with the reviewer already signed in to DealDock, and don't show an unsent message. Meta's [guide for apps used by other businesses](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/app-review/apps-for-other-businesses) asks for both, so a request for another video is possible.
+- **Real tests from @_luffy_110:** a DM came in, was edited, approved and arrived in Instagram; a PRICE comment came into Inbox → Comments, and its private reply arrived. An unsent message was erased in DealDock, with the draft that quoted it, about 70 seconds later. @dealdock.io was disconnected and connected again with "Connect another Instagram account", and the next DM arrived. The app was still unpublished.
+- **Videos** ([Meta's rules](https://developers.facebook.com/docs/app-review/submission-guide/screen-recordings)): profile 2:02, messages 5:01, comments 3:48, with captions, no sound, and waits marked as sped up. Each starts signed out and shows the DealDock sign-in, Facebook Login for Business and the permission screen. The messages video also shows an unsent message, which Meta's [guide for apps used by other businesses](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/app-review/apps-for-other-businesses) asks for.
+- **A reviewer can connect their own account:** disconnecting @dealdock.io frees the place on the Solo plan, and onboarding no longer mentions the pilot invite. Connecting an account with no role on the app is not tested: before approval, that part is up to Meta.
 
 Don't switch the app to Live, and don't change its settings, between Submit and the decision: Meta says settings changes can mean another review. Each permission needs one successful API call in the 30 days before Submit.
 
@@ -53,7 +51,7 @@ Don't switch the app to Live, and don't change its settings, between Submit and 
 >
 > In the video: a brand account sends a message, it appears in DealDock, the creator edits the suggested reply and taps "Approve & send", and the reply appears in the same Instagram conversation.
 >
-> Unsent messages: when someone unsends a message in Instagram, Meta tells us through the messages webhook. DealDock then erases what the message said and shows "Unsent a message" in its place. To test it, send @dealdock.io a message, wait until it appears in DealDock, then unsend it in Instagram. This needs Meta's live webhook, which our app does not receive until it is published, so it is not in the video.
+> Unsent messages: when someone unsends a message in Instagram, DealDock erases what it said, along with any suggested reply written from it, and shows "Unsent a message" in its place. The end of the video shows this. To test it, follow step 8 of the reviewer instructions: send one more message in the same conversation, wait until it appears in DealDock, then unsend it in Instagram. The change shows within about four minutes. Once our app is published, Meta's webhook makes it immediate.
 
 ## instagram_manage_comments
 
@@ -84,24 +82,30 @@ This is the text saved in the form.
 >
 > SIGN IN
 > 1. Go to https://app.dealdock.io and sign in with the test login given in the test credentials field below.
-> 2. Open Settings, then Connections. The Instagram section shows the connected test account, @dealdock.io (instagram_basic). The login flow and permission screen are shown in the screen recordings.
+> 2. Open Settings, then Connections. The Instagram section shows the connected test account, @dealdock.io (instagram_basic). To see Facebook Login for Business yourself, use steps 15 and 16 at the end. It is also in every screen recording.
 >
 > MESSAGES (instagram_manage_messages)
 > 3. In Instagram, from any other account, send @dealdock.io a direct message, for example: "Hi, we'd love one Reel and two Stories for our January launch. What do you charge?"
 > 4. In DealDock, open Inbox. The message appears within about two minutes. If it doesn't, refresh the page once.
-> 5. Open the conversation. The suggested reply is in the box at the bottom. Nothing has been sent yet.
+> 5. Open the conversation. The suggested reply is in the box at the bottom. If it still says "No draft yet", wait a minute or select "Ask Docky for a draft". Nothing has been sent yet.
 > 6. Edit the text if you like, then select "Approve & send".
 > 7. In Instagram, the reply arrives in the same conversation.
+> 8. To test an unsent message, send @dealdock.io one more message in the same conversation and wait until it appears in DealDock. Then unsend it in Instagram. Within about four minutes DealDock erases what it said and shows "Unsent a message".
 >
 > COMMENTS (instagram_manage_comments)
-> 8. In DealDock, open Settings, Connections, Comment leads. The keyword PRICE is already saved.
-> 9. In Instagram, from another account, comment PRICE on any post by @dealdock.io.
-> 10. In DealDock, open Inbox, then Comments. The comment appears with a suggested private reply. It can take a few minutes. If it isn't there, refresh the page once.
-> 11. Edit the text if you like, then select "Approve & send privately". Instagram allows one private reply for each comment.
-> 12. In Instagram, the reply arrives in the commenter's messages.
+> 9. In DealDock, open Settings, Connections, Comment leads. The keyword PRICE is already saved.
+> 10. In Instagram, from another account, comment PRICE on any post by @dealdock.io.
+> 11. In DealDock, open Inbox, then Comments. The comment appears with a suggested private reply. It can take a few minutes. If it isn't there, refresh the page once.
+> 12. Edit the text if you like, then select "Approve & send privately". Instagram allows one private reply for each comment.
+> 13. In Instagram, the reply arrives in the commenter's messages.
 >
-> DISCONNECT (please do this last)
-> 13. In Settings, Connections, select "Disconnect" next to the account. DealDock stops receiving its messages and deletes its access.
+> DISCONNECT AND FACEBOOK LOGIN (please do this last)
+> 14. In Settings, Connections, select "Disconnect" next to the account. DealDock stops receiving its messages and deletes its access.
+> 15. Select "Connect another Instagram account". Facebook Login for Business opens. Log in with your own Facebook account and choose an Instagram professional account you manage.
+> 16. Meta shows the permissions DealDock asks for. Confirm them, and you return to DealDock, which shows your account as connected.
+>
+> ABOUT THE SCREEN RECORDINGS
+> Each recording starts signed out and shows the DealDock sign-in, then Facebook Login for Business and the permission screen. After the sign-in, we used a browser assistant (Claude, by Anthropic) to do the clicking and typing for the recording, so its orange border and the label "Claude is working here" are visible. It is not part of DealDock and creators do not need it. DealDock's own suggested replies use OpenAI.
 
 ## Data handling
 
@@ -151,6 +155,6 @@ Start with @dealdock.io disconnected in DealDock, and Instagram open as the bran
 | 6 | Instagram: the reply is in the conversation | "The approved reply arrives in Instagram." |
 | 7 | DealDock: Settings → Disconnect | "The creator can disconnect at any time." |
 
-Leave unsent messages out of the video: DealDock hears about them only through Meta's webhook, which needs a Live app.
+For unsent messages, send one more message in the same conversation, wait for it in DealDock, unsend it in Instagram, and wait for "Unsent a message" (up to four minutes while the app is unpublished; the webhook needs a Live app).
 
 Don't cut the wait in step 4: say in the caption that it can take up to two minutes.

@@ -35,13 +35,12 @@ The site sells "Instagram DMs and Gmail in one inbox" on every plan, but product
 
 ## 4. Public signup: Meta App Review (start now, takes weeks)
 
-Business Verification is approved (7 Dec). Until App Review passes, only accounts with a role on the app can connect (Instagram Testers, cap 500). On 25 December: Tech Provider accepted; `ads_management`, `ads_read` and `instagram_content_publish` removed; the submission draft is complete except the reviewer's password. Not submitted. The state of the form is at the top of [docs/meta-app-review-answers.md](docs/meta-app-review-answers.md).
+Business Verification is approved (7 Dec). Until App Review passes, only accounts with a role on the app can connect (Instagram Testers, cap 500). On 25 December: Tech Provider accepted; `ads_management`, `ads_read` and `instagram_content_publish` removed; the submission draft is complete, with the reviewer's password. Not submitted. The state of the form is at the top of [docs/meta-app-review-answers.md](docs/meta-app-review-answers.md).
 
-1. **Password (the owner):** type it after "Password:" in the test credentials box of [the form](docs/meta-app-review-answers.md#state-of-the-form-25-december), then select Next.
-2. **Submit** (the owner presses it). The agreements are ticked and the legal questions answered. The draft asks for `instagram_basic`, `instagram_manage_messages` and `instagram_manage_comments`. Insights go in a second round.
-3. **Access Verification (Tech Provider)** questionnaire. Subprocessors as in [docs/meta-app-review.md](docs/meta-app-review.md) §4 and the privacy policy: for Meta data these are OpenAI, Railway and Doppler.
-4. **A7b, after the decision:** remove DealDock from the tester's Instagram and request deletion. The account shows as disconnected and the status page reads "deleted". Reconnect afterwards.
-5. **On approval:** switch the Meta app to Live. Onboarding's tester step is already hidden (`META_ADVANCED_ACCESS_ENABLED` is on in production since 25 December), so until then tell each pilot creator yourself to accept the Instagram Tester invite before connecting.
+1. **Submit** (the owner presses it). Until Meta decides, don't change the reviewer's password, publish the app or change its settings. The agreements are ticked and the legal questions answered. The draft asks for `instagram_basic`, `instagram_manage_messages` and `instagram_manage_comments`. Insights go in a second round.
+2. **Access Verification (Tech Provider)** questionnaire. Subprocessors as in [docs/meta-app-review.md](docs/meta-app-review.md) §4 and the privacy policy: for Meta data these are OpenAI, Railway and Doppler.
+3. **A7b, after the decision:** remove DealDock from the tester's Instagram and request deletion. The account shows as disconnected and the status page reads "deleted". Reconnect afterwards.
+4. **On approval:** switch the Meta app to Live. Onboarding's tester step is already hidden (`META_ADVANCED_ACCESS_ENABLED` is on in production since 25 December), so until then tell each pilot creator yourself to accept the Instagram Tester invite before connecting.
 
 ## 5. While the pilot runs
 
