@@ -1,6 +1,6 @@
 # Pending (not blocking launch)
 
-Launch blockers are in [launch-pending.md](launch-pending.md). This file holds what is optional, comes later, or waits on a trigger. Updated 22 December 2026. The full history up to 7 December is in git (`git log -p pending.md`).
+Launch blockers are in [launch-pending.md](launch-pending.md). This file holds what is optional, comes later, or waits on a trigger. Updated 25 December 2026. The full history up to 7 December is in git (`git log -p pending.md`).
 
 ## Reviews: not needed for the pilot, each has a trigger
 
@@ -20,7 +20,7 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 
 ## Meta after Advanced Access
 
-- **Second review round:** `instagram_manage_comments` (comment leads) and `instagram_manage_insights` (proof of results), each with Advanced Access (Unified Login names; `instagram_business_*` only for Instagram Login apps). Then turn on `META_COMMENTS_ENABLED`, `META_INSIGHTS_ENABLED` and, once approved, `META_HUMAN_AGENT_ENABLED`.
+- **Second review round:** `instagram_manage_insights` (proof of results), with Advanced Access (Unified Login names; `instagram_business_*` only for Instagram Login apps). Then turn on `META_INSIGHTS_ENABLED` and, once approved, `META_HUMAN_AGENT_ENABLED`.
 - **Remove `META_ADVANCED_ACCESS_ENABLED`** from the registry and the onboarding Connect step once it's on in production.
 - **Unified Login questions** (`META_UNIFIED_LOGIN_ENABLED`), to answer on a live account during the first real DM and the A7b removal:
   - Is `/me/assigned_instagram_accounts` empty when the app and the account share a portfolio? The `debug_token` fallback then applies.
@@ -37,10 +37,25 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 
   Remove the flag once Instagram Login is no longer used.
 
+## Limits of the comment reader (25 December)
+
+- It reads the newest 50 comments on each of the last 10 posts, and not replies to comments. After Meta grants Advanced Access, webhooks bring the rest. Read more posts only if creators miss leads on older ones.
+- Unsent messages are noticed only through Meta's webhook (`is_deleted`), which needs a Live app. The two-minute sync can't tell: an unsent message is just missing from the list.
+
+## First sync says it is still reading (25 December)
+
+- Inbox shows "Reading your last 30 days" whenever a connected account has no conversations, even after the scan has finished or failed. It should say that the scan is done and that new messages appear within about two minutes.
+
+## Privacy fixes found on 25 December
+
+- **Private link tokens reach monitoring.** `/approve/…`, `/s/…` and `/invoice/…`, and the API's `/public/reviews/…`, `/public/shortlists/…` and `/public/invoices/…`, aren't covered by `SECRET_SEGMENTS` (`packages/core/src/observability.ts`) or `PUBLIC_PAGE` (`apps/web/src/lib/monitoring.ts`), so those tokens can appear in PostHog and Sentry. Add them, with tests.
+
 ## Hosting and backups (owner, before real creators)
 
-- **Vercel Pro** on the account that serves `app.dealdock.io`, before the first creator pays: Vercel's free plan forbids commercial use. Set a spend limit at the same time. Steps: [runbook item 15](docs/launch-runbook.md#15-vercel-pro).
-- **Railway backups and a restore drill**, before real creators' data is in production. Check whether Railway Hobby keeps restorable Postgres backups; if it doesn't, E6 (below) is needed first. Steps: [runbook item 16](docs/launch-runbook.md#16-railway-backups-and-restore-drill).
+The owner decided on 25 December to skip both for now.
+
+- **Vercel Pro** on the account that serves `app.dealdock.io`, before the first creator pays: Vercel's free plan forbids commercial use. Still on Hobby on 25 December. Set a spend limit at the same time. Steps: [runbook item 15](docs/launch-runbook.md#15-vercel-pro).
+- **Railway backups and a restore drill**, before real creators' data is in production. Checked 25 December: production is on Railway Hobby with no backup schedule and one backup, which Railway made itself on 13 December and which expires on 12 January. Scheduled and manual backups need Railway Pro, so either upgrade or build E6 (below) first. Steps: [runbook item 16](docs/launch-runbook.md#16-railway-backups-and-restore-drill).
 
 ## Accounts (owner)
 
@@ -51,7 +66,7 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 
 ## Engineering
 
-- [ ] **E6** Nightly database dump stored off the host. Needed before real creators if Railway Hobby has no restorable backup.
+- [ ] **E6** Nightly database dump stored off the host. Needed before real creators, unless Railway moves to Pro: Hobby can't schedule backups.
 - [ ] Stale first-invoice claim sweep that reconciles by `requestKey`. **Merged (#20).** Paddle has no client `Idempotency-Key`, so #20 drops the header and finds the transaction by `custom_data.requestKey` instead. Left: check the Razorpay and Paddle lookups against each rail's sandbox once.
 - [ ] Clerk: an expired session after Meta's login didn't recover through the server-side handshake. The in-app `/sign-in` covers it. **Merged (#21):** logs `x-clerk-auth-reason` on every Clerk redirect, `@clerk/nextjs` 6.39.12. Left: read that log line the next time it happens.
 - [ ] Clerk advisory [GHSA-wpqf-h9rq-rg73](https://github.com/clerk/javascript/security/advisories/GHSA-wpqf-h9rq-rg73) in the API: `@clerk/backend` 1.34.0 is in the affected range, and the fix needs a major bump to 2.x. Only exploitable if the Clerk instance issues OIDC ID tokens (an OAuth application using Clerk as the identity provider), which DealDock doesn't today. Do it before adding one.
