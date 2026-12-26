@@ -23,7 +23,7 @@ export function AuthSession({ children }: { children: React.ReactNode }) {
     return (
       <main id="main-content" tabIndex={-1} className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-canvas p-5 outline-none">
         <h1 className="text-title text-ink">Choose a workspace</h1>
-        <OrganizationList hidePersonal afterSelectOrganizationUrl="/onboarding" afterCreateOrganizationUrl="/onboarding" />
+        <OrganizationList hidePersonal afterSelectOrganizationUrl="/" afterCreateOrganizationUrl="/onboarding" />
       </main>
     );
   }

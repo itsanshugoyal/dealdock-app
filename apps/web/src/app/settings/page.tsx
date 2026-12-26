@@ -15,7 +15,7 @@ import { DEMO_PLANS, DEMO_PREVIEWS, demoStart, setAllDemoPreviews, setDemoPlan, 
 import { useCreatorsPlace } from "../../lib/use-creators-place";
 import { IS_DEMO_MODE, appStore, useApp, useBilling, useFeatures, useCan, useCommentLeads, useDataSummary, useEmailAccounts, useIgnoreList, useMe, useMoneyContext, useNotificationPrefs, useOnboarding, useSeats, useSettings } from "../../lib/use-demo";
 import type { EmailAccountView } from "../../lib/types";
-import { EMAIL_ERRORS } from "../../lib/onboarding-flow";
+import { EMAIL_ERRORS, PILOT_CONTACT } from "../../lib/onboarding-flow";
 import { setUiPref, useUiPrefs, type ThemePreference, type UndoSeconds } from "../../lib/ui-prefs";
 import { useAuthActions } from "../../components/auth-session";
 import { BillingSection } from "../../components/billing";
@@ -834,8 +834,8 @@ function TeamSection() {
           })}
         </ul>
       )}
-      {full && canManage && <p className="border-t border-hairline px-4 py-3 text-caption text-ink-2 md:px-5">Your plan is full. <a href="#plan" className="font-semibold text-brand">Change plan</a> to add more people.</p>}
-      <InviteSheet open={inviting} onClose={() => setInviting(false)} />
+      {full && canManage && <p className="border-t border-hairline px-4 py-3 text-caption text-ink-2 md:px-5">Your plan is full. To add more people, email <a href={`mailto:${PILOT_CONTACT}`} className="font-semibold text-brand">{PILOT_CONTACT}</a> and we&apos;ll change your plan.</p>}
+      <InviteSheet open={inviting} role={settings.tier === "roster" ? "manager" : "assistant"} onClose={() => setInviting(false)} />
       <ConfirmDialog open={removing !== null} onClose={() => setRemoving(null)} title={`Remove ${removing?.label ?? ""}?`} confirmLabel="Remove" destructive busy={busy} busyLabel="Removing…" onConfirm={() => void remove()}>
         They lose access right away. Everything they sent stays in Activity.
       </ConfirmDialog>
@@ -848,13 +848,13 @@ const ROLE_HELP: Record<"assistant" | "manager", string> = {
   manager: "Works across every creator, manages the team and exports reports. Can't change billing or delete the account.",
 };
 
-function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Each plan adds one kind of teammate (SEAT_RULES in packages/db): Studio an assistant, Roster managers. */
+function InviteSheet({ open, role, onClose }: { open: boolean; role: "assistant" | "manager"; onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
-  const [role, setRole] = useState<"assistant" | "manager">("assistant");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!open) { setEmail(""); setName(""); setRole("assistant"); setError(null); } }, [open]);
+  useEffect(() => { if (!open) { setEmail(""); setName(""); setError(null); } }, [open]);
 
   const send = async () => {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { setError("Enter their email address."); return; }
@@ -883,11 +883,10 @@ function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
         <TextField label="Email" type="email" autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} error={error} />
         <TextField label="Name, optional" value={name} onChange={(event) => setName(event.target.value)} />
         <div className="flex flex-col gap-1.5">
-          <span className="text-label text-ink">Role</span>
-          <Segmented label="Role" value={role} onChange={setRole} options={[{ value: "assistant", label: "Assistant" }, { value: "manager", label: "Manager" }]} className="self-start" />
+          <span className="text-label text-ink">They join as {role === "manager" ? "a manager" : "your assistant"}</span>
           <p className="text-caption text-ink-3">{ROLE_HELP[role]}</p>
         </div>
-        <p className="text-caption text-ink-3">Every reply still needs a person to approve it, and Activity shows who sent what.</p>
+        <p className="text-caption text-ink-3">They get an email with a link to join. Every reply still needs a person to approve it, and Activity shows who sent what.</p>
       </form>
     </Sheet>
   );

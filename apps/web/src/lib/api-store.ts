@@ -177,6 +177,7 @@ export class ApiStore implements AppStoreApi {
   private snapshot: AppSnapshot = emptySnapshot("idle");
   private tokenProvider: TokenProvider | null = null;
   private identity: string | null = null;
+  private seatClaim: { identity: string | null; claimed: Promise<boolean> } | null = null;
   /** Moves on each time the signed-in account changes, even when the same one comes back: work started before then no longer counts. */
   private epoch = 0;
   private controllers = new Set<AbortController>();
@@ -329,6 +330,23 @@ export class ApiStore implements AppStoreApi {
   }
 
   async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    try {
+      return await this.fetchJson<T>(path, init);
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "no_seat_in_org" || !(await this.claimInvitedSeat())) throw error;
+      return this.fetchJson<T>(path, init);
+    }
+  }
+
+  /** An invited teammate's first visit: their seat waits for them. Asked once per account; false when nobody invited them. */
+  private claimInvitedSeat(): Promise<boolean> {
+    if (this.seatClaim?.identity !== this.identity) {
+      this.seatClaim = { identity: this.identity, claimed: this.fetchJson("/seats/activate", { method: "POST" }).then(() => true, () => false) };
+    }
+    return this.seatClaim!.claimed;
+  }
+
+  private async fetchJson<T>(path: string, init: RequestInit): Promise<T> {
     return this.authorizedFetch(path, init, async (response) => {
       if (!response.ok) {
         let detail = "";
@@ -1517,6 +1535,8 @@ const FRIENDLY_CODES: Record<string, string> = {
   currency_immutable_for_organization: "Currency is set once for this workspace and can't change.",
   no_connected_account: "Connect an Instagram account first.",
   seat_limit_reached: "Your plan has no free seats left.",
+  role_not_allowed_on_tier: "Your plan doesn't include that role.",
+  invite_not_sent: "The invite email couldn't be sent, so nobody was added. Check the address and try again.",
   account_not_active: "This account is disconnected. Reconnect it in Settings.",
   deal_amount_below_paid: "More than that has already arrived on this deal. Take a payment back in Revenue first.",
   deal_already_paid: "This deal is already marked paid.",

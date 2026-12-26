@@ -347,7 +347,7 @@ The worker's runtime credentials have **no send capability** — sending exists 
 
 ## 7. Auth, seats, and tiers
 
-- **Clerk** for identity + session management. Clerk **Organizations** map 1:1 to our `Organization`; Clerk org roles map to seat roles. Webhooks sync Clerk state → our `Seat` table (our DB is authoritative for permissions checks).
+- **Clerk** for identity + session management. Clerk **Organizations** map 1:1 to our `Organization`; our DB's `Seat` is authoritative for permission checks. An invite creates the seat and has Clerk email an organization invitation (`apps/api/src/team-invites.ts`; everyone joins as `org:member`); if that email fails, the seat is taken back. The web claims the seat on their first visit (`POST /seats/activate`, matched on Clerk's verified email). Removing a seat withdraws the invitation or the membership.
 - Tier limits enforced in API middleware: Solo = 1 seat/1 IG account; Studio = 2 seats/1 account; Roster = multi-seat/≤5 accounts (§6.8).
 - Roster managers get org-wide read + per-account send; every send attributes the acting seat (§5.5.5).
 

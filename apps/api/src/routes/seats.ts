@@ -4,6 +4,7 @@ import { TIER_LIMITS } from "@dealdock/core";
 import { inviteSeat, listSeats, removeSeat } from "@dealdock/db";
 import { activateVerifiedInvite, requireAuth } from "../auth";
 import { requirePermission, requireWritable } from "../guards";
+import { emailTeamInvite, withdrawTeamAccess } from "../team-invites";
 
 const InviteBody = z.object({
   email: z.string().email(),
@@ -22,7 +23,8 @@ export async function seatRoutes(app: FastifyInstance) {
   /**
    * Invite a seat (PRD §6.10): tier limits enforced server-side —
    * Solo=1 seat, Studio=2 (creator+assistant), Roster=multi-manager.
-   * The invited user activates the seat on first Clerk sign-in (email match).
+   * Clerk emails the invitation, and the seat is claimed on their first visit
+   * (email match). No email, no seat: the app never says an invite went out when it didn't.
    */
   app.post(
     "/seats/invite",
@@ -38,6 +40,13 @@ export async function seatRoutes(app: FastifyInstance) {
           role: parsed.data.role,
           invitedBySeatId: req.auth!.seatId,
         });
+        try {
+          await emailTeamInvite({ orgId: req.auth!.orgId, email: parsed.data.email, inviterClerkId: req.auth!.clerkUserId });
+        } catch (error) {
+          req.log.error({ codes: (error as { errors?: Array<{ code?: string }> }).errors?.map((item) => item.code), orgId: req.auth!.orgId }, "team invite email failed");
+          await removeSeat(req.auth!.orgId, seat.id, req.auth!.seatId);
+          return reply.code(502).send({ error: "invite_not_sent" });
+        }
         return { seatId: seat.id, role: seat.role };
       } catch (err) {
         const message = (err as Error).message;
@@ -66,7 +75,13 @@ export async function seatRoutes(app: FastifyInstance) {
       if (id === req.auth!.seatId) {
         return reply.code(409).send({ error: "cannot_remove_own_seat" });
       }
-      await removeSeat(req.auth!.orgId, id, req.auth!.seatId);
+      const removed = await removeSeat(req.auth!.orgId, id, req.auth!.seatId);
+      try {
+        await withdrawTeamAccess({ orgId: req.auth!.orgId, ...removed, removedByClerkId: req.auth!.clerkUserId });
+      } catch (error) {
+        // The seat is what gives access, and it's gone. A leftover membership opens nothing.
+        req.log.warn({ err: (error as Error).message, orgId: req.auth!.orgId }, "clerk membership cleanup failed");
+      }
       return { removed: true };
     }
   );

@@ -105,7 +105,7 @@ export async function removeSeat(orgId: OrgId, seatId: string, removedBySeatId: 
     const seat = await requireSeatInOrg(orgId, seatId, tx, "seat not in org");
     if (seat.role === "creator") throw new DomainError("cannot_remove_creator", 409);
 
-    await tx.seat.delete({ where: { id: seat.id } });
+    const { user } = await tx.seat.delete({ where: { id: seat.id }, select: { user: { select: { clerkUserId: true, email: true } } } });
     await writeAudit(tx, {
       orgId,
       seatId: removedBySeatId,
@@ -114,6 +114,7 @@ export async function removeSeat(orgId: OrgId, seatId: string, removedBySeatId: 
       entityId: seat.id,
       detail: { role: seat.role },
     });
+    return user;
   });
 }
 
