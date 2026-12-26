@@ -309,7 +309,7 @@ Every screen was compared with its guide, part by part; [the design check](docs/
 - Every icon-only control has an accessible name; the slide-to-send knob is a real button named "Approve & send" with a description of who it sends to.
 - Sheets are native dialogs (focus trap, Escape, focus return). Menus support arrows, Home/End and type-ahead.
 - Touch targets are at least 44px (`dd-hit` extends small controls).
-- Money is never colour-only: confirmed amounts are labelled and estimates read "est." or "at least".
+- Money is never colour-only: confirmed amounts are labelled and estimates read "est." or "at least". Where there is room an estimate also says where it came from ("their budget", "from your prices"); elsewhere that is on hover and for screen readers. The market guide always starts with "~".
 - Hindi and Hinglish text gets `lang="hi"` when it contains Devanagari.
 
 ## 6. Copy

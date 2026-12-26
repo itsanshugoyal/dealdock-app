@@ -127,7 +127,7 @@ describe("pipeline fields from the API", () => {
     const participant = { handle: "rhea.runs", name: "Rhea", avatarUrl: null, followerCount: null, verified: null, followsYou: null, closedTotalMinor: 0, closedDeals: 0, fetchedAt: null };
     const detail = {
       id: "t1", igAccountId: "ig1", participantHandle: "rhea.runs", participant, state: "open" as const, waitingSince: null, nudgeDue: false, topLabel: "coaching_lead" as const,
-      estValueMinMinor: null, estValueMaxMinor: null, estCurrencyCode: null, rationale: null, lastInboundAt: iso, replyWindow: window, source: null, messages: [], sendInFlight: false,
+      estValueMinMinor: null, estValueMaxMinor: null, estCurrencyCode: null, estValueSource: null, rationale: null, lastInboundAt: iso, replyWindow: window, source: null, messages: [], sendInFlight: false,
       currentDraft: null, closedDeals: [], dealSignal: null, canSendVoice: false, channel: "instagram" as const, subject: null, scamReason: null, deals: [],
       leadStage: "booked" as const, leadPayments: [{ id: "e1", sourceId: "s1", provider: "razorpay" as const, kind: "paid" as const, threadId: "t1", amountMinor: 100, currencyCode: "INR", payerName: null, occurredAt: iso }],
     };

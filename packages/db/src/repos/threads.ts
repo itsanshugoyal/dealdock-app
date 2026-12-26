@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { checkScam, describeSharedContent, DomainError, findDealSignal, isDealOpen, parseDealReadExtract, readInConversation, type DealReadExtract, type DraftContextSummary, type MessageAttachment, type SharedContent } from "@dealdock/core";
+import { checkScam, describeSharedContent, DomainError, findDealSignal, isDealOpen, parseDealReadExtract, readInConversation, type DealReadExtract, type DraftContextSummary, type EstimateSource, type MessageAttachment, type SharedContent } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
@@ -42,6 +42,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
       topLabel: true,
       estValueMaxMinor: true,
       estCurrencyCode: true,
+      estValueSource: true,
       subject: true,
       leadStage: true,
       igAccount: { select: { platform: true, ownerAccountId: true, org: { select: { nudgeDelayDays: true, currencyCode: true } } } },
@@ -69,6 +70,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
               confidence: true,
               valueMinMinor: true,
               valueMaxMinor: true,
+              valueSource: true,
               rationale: true,
               routedTo: true,
               reviewedAt: true,
@@ -117,7 +119,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
     listLeadPayments(orgId, thread.id),
     sharedContent(orgId, thread.messages.filter((m) => m.contentType === "attachment" && !m.text.trim()).map((m) => m.id)),
   ]);
-  const top = pickTopClassification(thread.messages.flatMap((m) => (m.classification ? [m.classification] : [])));
+  const top = pickTopClassification(thread.messages.flatMap((m) => (m.classification ? [{ ...m.classification, sentAt: m.sentAt }] : [])));
   const draft = thread.drafts[0];
   const latestInbound = thread.messages.filter((m) => m.direction === "inbound").at(-1);
   // Docky's read is of the newest inbound message that has one (the API decides whether to show it).
@@ -146,6 +148,7 @@ export async function getThreadDetail(orgId: OrgId, threadId: string, now = new 
     estValueMinMinor: money(top?.valueMinMinor ?? null),
     estValueMaxMinor: money(thread.estValueMaxMinor),
     estCurrencyCode: thread.estCurrencyCode,
+    estValueSource: thread.estValueSource as EstimateSource | null,
     rationale: top?.rationale ?? null,
     lastInboundAt: thread.lastInboundAt,
     lastOutboundAt: thread.lastOutboundAt,

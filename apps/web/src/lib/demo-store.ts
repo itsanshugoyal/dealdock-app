@@ -2653,6 +2653,7 @@ function seedThread(item: SeedThread, now: number): DemoRecord {
     estValueMinMinor: item.min,
     estValueMaxMinor: item.max,
     estCurrencyCode: item.min === null ? null : "INR",
+    estValueSource: item.min === null ? null : item.from ?? "offers",
     rationale: item.rationale,
     routedTo: item.review ? "review_queue" : "inbox",
     reviewed: false,
@@ -2772,6 +2773,7 @@ function seedDeals(now: number, threads: DemoRecord[], ledger: DemoLedgerEntry[]
     tealeaf.estValueMinMinor = null;
     tealeaf.estValueMaxMinor = null;
     tealeaf.estCurrencyCode = null;
+    tealeaf.estValueSource = null;
     tealeaf.lastInboundAt = now - 14 * MINUTE;
     tealeaf.lastMessageAt = now - 14 * MINUTE;
     tealeaf.preview = released;

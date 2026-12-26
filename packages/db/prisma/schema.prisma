@@ -445,6 +445,8 @@ model Thread {
   // Denormalized for inbox sorting without joins (ARCHITECTURE.md §3.2).
   topLabel             ClassificationLabel?
   estValueMaxMinor     BigInt?
+  // The source of that estimate (core EstimateSource).
+  estValueSource       String?
   // Stamp estimates with their creation currency: region changes must never
   // reinterpret stored values as a different currency.
   estCurrencyCode      String?
@@ -525,6 +527,8 @@ model Classification {
   // Value estimate in org currency minor units (commerce labels only).
   valueMinMinor BigInt?
   valueMaxMinor BigInt?
+  // Where the estimate came from (core EstimateSource); null before sources were kept.
+  valueSource   String?
   currencyCode String
   // One-line model explanation (DESIGN.md principle 9).
   rationale     String?

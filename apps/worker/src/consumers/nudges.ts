@@ -1,7 +1,7 @@
 import { Queue, Worker, type Job } from "bullmq";
 import * as Sentry from "@sentry/node";
 import { QUEUES } from "@dealdock/core";
-import { asOrgId, listNudgeCandidates, recordNudgeFired } from "@dealdock/db";
+import { asOrgId, listNudgeCandidates, recordNudgeFired, refreshUnsourcedEstimates } from "@dealdock/db";
 import { bullmqOptions } from "../connection";
 
 /**
@@ -52,7 +52,9 @@ export function startNudgeScheduler() {
         );
         await recordNudgeFired(asOrgId(c.orgId), c.threadId, c.dueAt);
       }
-      return { enqueued: candidates.length };
+      // Estimates from before they had a source, worked out again a page at a time; soon there are none.
+      const estimates = await refreshUnsourcedEstimates();
+      return { enqueued: candidates.length, estimates };
     }, { schedule: { type: "interval", value: 30, unit: "minute" }, checkinMargin: 10, maxRuntime: 20 }),
     { ...bullmqOptions(), concurrency: 1 }
   );

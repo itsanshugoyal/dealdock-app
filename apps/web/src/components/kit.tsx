@@ -270,7 +270,7 @@ export const ConversationRow = memo(function ConversationRow({ thread, href, now
           {thread.scamReason
             ? <Tag tone="danger" icon={<ShieldAlert aria-hidden size={12} />}>Possible scam</Tag>
             : hasValue
-              ? <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor!} maxMinor={thread.estValueMaxMinor} kind="estimate" estimatePrefix={false} className="shrink-0 text-[14px] font-semibold text-ink" />
+              ? <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor!} maxMinor={thread.estValueMaxMinor} source={thread.estValueSource} kind="estimate" estimatePrefix={false} className="shrink-0 text-[14px] font-semibold text-ink" />
               : <span className="shrink-0 text-caption text-ink-3">{relativeAge(thread.lastMessageAt, now, locale, timezone)}</span>}
         </div>
         {/* An email reads like email (its subject first), a DM like chat. */}

@@ -37,6 +37,8 @@ export * from "./renewals";
 export * from "./lead-pipeline";
 export * from "./feature-flags";
 export * from "./deal-read";
+export * from "./deal-estimate";
+export * from "./market-guide";
 export * from "./next-step";
 export * from "./leave-to-me";
 export * from "./draft-marks";

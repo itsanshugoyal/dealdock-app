@@ -23,6 +23,7 @@ export function toInboxRow(row: InboxRecord, now: Date, humanAgentEnabled: boole
     estValueMinMinor: row.estValueMinMinor,
     estValueMaxMinor: row.estValueMaxMinor,
     estCurrencyCode: row.estCurrencyCode,
+    estValueSource: row.estValueSource,
     preview: row.preview,
     previewOutbound: row.previewOutbound,
     messageCount: row.messageCount,

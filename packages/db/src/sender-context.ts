@@ -21,22 +21,17 @@ export function isUnsent(message: { raw: unknown }): boolean {
 
 /**
  * The classification behind a thread's denormalized estimate, also used to
- * write it (refreshThreadClassificationState in classifications.ts):
- * inbox-routed commerce, highest max value first (nulls last), then newest.
+ * write it (refreshThreadClassificationState in classifications.ts): the
+ * newest inbox-routed commerce message that says something about the money (a
+ * number, or that it's gifted only), else the newest. Never the highest: a
+ * brand that comes back with less has said what it is worth.
  */
-export function pickTopClassification<T extends { label: string; routedTo: string; valueMaxMinor: bigint | null; createdAt: Date }>(
+export function pickTopClassification<T extends { label: string; routedTo: string; valueMaxMinor: bigint | null; valueSource: string | null; sentAt: Date }>(
   rows: T[],
 ): T | null {
   const candidates = rows.filter((row) => row.routedTo === "inbox" && (HIGH_INTENT_LABELS as readonly string[]).includes(row.label));
-  candidates.sort((a, b) => {
-    if (a.valueMaxMinor === null && b.valueMaxMinor !== null) return 1;
-    if (a.valueMaxMinor !== null && b.valueMaxMinor === null) return -1;
-    if (a.valueMaxMinor !== null && b.valueMaxMinor !== null && a.valueMaxMinor !== b.valueMaxMinor) {
-      return a.valueMaxMinor > b.valueMaxMinor ? -1 : 1;
-    }
-    return b.createdAt.getTime() - a.createdAt.getTime();
-  });
-  return candidates[0] ?? null;
+  candidates.sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
+  return candidates.find((row) => row.valueMaxMinor !== null || row.valueSource === "gifting") ?? candidates[0] ?? null;
 }
 
 /** A sender is one Instagram-scoped user on one connected account (IGSIDs are per account). */

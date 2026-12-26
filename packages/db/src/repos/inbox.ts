@@ -1,5 +1,5 @@
 import { Prisma, type ClassificationLabel, type LeadStage, type ThreadState } from "@prisma/client";
-import { checkScam, describeSharedContent, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, isDealOpen, parseDealReadExtract, readInConversation, type Channel, type DealReadExtract } from "@dealdock/core";
+import { checkScam, describeSharedContent, DEAL_SIGNAL_LOOKBACK, DomainError, findDealSignal, HIGH_INTENT_LABELS, isDealOpen, parseDealReadExtract, readInConversation, type Channel, type DealReadExtract, type EstimateSource } from "@dealdock/core";
 import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { minorUnitsToNumber } from "../money";
@@ -30,6 +30,7 @@ export interface InboxRow {
   estValueMinMinor: number | null;
   estValueMaxMinor: number | null;
   estCurrencyCode: string | null;
+  estValueSource: EstimateSource | null;
   preview: string;
   /** The preview is our own outbound message (the creator replied last). */
   previewOutbound: boolean;
@@ -183,6 +184,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       topLabel: true,
       estValueMaxMinor: true,
       estCurrencyCode: true,
+      estValueSource: true,
       subject: true,
       leadStage: true,
       igAccount: { select: { platform: true, ownerAccountId: true } },
@@ -223,7 +225,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       ) m`,
     prisma.classification.findMany({
       where: { orgId, routedTo: "inbox", label: { in: [...HIGH_INTENT_LABELS] }, message: { threadId: { in: ids } } },
-      select: { label: true, routedTo: true, valueMinMinor: true, valueMaxMinor: true, createdAt: true, message: { select: { threadId: true } } },
+      select: { label: true, routedTo: true, valueMinMinor: true, valueMaxMinor: true, valueSource: true, message: { select: { threadId: true, sentAt: true } } },
     }),
     // Each thread's latest live draft (its existence is draftReady), with only the missing facts out of its context.
     prisma.$queryRaw<Array<{ threadId: string; missingFacts: unknown; leftToYou: boolean | null }>>`
@@ -271,7 +273,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
   const liveDraftBy = new Map(liveDrafts.map((row) => [row.threadId, row]));
   const readsBy = groupByThread(reads);
   const withAudio = new Set(audio.map((row) => row.threadId));
-  const classificationsBy = groupByThread(classifications.map((row) => ({ ...row, threadId: row.message.threadId })));
+  const classificationsBy = groupByThread(classifications.map((row) => ({ ...row, threadId: row.message.threadId, sentAt: row.message.sentAt })));
 
   const rows = page.map((thread): InboxRow => {
     const top = pickTopClassification(classificationsBy.get(thread.id) ?? []);
@@ -293,6 +295,7 @@ export async function listInboxPage(orgId: OrgId, query: InboxQuery = {}): Promi
       estValueMinMinor: top?.valueMinMinor == null ? null : minorUnitsToNumber(top.valueMinMinor),
       estValueMaxMinor: thread.estValueMaxMinor === null ? null : minorUnitsToNumber(thread.estValueMaxMinor),
       estCurrencyCode: thread.estCurrencyCode,
+      estValueSource: thread.estValueSource as EstimateSource | null,
       preview: latestMessage ? messageBody(latestMessage) || sharedBy.get(latestMessage.id) || "" : "",
       previewOutbound: latestMessage?.direction === "outbound",
       messageCount: thread._count.messages,

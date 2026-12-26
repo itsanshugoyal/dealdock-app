@@ -30,6 +30,7 @@ import {
   type VoiceSampleDto,
   type RawInstagramProfile,
   type RecentPost,
+  type EstimateSource,
 } from "@dealdock/core";
 import { contentOf, usagePriceFor } from "./deals";
 import { bytesToBase64 } from "./wav";
@@ -131,6 +132,8 @@ export interface SeedThread {
   rationale: string;
   min: number | null;
   max: number | null;
+  /** Where the estimate came from; the creator's own prices unless it says otherwise. */
+  from?: EstimateSource;
   state: "open" | "waiting";
   review?: boolean;
   source: MessageSource | null;
@@ -346,7 +349,7 @@ export const SEED_THREADS: SeedThread[] = [
   },
   {
     id: "e-lumen", channel: "email", handle: "partnerships@lumenskin.example", name: "Lumen Skincare", followers: null, verified: null, followsYou: null,
-    label: "brand_deal", confidence: 0.92, rationale: "A brand brief with deliverables, dates and a stated budget.", min: inr(120_000), max: inr(150_000),
+    label: "brand_deal", confidence: 0.92, rationale: "A brand brief with deliverables, dates and a stated budget.", min: inr(120_000), max: inr(150_000), from: "budget",
     state: "open", source: null, draft: "reply",
     subject: "Winter glow campaign: brief and budget",
     draftBody: "Hi Anika,\n\nThank you for the brief! The winter barrier serum is a lovely fit. I'm free {date+19}–{date+30} for 2 reels + 3 stories, with 3 months of organic usage, and your budget works for me.\n\nCould you share your payment terms? Then I'll lock the dates.\n\nBest,\nDiya",

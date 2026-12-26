@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CalendarDays, Check, ChevronDown, ChevronUp, ChevronRight, CircleX, EyeOff, Info, TriangleAlert } from "lucide-react";
-import { formatMoneyExact, type DealReadDto, type ReadCheck } from "@dealdock/core";
+import { estimateSourceText, formatMoneyExact, type DealReadDto, type ReadCheck } from "@dealdock/core";
 import type { DealBrief } from "../../lib/deal-brief";
 import { labelText } from "../../lib/format";
 import { addOnsShort, addOnsFull, quoteInstruction } from "../../lib/quote-text";
@@ -75,7 +75,8 @@ export function ReadCard({ thread, brief, readAt, replies, agreed, onUseQuote }:
   if (!brief) return null;
   const read: DealReadDto | null = brief.read;
   const estimate = brief.estimate && (brief.estimate.minMinor ?? brief.estimate.maxMinor) !== null ? brief.estimate : null;
-  const worth = estimate ? <MoneyValue minor={(estimate.minMinor ?? estimate.maxMinor)!} maxMinor={estimate.maxMinor} kind="neutral" /> : null;
+  const worth = estimate ? <MoneyValue minor={(estimate.minMinor ?? estimate.maxMinor)!} maxMinor={estimate.maxMinor} source={estimate.source} kind="neutral" /> : null;
+  const from = estimateSourceText(estimate?.source);
 
   // Flag off: the brief is one line (what it could be worth, and the clock), with nothing to unfold.
   if (!read) {
@@ -84,7 +85,7 @@ export function ReadCard({ thread, brief, readAt, replies, agreed, onUseQuote }:
     return (
       <section aria-label="Docky's read, only you see this" data-read="line" className={cx(SHELL, "dd-read my-2 flex min-h-10 items-center gap-2.5 px-3 py-1.5")}>
         <DockyMark mood={brief.windowUrgent ? "focused" : "thinking"} size={22} />
-        <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink-2"><b className="font-semibold text-docky-ink">Docky&apos;s read</b> · {labelText(brief.label)}{worth && <> · could be worth <b className="font-semibold text-ink">{worth}</b></>}</span>
+        <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink-2"><b className="font-semibold text-docky-ink">Docky&apos;s read</b><span className={worth ? "max-sm:hidden" : undefined}> · {labelText(brief.label)}</span>{worth && <> · could be worth <b className="font-semibold text-ink">{worth}</b>{from && <span className="text-ink-3 max-sm:hidden"> ({from})</span>}</>}</span>
       </section>
     );
   }
@@ -129,7 +130,7 @@ export function ReadCard({ thread, brief, readAt, replies, agreed, onUseQuote }:
       <div className="flex items-center gap-2 pr-7">
         <DockyMark mood={MOOD[read.mood]} size={20} />
         <p className="min-w-0 flex-1 truncate text-[13.5px] leading-5 text-ink-2">
-          <b className="font-semibold text-docky-ink">Docky&apos;s read</b> · {label}{budget ? <> · budget <b className="font-semibold text-ink">{budget}</b></> : worth && <> · could be worth <b className="font-semibold text-ink">{worth}</b></>}
+          <b className="font-semibold text-docky-ink">Docky&apos;s read</b><span className="max-sm:hidden"> · {label}</span>{budget ? <> · budget <b className="font-semibold text-ink">{budget}</b></> : worth && <> · could be worth <b className="font-semibold text-ink">{worth}</b>{from && <span className="text-ink-3 max-sm:hidden"> ({from})</span>}</>}
         </p>
         <span className="inline-flex shrink-0 items-center gap-1 text-[12.5px] text-ink-3 max-lg:hidden"><EyeOff aria-hidden size={13} />Only you see this</span>
       </div>

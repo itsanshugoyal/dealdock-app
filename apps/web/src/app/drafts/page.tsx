@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, MessageSquareText, SkipForward } from "lucide-react";
+import { estimateSourceText } from "@dealdock/core";
 import { atHandle, byValueDesc, displayName, pluralize, relativeAge } from "../../lib/format";
 import { readyReply, sendBlocker } from "../../lib/send-check";
 import { useMinuteClock, useShortcut } from "../../lib/keyboard";
@@ -163,7 +164,7 @@ function DraftStep({ threadId, now, accounts, consent, edited, onSent, onUndone,
           <p className="truncate text-caption text-ink-3">
             {atHandle(view.handle)}
             {view.lastInboundAt ? <> · {relativeAge(view.lastInboundAt, now, locale, timezone)}</> : null}
-            {view.estValueMaxMinor !== null ? <> · <MoneyValue minor={view.estValueMinMinor ?? view.estValueMaxMinor} maxMinor={view.estValueMaxMinor} kind="estimate" estimatePrefix={false} /></> : null}
+            {view.estValueMaxMinor !== null ? <> · <MoneyValue minor={view.estValueMinMinor ?? view.estValueMaxMinor} maxMinor={view.estValueMaxMinor} source={view.estValueSource} kind="estimate" estimatePrefix={false} />{estimateSourceText(view.estValueSource) && <> {estimateSourceText(view.estValueSource)}</>}</> : null}
           </p>
         </div>
       </header>

@@ -1,4 +1,4 @@
-import { DealReadExtractSchema, describeSharedContent, DomainError, REVIEW_CONFIDENCE_THRESHOLD, type DealReadExtract } from "@dealdock/core";
+import { DealReadExtractSchema, describeSharedContent, DomainError, REVIEW_CONFIDENCE_THRESHOLD, type DealReadExtract, type EstimateSource } from "@dealdock/core";
 import { prisma } from "../client";
 import { Prisma } from "@prisma/client";
 import type { OrgId } from "../org-id";
@@ -7,6 +7,7 @@ import { requireSeatInOrg } from "../seat-scope";
 import { pickTopClassification } from "../sender-context";
 import { lockThread } from "../thread-writes";
 import { creatorAccountId, threadsOfCreator } from "./deals";
+import { refreshEstimatesQuietly } from "./estimates";
 
 /** Rebuild the inbox denormalization under the thread lock from persisted rows. */
 async function refreshThreadClassificationState(
@@ -15,19 +16,20 @@ async function refreshThreadClassificationState(
 ) {
   const classifications = await tx.classification.findMany({
     where: { message: { threadId } },
-    select: { label: true, valueMaxMinor: true, currencyCode: true, routedTo: true, reviewOutcome: true, createdAt: true },
+    select: { label: true, valueMaxMinor: true, valueSource: true, currencyCode: true, routedTo: true, reviewOutcome: true, message: { select: { sentAt: true } } },
   });
   const pendingReview = classifications.some(
     (row) => row.routedTo === "review_queue" && row.reviewOutcome === null,
   );
   // The same pick the inbox row and thread detail read the estimate back with.
-  const top = pickTopClassification(classifications);
+  const top = pickTopClassification(classifications.map((row) => ({ ...row, sentAt: row.message.sentAt })));
   await tx.thread.update({
     where: { id: threadId },
     data: {
       hasPendingReview: pendingReview,
       topLabel: top?.label ?? null,
       estValueMaxMinor: top?.valueMaxMinor ?? null,
+      estValueSource: top?.valueSource ?? null,
       estCurrencyCode: top?.valueMaxMinor === null || !top ? null : top.currencyCode,
     },
   });
@@ -48,6 +50,8 @@ export interface ClassificationInput {
   language: "en" | "hi" | "hinglish" | "mixed";
   valueMinMinor: number | null;
   valueMaxMinor: number | null;
+  /** Where the estimate came from (estimateForMessage). */
+  valueSource?: EstimateSource | null;
   /** Defaults to the org's current currency for newly-created estimates. */
   currencyCode?: string;
   rationale: string | null;
@@ -102,6 +106,7 @@ export async function saveClassification(orgId: OrgId, input: ClassificationInpu
       language: input.language,
       valueMinMinor: input.valueMinMinor,
       valueMaxMinor: input.valueMaxMinor,
+      valueSource: input.valueSource ?? null,
       currencyCode: input.currencyCode ?? org.currencyCode,
       rationale: input.rationale,
       modelVersion: input.modelVersion,
@@ -223,7 +228,7 @@ export async function reviewClassification(
     overrideLabel?: ClassificationInput["label"];
   }
 ) {
-  return prisma.$transaction(async (tx) => {
+  const reviewed = await prisma.$transaction(async (tx) => {
     await requireSeatInOrg(orgId, input.seatId, tx, "reviewer_seat_not_in_org");
     let c = await tx.classification.findFirst({
       where: { id: input.classificationId, orgId },
@@ -281,8 +286,11 @@ export async function reviewClassification(
       detail: { outcome: input.outcome, from: c.label, to: effectiveLabel },
     });
 
-    return updated;
+    return { ...updated, message: c.message };
   });
+  // Now that someone has said what it is, work out what it could be worth.
+  await refreshEstimatesQuietly(orgId, { threadId: reviewed.message.threadId });
+  return reviewed;
 }
 
 /** Recent overrides → few-shot corrections for the classify prompt (ADR-5). */

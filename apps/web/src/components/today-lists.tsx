@@ -127,7 +127,7 @@ function ReplyRow({ thread, now, step, unread, creator }: { thread: DemoThread; 
       <span className="col-[3] row-[1] justify-self-end text-right sm:col-[4]">
         {thread.scamReason
           ? <span className="inline-flex items-center gap-1 rounded-full bg-danger-tint px-2 text-[12px] font-semibold leading-5 text-danger"><ShieldAlert aria-hidden size={12} />Possible scam</span>
-          : hasValue && <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor!} maxMinor={thread.estValueMaxMinor} kind="estimate" estimatePrefix={false} className="text-[14px] font-semibold leading-5 text-ink" />}
+          : hasValue && <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor!} maxMinor={thread.estValueMaxMinor} source={thread.estValueSource} kind="estimate" estimatePrefix={false} className="text-[14px] font-semibold leading-5 text-ink" />}
       </span>
       {(status || creator) && (
         <span className="col-[3] row-[3] flex min-h-5 min-w-0 items-center justify-end gap-2 justify-self-end text-caption sm:col-[4] sm:row-[2]">

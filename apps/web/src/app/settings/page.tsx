@@ -598,7 +598,7 @@ function BusinessSheet({ context, creator, onClose }: { context: Record<string, 
         locale: money.locale ?? DEFAULT_LOCALE[money.currency],
         timezone,
       });
-      toast(creator ? `Saved for @${creator.handle}. Their new conversations are estimated with these answers.` : "Saved. New conversations are estimated with these prices.", { tone: "success" });
+      toast(creator ? `Saved for @${creator.handle}. Their open conversations are estimated again with these answers.` : "Saved. Open conversations are estimated again with these prices.", { tone: "success" });
       onClose();
     } catch (failure) {
       toast(errorMessage(failure, "Couldn't save that. Try again."), { tone: "error" });
@@ -633,7 +633,7 @@ function BusinessSheet({ context, creator, onClose }: { context: Record<string, 
             <MoneyField label="Coaching package" optional value={form.coaching} placeholder={fallback?.coaching || undefined} onChange={(text) => set("coaching", text)} error={errors.coaching} />
             <MoneyField label="Course seat" optional value={form.course} placeholder={fallback?.course || undefined} onChange={(text) => set("course", text)} error={errors.course} />
           </div>
-          <p className="mt-2 text-caption text-ink-3">{creator ? "Empty prices use the workspace's (shown faded). Conversations already estimated keep their estimate." : "Leave a price empty if you don't sell it. Conversations already estimated keep their estimate."}</p>
+          <p className="mt-2 text-caption text-ink-3">{creator ? "Empty prices use the workspace's (shown faded). Used only when a brand names no budget and there's no matching offer or past deal." : "Leave a price empty if you don't sell it. Used only when a brand names no budget and there's no matching offer or past deal."}</p>
         </fieldset>
       </form>
     </Sheet>

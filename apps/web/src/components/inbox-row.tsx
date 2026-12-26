@@ -98,7 +98,7 @@ export const InboxListRow = memo(function InboxListRow({ thread, href, now, step
           </p>
           {thread.scamReason
             ? <span className="shrink-0 text-[13px] font-semibold leading-5 text-danger">Possible scam</span>
-            : value && <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor!} maxMinor={thread.estValueMaxMinor} kind="estimate" estimatePrefix={false} className="shrink-0 text-[13.5px] font-semibold text-ink" />}
+            : value && <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor!} maxMinor={thread.estValueMaxMinor} source={thread.estValueSource} kind="estimate" estimatePrefix={false} className="shrink-0 text-[13.5px] font-semibold text-ink" />}
         </div>
         {(step || stage || status || creator) && (
           <div className="mt-1.5 flex min-h-6 min-w-0 items-center gap-2">

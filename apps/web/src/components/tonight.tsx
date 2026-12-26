@@ -207,7 +207,7 @@ function FocusHead({ item, now }: { item: BriefItem; now: number }) {
     const timer = replyTimer(thread.replyWindow, now);
     const ask = thread.channel === "email" && thread.subject ? thread.subject : thread.preview;
     const worth = item.estimate && (item.estimate.minMinor ?? item.estimate.maxMinor) !== null
-      ? <MoneyValue minor={(item.estimate.minMinor ?? item.estimate.maxMinor)!} maxMinor={item.estimate.maxMinor} className="font-semibold text-ink-2" />
+      ? <MoneyValue minor={(item.estimate.minMinor ?? item.estimate.maxMinor)!} maxMinor={item.estimate.maxMinor} source={item.estimate.source} className="font-semibold text-ink-2" />
       : null;
     return (
       <div className="mt-3.5 grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 sm:grid-cols-[44px_minmax(0,1fr)_auto]">

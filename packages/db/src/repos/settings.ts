@@ -4,6 +4,7 @@ import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
 import { requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
 import { minorUnitsToNumber, requireMinorUnits, validateRegionPreferences } from "../money";
+import { refreshEstimatesQuietly } from "./estimates";
 
 const SUPPORTED_CURRENCIES = new Set(["INR", "USD", "GBP", "EUR", "AED"]);
 
@@ -79,7 +80,7 @@ export async function upsertOnboardingProfile(
   }
 ) {
   validateRegionPreferences(input);
-  return prisma.$transaction(async (tx) => {
+  const saved = await prisma.$transaction(async (tx) => {
     const current = await tx.organization.findUnique({
       where: { id: orgId },
       select: { currencyCode: true },
@@ -114,6 +115,8 @@ export async function upsertOnboardingProfile(
     });
     return org;
   });
+  await refreshEstimatesQuietly(orgId);
+  return saved;
 }
 
 /** Connected email inboxes, disconnected ones included: the address and its state, never the OAuth tokens. */

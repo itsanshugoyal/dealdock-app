@@ -219,9 +219,10 @@ inbound message (live webhook OR leak-scan backfill batch)
    │      audio/attachment? → surface flagged ("needs your ear"), skip 1–5
    ├─ 1. language detect (en / hi / hinglish / mixed) — cheap heuristic + model fallback
    ├─ 2. classify → one of 8 labels + confidence            [Claude Haiku]
-   ├─ 3. value estimate (commerce labels only)              [same call as 2]
-   │       inputs: message text, sender profile signals,
-   │       creator's onboarding deal-size context IN ORG CURRENCY (§5.1 PRD)
+   ├─ 3. value estimate (commerce labels only)              [no model: core estimateDeal]
+   │       the first that applies: budget named, the creator's offers, past deals,
+   │       usual range, market guide (docs/market-guide.md). Stored with its source;
+   │       worked out again when prices, ranges or audience numbers are saved
    ├─ 4. confidence gate:
    │       confidence ≥ 0.80 → Revenue Inbox
    │       confidence < 0.80 → Review Queue (never inbox, PRD §6.6)
@@ -241,7 +242,7 @@ Classification + value estimation are **one structured-output call** (Haiku, tem
 
 | Task | Model | Why |
 |---|---|---|
-| Classify + value estimate | Claude Haiku | High volume (50–500 DMs/day/creator), structured output, strong multilingual; cost scales linearly with inbox size |
+| Classify | Claude Haiku | High volume (50–500 DMs/day/creator), structured output, strong multilingual; cost scales linearly with inbox size |
 | Draft replies | Claude Sonnet | Quality bar is "sent without edits" (≥70% target §7.4); runs on far fewer messages |
 | Voice style-card extraction | Explicitly configured Claude model | Consented refresh after history, manual refresh and weekly eligible-account refresh; per-send edit evidence and bounded batch distillation |
 

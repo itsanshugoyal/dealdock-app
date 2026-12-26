@@ -122,7 +122,13 @@ export function creatorBusinessContext(raw: Prisma.JsonValue | undefined, igAcco
   return own && typeof own === "object" && !Array.isArray(own) ? { ...ctx, ...(own as Record<string, unknown>) } : ctx;
 }
 
-function businessContextOf(org: { currencyCode: string; locale: string; businessContext: Prisma.JsonValue }, igAccountId: string): BusinessContextFields {
+/** What the creator said they do, or null when they haven't (never the stand-in the prompts use). */
+export function statedSummary(raw: Prisma.JsonValue, igAccountId: string): string | null {
+  const summary = creatorBusinessContext(raw, igAccountId)["businessSummary"];
+  return typeof summary === "string" && summary.trim() ? summary : null;
+}
+
+export function businessContextOf(org: { currencyCode: string; locale: string; businessContext: Prisma.JsonValue }, igAccountId: string): BusinessContextFields {
   const ctx = creatorBusinessContext(org.businessContext, igAccountId);
   // Rows saved before PUT /onboarding validated ranges may hold anything: only
   // whole, non-negative minor units with min <= max reach a prompt.

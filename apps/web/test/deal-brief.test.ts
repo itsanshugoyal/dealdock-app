@@ -21,6 +21,11 @@ describe("Docky's deal brief", () => {
     expect(brief?.windowText).toContain("2h");
   });
 
+  it("carries where the estimate came from, and nothing for a gifted-only ask", () => {
+    expect(dealBrief(thread({ estValueSource: "market" }), now)?.estimate).toMatchObject({ source: "market" });
+    expect(dealBrief(thread({ estValueMinMinor: null, estValueMaxMinor: null, estValueSource: "gifting" }, 2), now)?.estimate).toBeNull();
+  });
+
   it("keeps a window with plenty of time calm", () => {
     expect(dealBrief(thread({}, 20), now)).toMatchObject({ windowUrgent: false });
   });

@@ -142,7 +142,7 @@ export default function PaletteContent({ onClose, initialSearch = "" }: { onClos
                 >
                   <span className="min-w-0 flex-1 truncate"><bdi>{atHandle(thread.handle)}</bdi>{thread.participant.name && <span className="ml-2 text-ink-3">{thread.participant.name}</span>}</span>
                   {thread.topLabel && <LabelChip label={thread.topLabel} />}
-                  {thread.estValueMaxMinor !== null && <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor} maxMinor={thread.estValueMaxMinor} mode="range" kind="estimate" size="row" />}
+                  {thread.estValueMaxMinor !== null && <MoneyValue minor={thread.estValueMinMinor ?? thread.estValueMaxMinor} maxMinor={thread.estValueMaxMinor} mode="range" source={thread.estValueSource} kind="estimate" size="row" />}
                 </Command.Item>
               ))}
             </Command.Group>

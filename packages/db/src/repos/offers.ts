@@ -6,6 +6,7 @@ import { writeAudit } from "../audit-log";
 import { minorUnitsToNumber } from "../money";
 import { requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
 import { listDeals } from "./deals";
+import { refreshEstimatesQuietly } from "./estimates";
 
 /**
  * Offers & rate card (F3): draft context and estimate seeds. Prices are
@@ -89,7 +90,7 @@ export async function createOffer(
   const priceMaxMinor = price(input.priceMaxMinor) ?? null;
   assertRange(priceMinMinor, priceMaxMinor);
   const addOns = addOnsColumn(input.addOns, input.dealType, false);
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     const org = await tx.organization.findUnique({ where: { id: orgId }, select: { currencyCode: true } });
     if (!org) throw new DomainError("org_not_found", 404);
     const last = await tx.offer.aggregate({ where: { orgId }, _max: { sortOrder: true } });
@@ -115,12 +116,14 @@ export async function createOffer(
     });
     return toDto(row);
   });
+  await refreshEstimatesQuietly(orgId, { igAccountId: created.igAccountId });
+  return created;
 }
 
 export async function updateOffer(orgId: OrgId, seatId: string, offerId: string, patch: Partial<OfferInput>): Promise<OfferDto> {
   await requireSeatInOrg(orgId, seatId);
   if (patch.igAccountId) await requireIgAccountInOrg(orgId, patch.igAccountId);
-  return prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     const current = await tx.offer.findFirst({ where: { id: offerId, orgId } });
     if (!current) throw new DomainError("offer_not_in_org", 404);
     const priceMinMinor = price(patch.priceMinMinor);
@@ -150,6 +153,8 @@ export async function updateOffer(orgId: OrgId, seatId: string, offerId: string,
     });
     return toDto(row);
   });
+  await refreshEstimatesQuietly(orgId);
+  return updated;
 }
 
 /**
@@ -248,4 +253,5 @@ export async function deleteOffer(orgId: OrgId, seatId: string, offerId: string)
       orgId, seatId, action: "offer.deleted", entityType: "offer", entityId: current.id, detail: { name: current.name },
     });
   });
+  await refreshEstimatesQuietly(orgId);
 }

@@ -1,4 +1,4 @@
-import type { ClassificationLabel, DealReadDto } from "@dealdock/core";
+import type { ClassificationLabel, DealReadDto, EstimateSource } from "@dealdock/core";
 import { isCommerceLabel, replyWindowInfo } from "./format";
 import type { DemoThread } from "./types";
 
@@ -10,8 +10,8 @@ import type { DemoThread } from "./types";
  */
 export interface DealBrief {
   label: ClassificationLabel;
-  /** DealDock's estimate (a guess, never confirmed money); null when it has none. */
-  estimate: { minMinor: number | null; maxMinor: number | null } | null;
+  /** DealDock's estimate (never confirmed money) and where it came from; null when it has none. */
+  estimate: { minMinor: number | null; maxMinor: number | null; source: EstimateSource | null } | null;
   /** "Reply window · 2h left"; null for email and when Instagram's window isn't known. */
   windowText: string | null;
   /** Six hours or less left to reply. */
@@ -33,7 +33,7 @@ export function dealBrief(thread: DemoThread, now: number, withRead = false): De
   const label = thread.topLabel;
   if (!label || !isCommerceLabel(label) || thread.state === "closed" || thread.scamReason) return null;
   const estimate = thread.estValueMinMinor !== null || thread.estValueMaxMinor !== null
-    ? { minMinor: thread.estValueMinMinor, maxMinor: thread.estValueMaxMinor }
+    ? { minMinor: thread.estValueMinMinor, maxMinor: thread.estValueMaxMinor, source: thread.estValueSource ?? null }
     : null;
   const window = thread.channel === "email" ? null : replyWindowInfo(thread.replyWindow, now, "header");
   const windowText = window?.visible && !window.closed ? window.text : null;

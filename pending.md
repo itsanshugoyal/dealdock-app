@@ -91,7 +91,8 @@ The first four were merged in **#23**; what's left is under each.
 
 Thirteen of the flags below default to on since 22 December: they're kill switches now (set the env var to `"false"` to turn one off). Watch each in the pilot as its line says, then remove the flag. `revenueReports` and `invoiceLinks` stay off until the accountant's review (AGENTS.md "Feature flags").
 
-- [ ] Onboarding asks for prices before the Leak Scan, because the estimate uses them. Moving prices after the reveal needs a cheap re-estimate of the scanned threads once prices are set.
+- [ ] Onboarding asks for prices before the Leak Scan. They could move after the reveal: saving prices now works out the open conversations again.
+- [ ] The classify prompt still asks the model for a value range that nothing uses (estimates come from `estimateDeal`). Take it out of the prompt and schema the next time the paid quality eval runs.
 - [ ] Docky follow-ups from the 12 December plan, not built yet: a morning brief notification and "Ask Docky" (both behind a flag), and the dealdock.io promises the app doesn't keep yet. (The draft's tone controls shipped on 13 December: four steering chips plus "Tell Docky what to change…".)
 - [ ] Redesign v2 (docs/redesign/2026-12-13-redesign-v2-plan.md): all four phases are built (13 December), and phases 2 to 4 are off by default until reviewed. In demo mode, Settings → Previews turns each on in that browser only. Left for later:
   - Docky laughing for 1.5s after a send.

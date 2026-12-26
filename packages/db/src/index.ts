@@ -11,6 +11,7 @@ export * from "./repos/orgs";
 export * from "./repos/ingestion";
 export * from "./repos/inbox";
 export * from "./repos/classifications";
+export { estimateForMessage, refreshUnsourcedEstimates } from "./repos/estimates";
 export * from "./repos/threads";
 export * from "./repos/drafts";
 export * from "./repos/ledger";

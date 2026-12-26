@@ -11,7 +11,7 @@ const open = (lastInboundAt: string): ReplyWindow => ({ status: "open", lastInbo
 function inboxRow(overrides: Partial<InboxRow> = {}): InboxRow {
   return {
     threadId: "t1", igAccountId: "ig-1", participantHandle: "brand", participant: person("brand"), state: "open",
-    lastMessageAt: iso(60_000), lastInboundAt: iso(60_000), topLabel: "brand_deal", estValueMinMinor: 50_00, estValueMaxMinor: 100_00, estCurrencyCode: "INR",
+    lastMessageAt: iso(60_000), lastInboundAt: iso(60_000), topLabel: "brand_deal", estValueMinMinor: 50_00, estValueMaxMinor: 100_00, estCurrencyCode: "INR", estValueSource: null,
     preview: "Rates?", previewOutbound: false, messageCount: 1, unreplied: true, waitingSince: null, nudgeDue: false, draftReady: false, hasAudio: false,
     dealSignal: false, source: "dm", replyWindow: open(iso(60_000)), channel: "instagram", subject: null, scamReason: null, ...overrides,
   };
@@ -19,7 +19,7 @@ function inboxRow(overrides: Partial<InboxRow> = {}): InboxRow {
 function threadDetail(overrides: Partial<ThreadDetail> = {}): ThreadDetail {
   return {
     id: "t1", igAccountId: "ig-1", participantHandle: "brand", participant: person("brand"), state: "open", waitingSince: null, nudgeDue: false,
-    topLabel: "brand_deal", estValueMinMinor: 50_00, estValueMaxMinor: 100_00, estCurrencyCode: "INR", rationale: "Asks for rates.",
+    topLabel: "brand_deal", estValueMinMinor: 50_00, estValueMaxMinor: 100_00, estCurrencyCode: "INR", estValueSource: null, rationale: "Asks for rates.",
     lastInboundAt: iso(60_000), replyWindow: open(iso(60_000)), source: "dm",
     messages: [{ id: "m1", direction: "inbound", contentType: "text", text: "Rates?", sentAt: iso(60_000), origin: null, audio: null, classification: null }],
     sendInFlight: false, currentDraft: null, closedDeals: [], dealSignal: null, canSendVoice: false, channel: "instagram", subject: null, scamReason: null, deals: [], ...overrides,

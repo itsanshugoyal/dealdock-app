@@ -7,6 +7,7 @@ import { prisma } from "../client";
 import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
 import { creatorAccountOf, requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
+import { refreshEstimatesQuietly } from "./estimates";
 
 /** Brands from this creator's paid deals, newest first, each once. */
 export async function pastBrandsOf(orgId: OrgId, igAccountId: string, limit = 8): Promise<string[]> {
@@ -74,6 +75,8 @@ export async function saveInstagramProfile(orgId: OrgId, igAccountId: string, pr
     where: { id: igAccountId },
     data: { instagramProfile: parsed as unknown as Prisma.InputJsonValue, instagramProfileFetchedAt: new Date(parsed.fetchedAt) },
   });
+  // Followers and engagement can be all the market guide has.
+  await refreshEstimatesQuietly(orgId, { igAccountId });
 }
 
 export async function saveKnowledge(orgId: OrgId, igAccountId: string, seatId: string, input: CreatorKnowledge): Promise<KnowledgeResponse> {
@@ -85,5 +88,6 @@ export async function saveKnowledge(orgId: OrgId, igAccountId: string, seatId: s
     await tx.igAccount.update({ where: { id: igAccountId }, data: { knowledge: parsed.data as unknown as Prisma.InputJsonValue, knowledgeUpdatedAt: new Date() } });
     await writeAudit(tx, { orgId, seatId, action: "knowledge.updated", entityType: "ig_account", entityId: igAccountId, detail: {} });
   });
+  await refreshEstimatesQuietly(orgId, { igAccountId });
   return getKnowledge(orgId, igAccountId);
 }

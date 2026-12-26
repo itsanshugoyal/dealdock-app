@@ -81,6 +81,7 @@ export function toThreadDetail(
     estValueMinMinor: detail.estValueMinMinor,
     estValueMaxMinor: detail.estValueMaxMinor,
     estCurrencyCode: detail.estCurrencyCode,
+    estValueSource: detail.estValueSource,
     rationale: detail.rationale,
     lastInboundAt: iso(detail.lastInboundAt),
     replyWindow: replyWindowOf(detail.channel, detail.lastInboundAt, ctx.now, ctx.humanAgentEnabled),

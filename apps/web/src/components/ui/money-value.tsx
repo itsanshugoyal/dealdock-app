@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type HTMLAttributes, type ReactNode } from "react";
-import { CURRENCY_SYMBOL, formatMoneyCompact, formatMoneyExact, formatMoneyRange, type MoneyContext } from "@dealdock/core";
+import { CURRENCY_SYMBOL, estimateSourceText, formatMoneyCompact, formatMoneyExact, formatMoneyRange, type EstimateSource, type MoneyContext } from "@dealdock/core";
 import { useReducedMotion } from "../../lib/keyboard";
 import { useMoneyContext } from "../../lib/use-demo";
 import { cx } from "./cx";
@@ -25,6 +25,8 @@ export interface MoneyValueProps extends Omit<HTMLAttributes<HTMLSpanElement>, "
    * estimate turn it off; screen readers still hear "estimated".
    */
   estimatePrefix?: boolean;
+  /** Where an estimate came from: said on hover and to screen readers; the market guide's also starts with "~". */
+  source?: EstimateSource | null;
   /** Explicit money context (the onboarding region preview); defaults to the org's. */
   ctx?: MoneyContext;
 }
@@ -46,7 +48,7 @@ export function formatMoney(minor: number, maxMinor: number | null | undefined, 
  * The ONLY way money renders (DESIGN §3.4). Always carries class `money`.
  * Never use it to show ₹0 while loading — render a Skeleton instead.
  */
-export function MoneyValue({ minor, maxMinor, mode, kind, size = "inline", estimatePrefix = true, ctx, className, ...rest }: MoneyValueProps) {
+export function MoneyValue({ minor, maxMinor, mode, kind, size = "inline", estimatePrefix = true, source, ctx, className, ...rest }: MoneyValueProps) {
   const { money } = useMoneyContext();
   const context = ctx ?? money;
   const resolved: MoneyMode = mode ?? (maxMinor != null && maxMinor !== minor ? "range" : "compact");
@@ -56,9 +58,11 @@ export function MoneyValue({ minor, maxMinor, mode, kind, size = "inline", estim
   const body: ReactNode = size === "hero" && single && text.startsWith(symbol)
     ? <><span className="dd-symbol-hero">{symbol}</span>{text.slice(symbol.length)}</>
     : text;
+  const from = estimateSourceText(source);
   return (
-    <span className={cx("money", SIZE[size], kind && KIND[kind], className)} {...rest}>
-      {kind === "estimate" && <>{estimatePrefix && <span aria-hidden>est. </span>}<span className="sr-only">estimated </span></>}
+    <span className={cx("money", SIZE[size], kind && KIND[kind], className)} title={from ? from[0]!.toUpperCase() + from.slice(1) : undefined} {...rest}>
+      {kind === "estimate" && <>{estimatePrefix && <span aria-hidden>est. </span>}<span className="sr-only">estimated {from && `from ${from.replace(/^from /, "")} `}</span></>}
+      {source === "market" && <span aria-hidden>~</span>}
       {body}
     </span>
   );

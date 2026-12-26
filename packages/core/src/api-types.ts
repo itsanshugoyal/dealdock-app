@@ -54,6 +54,9 @@ export interface ReplyWindow {
 
 // ── Inbox ─────────────────────────────────────────────────────────────────
 
+/** What an estimate is based on, best first; gifting: there is no fee to estimate (core deal-estimate). */
+export type EstimateSource = "budget" | "offers" | "past_deals" | "usual" | "market" | "gifting";
+
 export interface InboxRow {
   threadId: string;
   /** The connected Instagram account the conversation belongs to (roster filtering, account chip). */
@@ -67,6 +70,8 @@ export interface InboxRow {
   estValueMinMinor: number | null;
   estValueMaxMinor: number | null;
   estCurrencyCode: string | null;
+  /** Where the estimate came from; null when it was saved before sources were. */
+  estValueSource: EstimateSource | null;
   /** Latest message text in the conversation. */
   preview: string;
   /** The preview is our own outbound message (rows show "You: …"). */
@@ -287,6 +292,8 @@ export interface ThreadDetail {
   estValueMinMinor: number | null;
   estValueMaxMinor: number | null;
   estCurrencyCode: string | null;
+  /** Where the estimate came from; null when it was saved before sources were. */
+  estValueSource: EstimateSource | null;
   rationale: string | null;
   lastInboundAt: string | null;
   replyWindow: ReplyWindow;

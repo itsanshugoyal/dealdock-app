@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { estimateSourceText } from "@dealdock/core";
 import { ChevronDown, Copy, ExternalLink, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { compactCount, confidenceWords, formatDate, pluralize } from "../../lib/format";
 import type { DemoMessage, DemoThread } from "../../lib/use-demo";
@@ -70,7 +71,7 @@ function SenderPanel({ view, name, recipient, email, classification, scam, onClo
       ? <><MoneyValue minor={participant.closedTotalMinor} mode="exact" kind="confirmed" className="font-semibold" /> · {participant.closedDeals} {pluralize(participant.closedDeals, "sale")}</>
       : "None yet"],
     ...(classification ? [["How sure DealDock is", <>{confidenceWords(classification.confidence, classification.label)}{reason && <span className="mt-0.5 block text-ink-3">{reason}</span>}</>] as [string, ReactNode]] : []),
-    ...(view.estValueMaxMinor !== null && !scam ? [["Could be worth", <><MoneyValue minor={view.estValueMinMinor ?? view.estValueMaxMinor} maxMinor={view.estValueMaxMinor} kind="neutral" className="font-semibold" /> · Docky&apos;s estimate</>] as [string, ReactNode]] : []),
+    ...(view.estValueMaxMinor !== null && !scam ? [["Could be worth", <><MoneyValue minor={view.estValueMinMinor ?? view.estValueMaxMinor} maxMinor={view.estValueMaxMinor} source={view.estValueSource} kind="neutral" className="font-semibold" /> · {estimateSourceText(view.estValueSource) ?? "Docky's estimate"}</>] as [string, ReactNode]] : []),
   ];
   return (
     <>

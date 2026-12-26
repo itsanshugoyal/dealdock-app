@@ -459,15 +459,15 @@ function Business({ onNext }: { onNext: () => void }) {
       <p className="text-[14px] text-ink-2">Use your usual range, or skip prices for now and add exact offers later.</p>
       <div className="mt-3 overflow-hidden rounded-2xl bg-surface shadow-card">
         <PriceRow label="Brand deal" hint="per campaign">
-          <MoneyField size="inline" label="Brand deal from" value={prices.brandMin} onChange={(value) => setPrices({ ...prices, brandMin: value })} placeholder="50000" />
+          <MoneyField size="inline" label="Brand deal from" value={prices.brandMin} onChange={(value) => setPrices({ ...prices, brandMin: value })} placeholder="From" />
           <span className="text-ink-3">to</span>
-          <MoneyField size="inline" label="Brand deal up to" value={prices.brandMax} onChange={(value) => setPrices({ ...prices, brandMax: value })} placeholder="150000" />
+          <MoneyField size="inline" label="Brand deal up to" value={prices.brandMax} onChange={(value) => setPrices({ ...prices, brandMax: value })} placeholder="Up to" />
         </PriceRow>
         <PriceRow label="Coaching" hint="per package">
-          <MoneyField size="inline" label="Coaching package" value={prices.coaching} onChange={(value) => setPrices({ ...prices, coaching: value })} placeholder="25000" />
+          <MoneyField size="inline" label="Coaching package" value={prices.coaching} onChange={(value) => setPrices({ ...prices, coaching: value })} placeholder="Price" />
         </PriceRow>
         <PriceRow label="Course" hint="per seat">
-          <MoneyField size="inline" label="Course price" value={prices.course} onChange={(value) => setPrices({ ...prices, course: value })} placeholder="7999" />
+          <MoneyField size="inline" label="Course price" value={prices.course} onChange={(value) => setPrices({ ...prices, course: value })} placeholder="Price" />
         </PriceRow>
       </div>
       <label className="mt-5 block">

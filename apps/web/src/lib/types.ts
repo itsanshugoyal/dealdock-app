@@ -86,6 +86,7 @@ import type {
   VoiceRuleScope,
   VoiceRuleStatus,
   VoiceStudio,
+  EstimateSource,
 } from "@dealdock/core";
 
 /** A deliverable's progress and dates (PATCH /deals/:id/deliverables/:deliverableId); null clears a date. */
@@ -169,6 +170,8 @@ export interface DemoThread {
   estValueMinMinor: number | null;
   estValueMaxMinor: number | null;
   estCurrencyCode: string | null;
+  /** Where the estimate came from; unset when it isn't known. */
+  estValueSource?: EstimateSource | null;
   rationale: string | null;
   routedTo: "inbox" | "review_queue";
   /** Decided in the Review Queue (demo rows keep it; the API drops a reviewed item instead). */

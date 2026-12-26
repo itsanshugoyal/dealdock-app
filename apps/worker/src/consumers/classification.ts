@@ -4,6 +4,7 @@ import { HIGH_INTENT_LABELS, isFeatureEnabled, QUEUES } from "@dealdock/core";
 import { createPipeline } from "@dealdock/ai";
 import {
   asOrgId,
+  estimateForMessage,
   getClassifyContext,
   getMessageForClassification,
   saveClassification,
@@ -145,21 +146,25 @@ export function startClassificationWorker() {
       const routed = routeClassification(result, transcript || message.text, message.threadLabel);
       result = routed.result;
       const routedTo = routed.routedTo;
+      const read = withRead ? result.read ?? null : null;
+      // Worked out from the creator's own prices, deals and audience (core estimateDeal); the model's own range is never used.
+      const estimate = await estimateForMessage(orgId, { messageId: message.id, label: result.label, read });
 
       await saveClassification(orgId, {
         messageId: message.id,
         label: result.label,
         confidence: result.confidence,
         language: result.language,
-        valueMinMinor: result.valueRange?.minMinor ?? null,
-        valueMaxMinor: result.valueRange?.maxMinor ?? null,
+        valueMinMinor: estimate?.minMinor ?? null,
+        valueMaxMinor: estimate?.maxMinor ?? null,
+        valueSource: estimate?.source ?? null,
         rationale: result.rationale,
         modelVersion: result.modelVersion,
         promptVersion: result.promptVersion,
         routedTo,
         source: data.source,
         // Only what the message said; a scam or a non-money label carries none.
-        ...(withRead ? { dealRead: HIGH_INTENT_LABELS.includes(result.label) ? result.read ?? null : null } : {}),
+        ...(withRead ? { dealRead: HIGH_INTENT_LABELS.includes(result.label) ? read : null } : {}),
       });
 
       // Pre-generate drafts for confident high-intent messages (<5s SLA path).
@@ -190,14 +195,14 @@ export function startClassificationWorker() {
         data.source === "live" &&
         routedTo === "inbox" &&
         isHighIntent &&
-        (result.valueRange?.maxMinor ?? 0) >= notifyMin
+        (estimate?.maxMinor ?? 0) >= notifyMin
       ) {
         await notificationsQueue.add("high-value", {
           orgId: data.orgId,
           kind: "high_value",
           threadId: message.threadId,
           handle: message.participantHandle,
-          valueMaxMinor: result.valueRange?.maxMinor,
+          valueMaxMinor: estimate?.maxMinor ?? undefined,
           currencyCode: creator.currencyCode,
         });
       }

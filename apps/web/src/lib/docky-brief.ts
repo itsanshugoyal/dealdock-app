@@ -1,4 +1,4 @@
-import { AT_RISK_MS, type DealDto, type ReplyWindow } from "@dealdock/core";
+import { AT_RISK_MS, type DealDto, type EstimateSource, type ReplyWindow } from "@dealdock/core";
 import { atHandle, displayName, pluralize, replyWindowInfo } from "./format";
 import type { NextUpRow } from "./next-up-rows";
 import { brandOf, type LatePayment } from "./today-deals";
@@ -18,7 +18,7 @@ export interface BriefItem {
   cta: string;
   href: string;
   tone: "neutral" | "alert" | "money" | "waiting" | "review";
-  estimate?: { minMinor: number | null; maxMinor: number | null };
+  estimate?: { minMinor: number | null; maxMinor: number | null; source?: EstimateSource | null };
   amountMinor?: number;
   threadId?: string;
   /** A late payment's deal. */
@@ -78,7 +78,7 @@ export function dockyBrief(input: {
       cta: pick.thread.draftReady ? "Review & send" : "Reply",
       title: `Reply to ${displayName(pick.thread.participant, pick.thread.handle)}`,
       detail: [closing && left?.visible ? left.text : closing ? "Closing soon" : "The biggest one waiting", pick.thread.draftReady ? "draft ready" : null].filter(Boolean).join(" · "),
-      ...(pick.thread.estValueMinMinor !== null || pick.thread.estValueMaxMinor !== null ? { estimate: { minMinor: pick.thread.estValueMinMinor, maxMinor: pick.thread.estValueMaxMinor } } : {}),
+      ...(pick.thread.estValueMinMinor !== null || pick.thread.estValueMaxMinor !== null ? { estimate: { minMinor: pick.thread.estValueMinMinor, maxMinor: pick.thread.estValueMaxMinor, source: pick.thread.estValueSource ?? null } } : {}),
     });
   }
   const late = input.late;
