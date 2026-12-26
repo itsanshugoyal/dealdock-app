@@ -7,9 +7,9 @@ For the DealDock app (ID 1507632491179829), use case Instagram API, Unified Logi
 
 ## State of the form (25 December)
 
-Saved in Meta's form: the three permission texts and their agreements, the service providers, the responsible entity (DealDock, India), "No" to national security requests, "None of the above" for policies on authority requests (DealDock has no written policy), the website platform (https://app.dealdock.io/), the reviewer steps, "Yes" to Facebook Login, and one video for each permission. All five sections are ticked, and the owner has entered the reviewer's password. **The owner submitted it on 25 December 2026; Meta shows "Review in progress"** and says most submissions are reviewed within 20 days (about 14 January 2027).
+Saved in Meta's form: the three permission texts and their agreements, the service providers, the responsible entity (DealDock, India), "No" to national security requests, "None of the above" for policies on authority requests (DealDock has no written policy), the website platform (https://app.dealdock.io/), the reviewer steps, "Yes" to Facebook Login, and one video for each permission. All five sections are ticked, and the owner has entered the reviewer's password. **The owner submitted it on 25 December 2026, and Meta approved it the same day** (all three permissions and `public_profile`). The app was published on 26 December.
 
-Until Meta decides, keep the reviewer's path working: don't change the reviewer's password, disconnect @dealdock.io from DealDock Review, remove the keyword PRICE, or change the Meta app's settings. If the reviewer disconnects @dealdock.io, connect it again.
+The review is over, so the reviewer's login, @dealdock.io's connection to DealDock Review and the keyword PRICE no longer have to stay as they are. A second round (insights) will need a reviewer login again.
 
 Done on 25 December:
 

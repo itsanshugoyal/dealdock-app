@@ -1,6 +1,6 @@
 # Pending (not blocking launch)
 
-Launch blockers are in [launch-pending.md](launch-pending.md). This file holds what is optional, comes later, or waits on a trigger. Updated 25 December 2026. The full history up to 7 December is in git (`git log -p pending.md`).
+Launch blockers are in [launch-pending.md](launch-pending.md). This file holds what is optional, comes later, or waits on a trigger. Updated 26 December 2026. The full history up to 7 December is in git (`git log -p pending.md`).
 
 ## Reviews: not needed for the pilot, each has a trigger
 
@@ -11,7 +11,7 @@ Launch blockers are in [launch-pending.md](launch-pending.md). This file holds w
 
 Setup and Google verification are launch items ([launch-pending.md](launch-pending.md#2-gmail)).
 
-- Optional: a Pub/Sub topic with Gmail push permission (`GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_VERIFICATION_TOKEN`), so new mail appears within a minute instead of on the 2-minute poll. The code already handles it; this is setup only, in the Gmail Google Cloud project from launch item 2, so it waits for that project to exist.
+- Optional: a Pub/Sub topic with Gmail push permission (`GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_VERIFICATION_TOKEN`), so new mail appears within a minute instead of on the 2-minute poll. The code already handles it; this is setup only, in the `DealDock Gmail` Google Cloud project.
 - Ways around the paid CASA assessment, if it's too costly or stalls (recommended, not yet decided: pilot on the free unverified tier, then CASA Tier 2 before the 100-user cap or public signup):
   - Stay on the unverified tier: free, up to 100 users, warning screen.
   - A provider's pre-verified Google app (Unipile on its self-serve plans; Nylas only on its annual Pro plan with the Accelerator add-on): no CASA of our own, but Google's consent screen names the provider, it becomes a subprocessor reading creators' mail, and the Gmail adapter has to be rewritten against its API.
@@ -21,7 +21,7 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 ## Meta after Advanced Access
 
 - **Second review round:** `instagram_manage_insights` (proof of results), with Advanced Access (Unified Login names; `instagram_business_*` only for Instagram Login apps). Then turn on `META_INSIGHTS_ENABLED` and, once approved, `META_HUMAN_AGENT_ENABLED`.
-- **Remove `META_ADVANCED_ACCESS_ENABLED`** from the registry and the onboarding Connect step once Meta approves. It's on in production since 25 December.
+- **Remove `META_ADVANCED_ACCESS_ENABLED`** from the registry and the onboarding Connect step once an account with no role on the app has connected ([launch-pending.md](launch-pending.md#4-instagram-checks-now-that-the-app-is-live)). Meta approved the app on 25 December, and the flag is on in production.
 - **Unified Login questions** (`META_UNIFIED_LOGIN_ENABLED`), to answer from the logs and during the A7b removal:
   - Is `/me/assigned_instagram_accounts` empty when the app and the account share a portfolio? The `debug_token` fallback then applies.
   - Is `expires_in` absent for "never" tokens, and does the exchange need `redirect_uri`?
@@ -30,7 +30,6 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
   - Do `/{ig-id}/conversations`, attachment shapes and `from` ids match?
   - Do audio and PDF sends work on graph.facebook.com?
   - Does HUMAN_AGENT work once approved?
-  - Are webhooks signed with the Meta App secret?
   - Are the insight metric names valid there?
   - What does `X-Business-Use-Case-Usage` look like for sends?
   - Which id does the deletion `signed_request` carry?
@@ -39,12 +38,12 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 
 ## Limits of the comment reader (25 December)
 
-- It reads the newest 50 comments on each of the last 10 posts, and not replies to comments. After Meta grants Advanced Access, webhooks bring the rest. Read more posts only if creators miss leads on older ones.
-- Unsent messages come through Meta's webhook (`is_deleted`), which needs a Live app. Until then the two-minute sync checks what arrived in the last two hours (`apps/api/src/unsent-sync.ts`): it erases a message only when its conversation still lists others, no longer lists this one, and Instagram says it's gone. So a conversation's only message, or one unsent more than two hours after it arrived, waits for the webhook.
+- It reads the newest 50 comments on each of the last 10 posts, and not replies to comments. Comment webhooks, on since 26 December, should bring the rest; check that with a real comment first. Read more posts only if creators miss leads on older ones.
+- Unsent messages should come through Meta's webhook (`is_deleted`) now that the app is live; that hasn't been seen yet. The two-minute sync also checks what arrived in the last two hours (`apps/api/src/unsent-sync.ts`): it erases a message only when its conversation still lists others, no longer lists this one, and Instagram says it's gone. So a conversation's only message, or one unsent more than two hours after it arrived, waits for the webhook.
 
-## First sync says it is still reading (25 December)
+## Tracing
 
-- Inbox shows "Reading your last 30 days" whenever a connected account has no conversations, even after the scan has finished or failed. It should say that the scan is done and that new messages appear within about two minutes.
+- A DM's Sentry trace shows the worker's side but not the webhook request that brought it (seen 26 December). The API traces 20% of requests, so it may only have been left out; look again when one is sampled, or always trace `/webhooks/instagram` for a day.
 
 ## Hosting and backups (owner, before real creators)
 
@@ -58,7 +57,7 @@ The owner decided on 25 December to skip both for now.
 - **Decide whether this repository stays public.** It is public on GitHub (checked 25 December), so anyone can read the code, these lists and the launch docs. A scan for live keys found none in the current files; older commits weren't scanned. Going private uses up GitHub's free Actions minutes, and the browser gate is the biggest user of them.
 - **Two-factor login** on Meta (business portfolio and developer account), Paddle, Doppler (most important: it holds every secret), Vercel, Railway, GitHub, Clerk, Sentry, PostHog, Razorpay, Google and the registrar. Keep the recovery codes in a password manager, and make sure the co-founder can get in.
 - **Domain (A9):** turn on auto-renew and the transfer lock for `dealdock.io` (expires 25 Oct 2027, renews at about ₹7,259).
-- **Old Vercel project:** disconnect or delete `dealdock-app-web` in `infinitys-projects`, which posts a failing check on every PR. First confirm it doesn't serve `app.dealdock.io`.
+- **Old Vercel project:** disconnect or delete `dealdock-app-web` in `infinitys-projects`, which posts a failing check on every PR. Safe to remove: `app.dealdock.io` is served by the project `dealdock-app` in the marketing site's account (checked 26 December).
 - Optional: a stricter Sentry "every new issue" alert if the high-priority alert proves too quiet.
 
 ## Engineering

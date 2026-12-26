@@ -1,6 +1,6 @@
 # Launch runbook
 
-Step-by-step instructions for every open item in [launch-pending.md](../launch-pending.md) and the owner items in [pending.md](../pending.md). Each item says who does it, roughly how long it takes, the exact steps, and how you know it's done. Written 12 December 2026; statuses updated 25 December.
+Step-by-step instructions for every open item in [launch-pending.md](../launch-pending.md) and the owner items in [pending.md](../pending.md). Each item says who does it, roughly how long it takes, the exact steps, and how you know it's done. Written 12 December 2026; statuses updated 26 December.
 
 Vendor dashboards rename their menus often. If a label below doesn't match exactly, look for the closest one. In-app labels (DealDock's own buttons) are taken from the code.
 
@@ -8,8 +8,8 @@ Vendor dashboards rename their menus often. If a label below doesn't match exact
 
 | When | Items |
 |---|---|
-| Done | 1 Paddle payouts (submitted, waiting for Paddle), 2 Razorpay settings, 3 alert tests, 5 real DM test, 10 Meta App Review (submitted, waiting for Meta; F and G come after the decision) |
-| Next | 4 Gmail setup, 6 sign-in tests, 7 push, 8 payment tests, 9 export and deletion, then 11 Google verification |
+| Done | 1 Paddle payouts (waiting for Paddle's review), 2 Razorpay settings, 3 alert tests, 5 real DM test, 10 Meta App Review (approved and published; F is left) |
+| Next | 4 Gmail live test, 6 sign-in tests, 7 push, 8 payment tests, 9 export and deletion, 10F removal test, then 11 Google verification |
 | Before the first creators | 12 blind draft review |
 | Ongoing | 13 adding testers, 14 billing alerts |
 | Not blocking launch | 15 Vercel Pro and 16 Railway backups (both before real creators), 17–23 |
@@ -66,51 +66,12 @@ Vendor dashboards rename their menus often. If a label below doesn't match exact
 3. Within about 5–10 minutes you get a "Monitor is DOWN" email.
 4. Delete the `TEMP alert test` monitor. Check the two real monitors (`app.dealdock.io` and `api.dealdock.io/ready`) are green.
 
-### 4. Gmail: Google Cloud setup
+### 4. Gmail: live test
 
-*You, about an hour, then me. Production answers `email_not_configured` today, so the site sells Gmail that creators can't connect.*
+*You, 20 minutes, in a workspace other than DealDock Review.*
 
-**A. Pick the Google account that owns DealDock's Google projects.**
-- Best: the account that already holds Clerk's Google sign-in client. To find it, sign in to [console.cloud.google.com](https://console.cloud.google.com) with each Google account you use. Open **APIs & Services → Credentials** in each project and look for the client id starting `473366092399-`. Your personal `itsanshugoyalgmail.com` doesn't have it.
-- If you can't find it: create a Google account on `hello@dealdock.io` ("Create account → use my current email address instead"), so DealDock's Google setup doesn't live in a personal Gmail.
+Google's side is set up in the deltaod Google account: project `DealDock Gmail`, client `DealDock API`, redirect URI `https://api.dealdock.io/email/callback`, scopes `openid`, `email`, `gmail.readonly` and `gmail.send`, status **In production**, branding verified. The support email is `support@dealdock.io` (its own Google account, Editor on the project). The keys live in Doppler `prd_api`, never the worker, which refuses to start with them. Don't switch the app back to Testing: sign-ins expire every 7 days there.
 
-**B. Create the project and turn on the Gmail API.**
-1. Console → project picker (top bar) → **New project** → name `DealDock Gmail` → Create, then select it.
-2. **APIs & Services → Library** → search **Gmail API** → **Enable**.
-
-**C. Consent screen** (Google Auth Platform: left menu **OAuth consent screen**, or **Google Auth Platform → Get started**).
-1. **App information:** app name `DealDock`. User support email: pick the account's email (it only offers addresses you own).
-2. **Audience:** **External**.
-3. **Contact information:** an email you read.
-4. Finish, then open **Branding** and fill in:
-   - app home page `https://dealdock.io`
-   - privacy policy `https://dealdock.io/privacy`
-   - terms `https://dealdock.io/terms`
-   - authorized domain `dealdock.io`
-
-   Skip the logo for now. A logo forces brand verification before anything shows.
-5. **Data access → Add or remove scopes.** Tick `openid`, `.../auth/userinfo.email`, then paste these two under "Manually add scopes":
-   - `https://www.googleapis.com/auth/gmail.readonly`
-   - `https://www.googleapis.com/auth/gmail.send`
-
-   Update, then Save.
-6. **Audience → Publish app** → confirm. Status becomes **In production**. Google warns the app is unverified; that's expected (up to 100 users, who see a warning screen). **Don't leave it in Testing:** sign-ins expire every 7 days there.
-
-**D. OAuth client.**
-1. **Clients** (or Credentials) → **Create client** → type **Web application** → name `DealDock API`.
-2. **Authorized redirect URIs** → add exactly `https://api.dealdock.io/email/callback`. Create.
-3. Copy the **Client ID** and **Client secret** right away; the new console shows the secret once. Download the JSON as a backup.
-
-**E. Hand over.**
-1. Add three lines to `c:\code\dealdock-app\.env.live.local`:
-   ```
-   GOOGLE_CLIENT_ID=<client id>
-   GOOGLE_CLIENT_SECRET=<client secret>
-   GOOGLE_REDIRECT_URI=https://api.dealdock.io/email/callback
-   ```
-2. Tell me "Google keys added". **I** copy them into Doppler `prd_api` (never the worker, which refuses Google keys), wait for Railway's redeploy, and confirm the API stops answering `email_not_configured`.
-
-**F. Test (you, after my go-ahead).**
 1. `app.dealdock.io` → **Settings** → **Connect Gmail**. (New accounts see the Gmail step in onboarding instead.)
 2. Google shows **"Google hasn't verified this app"** → **Advanced** → **Go to DealDock (unsafe)** → allow both permissions.
 3. Back in Settings: "Gmail connected". Within a few minutes, the last 30 days of email appear in the inbox.
@@ -252,24 +213,19 @@ All must be filled. Most were done on 7 Dec; the icon is the one to check.
 3. Instagram shows a deletion request with a confirmation code (under Apps and websites → Removed). Its status link (`api.dealdock.io/meta/data-deletion/status?code=…`) reads "deleted" within a day.
 4. Tell me the time. I check the logs for which id Meta sent (an open question in pending.md). Then reconnect the tester.
 
-**G. When Meta approves.**
-1. Tell me. `META_ADVANCED_ACCESS_ENABLED` is already on in Doppler `prd_api` (since 25 December), so onboarding has no tester step to drop.
-2. You switch the Meta app's **App mode** (top of the dashboard) from Development to **Live**.
-
-If Meta rejects, forward me the reason. Most fixes are a re-recorded screencast or clearer instructions.
 
 ### 11. Google verification of the Gmail scopes
 
 *You (with drafts from me), 2–3 hours, then 4–8 weeks. Start after item 4 works.*
 
-1. **Domain ownership:** [search.google.com/search-console](https://search.google.com/search-console) → property `dealdock.io` → **Settings → Users and permissions** → add the Google account from 6A as **Owner**. The TXT record already exists; the account submitting must be an owner.
+1. Submit from the deltaod Google account: it owns both the project and `dealdock.io` in Search Console. The branding is already verified. Changing the app name, logo or links means verifying it again.
 2. **Demo video** (YouTube, unlisted, English):
    1. Start signed in to DealDock.
    2. Connect Gmail. Show Google's consent screen with the URL bar visible: it must show the client id and both Gmail permissions.
    3. Show emails appearing and being sorted (`gmail.readonly`).
    4. Approve a drafted reply and show it in Gmail's Sent, in the thread (`gmail.send`).
    5. Disconnect.
-3. **Submit:** Google Auth Platform → **Verification Center** → **Prepare for verification**. It checks branding, home page and privacy link. Then:
+3. **Submit:** Google Auth Platform → **Verification Center** → **Prepare for verification**. Then:
    - paste the scope justifications **I** draft
    - paste the video link
    - state that the privacy policy carries the Limited Use statement (dealdock.io/privacy, "Google user data" section)
@@ -300,7 +256,7 @@ If Meta rejects, forward me the reason. Most fixes are a re-recorded screencast 
 
 1. [developers.facebook.com/apps](https://developers.facebook.com/apps) → DealDock → **App roles → Roles** → **Add people** → **Instagram Tester** → their Instagram username → Submit.
 2. Reply to the creator: *"Open instagram.com on a computer or phone browser → Settings → Website permissions → Apps and websites → Tester invites → Accept DealDock. Then connect Instagram in DealDock."*
-3. Up to 500 testers. Not needed once Meta approves (item 10G).
+3. Up to 500 testers. Not needed once an account with no role on the app has connected ([launch-pending.md](../launch-pending.md#4-instagram-checks-now-that-the-app-is-live)).
 
 ### 14. When a `BillingNeedsManualCheck` email arrives (ongoing)
 
@@ -388,9 +344,8 @@ Give your co-founder their **own** login (invite them as admin) on each service 
 *You, 5 minutes. It posts a failing check on every PR.*
 
 1. vercel.com → team switcher → **infinitys-projects** → project **dealdock-app-web**.
-2. **Settings → Domains:** confirm `app.dealdock.io` is **not** listed there. It's served by the marketing site's account. If it is listed, stop and tell me.
-3. **Settings → Git → Disconnect.** That stops the PR checks.
-4. Optional: **Settings → Advanced → Delete Project.**
+2. **Settings → Git → Disconnect.** That stops the PR checks.
+3. Optional: **Settings → Advanced → Delete Project.** `app.dealdock.io` isn't served from it: that's `dealdock-app` in the marketing site's account (checked 26 December).
 
 ### 20. Chartered accountant
 
@@ -437,7 +392,6 @@ The options and trade-offs are in [pending.md](../pending.md#gmail-extras). My r
 
 | Item | What I do | Waiting on you for |
 |---|---|---|
-| 4 | Upload Google keys to Doppler `prd_api`, confirm Gmail appears | Keys in `.env.live.local` |
 | 5, 10F | Watch the trace and logs; answer the Unified Login questions | You telling me when you start |
 | 6, 8, 9 | Shorten the free period for test workspaces, check the deletion, clean up test accounts | The test emails |
 | 10 | Draft reviewer instructions, permission descriptions, questionnaire answers | Your go-ahead |
