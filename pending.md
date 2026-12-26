@@ -38,7 +38,7 @@ Setup and Google verification are launch items ([launch-pending.md](launch-pendi
 
 ## Limits of the comment reader (25 December)
 
-- It reads the newest 50 comments on each of the last 10 posts, and not replies to comments. Comment webhooks, on since 26 December, should bring the rest; check that with a real comment first. Read more posts only if creators miss leads on older ones.
+- It reads the newest 50 comments on each of the last 10 posts, and not replies to comments. Comment webhooks bring new comments on any post within seconds (checked 26 December). Read more posts only if creators miss leads on older ones.
 - Unsent messages should come through Meta's webhook (`is_deleted`) now that the app is live; that hasn't been seen yet. The two-minute sync also checks what arrived in the last two hours (`apps/api/src/unsent-sync.ts`): it erases a message only when its conversation still lists others, no longer lists this one, and Instagram says it's gone. So a conversation's only message, or one unsent more than two hours after it arrived, waits for the webhook.
 
 ## Tracing

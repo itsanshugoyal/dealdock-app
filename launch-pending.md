@@ -4,10 +4,10 @@ Only what still blocks launch; finished items are removed (history: `git log -p 
 
 ## 1. Before the first creator uses production
 
-1. **Sign-in and team flows** on `app.dealdock.io`: sign up, sign in with Google and with email and password, invite a teammate, sign out.
+1. **Two sign-in checks** on `app.dealdock.io`: sign up with an email and password (Google sign-up, sign-in and sign-out work), and one teammate invite on a Studio or Roster workspace. Invites never reached anyone until 26 December; the fix is tested, but no real invite has been accepted yet. Steps: [runbook item 6](docs/launch-runbook.md#6-sign-in-and-team-flows).
 2. **Razorpay live (A8):** one real ₹4,000 charge and refund. No plan has a subscription yet.
 3. **Push notifications** on a real iPhone and a real Android phone.
-4. **Export and deletion drill:** one account export (Settings → Your data → Download everything) and one account deletion, checked after its 7 days.
+4. **Deletion drill:** delete one throwaway workspace and check after its 7 days that it's gone.
 5. **Blind 50-draft review.** Both founders blind-score 50 real drafts from the production model (OpenAI `gpt-6-luna` at high effort). At least 70% rated A or B, scores recorded.
 
 ## 2. Gmail
@@ -24,11 +24,10 @@ Connecting is live, on Google's unverified tier: up to 100 users in total, who c
 
 ## 4. Instagram: checks now that the app is live
 
-Meta approved the app on 25 December, it was published on 26 December, and DMs arrive within seconds by webhook.
+Meta approved the app on 25 December, it was published on 26 December, and DMs and keyword comments arrive within seconds by webhook.
 
 1. **An Instagram account with no role on the Meta app can connect.** The account's owner has to log in. Until this passes, add each pilot creator as an Instagram Tester within a day of their email (App roles → Roles → Add people → Instagram Tester), and tell them to accept the invite before connecting: onboarding no longer shows that step.
-2. **A keyword comment arrives by webhook.** The `comments` field was off in Meta until 26 December; comments came in through the sync.
-3. **A7b:** remove DealDock from a connected account's Instagram and request deletion. The account shows as disconnected and the status page reads "deleted". Reconnect afterwards.
+2. **A7b:** remove DealDock from a connected account's Instagram and request deletion. The account shows as disconnected and the status page reads "deleted". Reconnect afterwards.
 
 ## 5. While the pilot runs
 

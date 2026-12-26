@@ -9,7 +9,7 @@ Vendor dashboards rename their menus often. If a label below doesn't match exact
 | When | Items |
 |---|---|
 | Done | 1 Paddle payouts (waiting for Paddle's review), 2 Razorpay settings, 3 alert tests, 5 real DM test, 10 Meta App Review (approved and published; F is left) |
-| Next | 4 Gmail live test, 6 sign-in tests, 7 push, 8 payment tests, 9 export and deletion, 10F removal test, then 11 Google verification |
+| Next | 4 Gmail live test, 6 the last sign-in checks, 7 push, 8 payment tests, 9 deletion, 10F removal test, then 11 Google verification |
 | Before the first creators | 12 blind draft review |
 | Ongoing | 13 adding testers, 14 billing alerts |
 | Not blocking launch | 15 Vercel Pro and 16 Railway backups (both before real creators), 17–23 |
@@ -104,14 +104,12 @@ You need: your tester Instagram account (the one added as Instagram Tester), a *
 
 ### 6. Sign-in and team flows
 
-*You (and your co-founder for the invite), 20 minutes. Use a private or incognito window each time.*
+*You (and your co-founder for the invite), 10 minutes. Use a private or incognito window each time. Google sign-up, sign-in and sign-out passed on 26 December.*
 
-1. **Google sign-up:** `app.dealdock.io` → Sign up → **Continue with Google** with a Google account that has never used DealDock → onboarding starts. Finish the first step, then sign out.
-2. **Email and password:** sign up with a different email and a password → enter the emailed code → onboarding starts → sign out → sign in again with the same email and password.
-3. **Invite:** as yourself, **Settings → Team → Invite someone** → your co-founder's email. They open the email, accept and land in your workspace with the role you chose. Check they can see the inbox.
-4. **Sign out** from the app. You land on the sign-in page, and going back to `app.dealdock.io` asks you to sign in.
+1. **Email and password:** `app.dealdock.io` → Sign up with an email that has never used DealDock and a password → enter the emailed code → onboarding starts → sign out → sign in again with the same email and password.
+2. **Invite:** only Studio (one assistant) and Roster (managers) workspaces have room for a teammate, and plans are changed by hand for now, so tell me which workspace to use. Then **Settings → Team → Invite** → your co-founder's email. They open the email (from Clerk, for DealDock), follow its link, sign up or in, and land in your workspace. Check they can see the inbox, then remove them: their next click asks them to choose a workspace.
 
-**Done when** all four pass. Afterwards I can delete the throwaway test accounts.
+**Done when** both pass. Afterwards I can delete the throwaway test accounts.
 
 ### 7. Push notifications on real phones
 
@@ -152,13 +150,10 @@ You need: your tester Instagram account (the one added as Instagram Tester), a *
 
 **Done when** both rails charged, showed active in DealDock, refunded and cancelled. I then delete both test workspaces.
 
-### 9. Export and deletion drill
+### 9. Deletion drill
 
-*You and me, 15 minutes plus a 7-day wait for deletion.*
+*You and me, 5 minutes plus a 7-day wait. The export was checked on 26 December.*
 
-**Export:** Settings → **Your data → Download everything**. Open the file and check it holds your workspace's conversations and settings.
-
-**Deletion:**
 1. Sign in to one of the throwaway workspaces from items 6 or 8.
 2. Settings → **Your data → Delete account** → confirm. The workspace is scheduled for deletion in 7 days, and the same screen offers to cancel.
 3. Tell me the date. After 7 days I check the database: that workspace must be gone.
