@@ -47,7 +47,7 @@ test.describe("Creators and Leave to me in the demo", () => {
       await expect(first).toContainText("Instagram disconnected");
       await sound(page);
       await page.getByRole("link", { name: "Who's free" }).click();
-      await expect(page.getByRole("region", { name: "Diya" })).toContainText("Free from 4 Jan");
+      await expect(page.getByRole("region", { name: "Diya" })).toContainText(/Free from \d{1,2} [A-Z][a-z]{2}/); // the demo calendar moves with today; freeFrom has unit tests
       await page.getByRole("link", { name: "Creators", exact: true }).click();
       await page.getByRole("button", { name: /^Diya \d+ to reply$/ }).click();
       await page.getByRole("link", { name: "Open @diya.moves's page" }).click();
