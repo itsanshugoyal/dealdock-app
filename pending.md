@@ -62,6 +62,7 @@ The owner decided on 25 December to skip both for now.
 
 ## Engineering
 
+- **A click can lose to the inbox opening its first conversation** (seen once in CI on 26 December, `tests/e2e/frame.spec.ts` "Creators opens a short menu"). On a wide screen `/inbox` replaces itself with the top conversation (`inbox-pane.tsx`, the `topId` effect). A click on another place made while that loads was overridden once: the page ended on the conversation. Clicking before and after the replace, and a cold dev server, didn't reproduce it, so the effect probably runs a second time. If it returns, keep the trace. A red run on main also stops Railway deploying that commit.
 - [ ] **E6** Nightly database dump stored off the host. Needed before real creators, unless Railway moves to Pro: Hobby can't schedule backups.
 - [ ] Stale first-invoice claim sweep that reconciles by `requestKey`. **Merged (#20).** Paddle has no client `Idempotency-Key`, so #20 drops the header and finds the transaction by `custom_data.requestKey` instead. Left: check the Razorpay and Paddle lookups against each rail's sandbox once.
 - [ ] Clerk: an expired session after Meta's login didn't recover through the server-side handshake. The in-app `/sign-in` covers it. **Merged (#21):** logs `x-clerk-auth-reason` on every Clerk redirect, `@clerk/nextjs` 6.39.12. Left: read that log line the next time it happens.
