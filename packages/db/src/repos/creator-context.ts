@@ -23,6 +23,7 @@ import { hasVoiceConsent } from "../voice-consent";
 import { listRecentOverrides } from "./classifications";
 import { inboundTexts } from "./drafts";
 import { storedAddOns } from "./offers";
+import { isUnsent } from "../sender-context";
 import { loadVoiceCorpus, type VoiceCorpusRow } from "./voice";
 
 /** The public address of a rate-card link: the web app's /rates/<token>. Null when off, or when WEB_APP_URL isn't a valid http(s) address. */
@@ -361,7 +362,7 @@ export interface DraftThreadContext {
   /** Email threads draft as emails (greeting, sign-off) and show their subject to the model. */
   channel: Channel;
   subject: string | null;
-  /** Last 12 messages, oldest first, with voice-note transcripts. */
+  /** Last 12 messages, oldest first, with voice-note transcripts and without unsent ones. */
   messages: Array<{ id: string; direction: "inbound" | "outbound"; contentType: "text" | "audio" | "attachment"; text: string; transcript: string | null; sentAt: Date }>;
   latestInbound: { id: string; text: string; label: ClassificationLabel | null } | null;
   /** The live (or in-flight) draft, if any. */
@@ -389,7 +390,7 @@ export async function getDraftThreadContext(orgId: OrgId, threadId: string): Pro
     classification: { select: { label: true, overrideLabel: true } },
   } as const;
   const [recent, latestInbound, liveDraft, exclusivities] = await Promise.all([
-    prisma.message.findMany({ where: { orgId, threadId }, orderBy: [{ sentAt: "desc" }, { id: "desc" }], take: 12, select }),
+    prisma.message.findMany({ where: { orgId, threadId }, orderBy: [{ sentAt: "desc" }, { id: "desc" }], take: 12, select: { ...select, raw: true } }),
     prisma.message.findFirst({ where: { orgId, threadId, direction: "inbound" }, orderBy: [{ sentAt: "desc" }, { id: "desc" }], select }),
     prisma.draft.findFirst({
       where: { orgId, threadId, status: { in: ["ready", "edited", "sending"] } },
@@ -405,7 +406,7 @@ export async function getDraftThreadContext(orgId: OrgId, threadId: string): Pro
     exclusivities,
     timezone: igAccount.org.timezone,
     channel: channelOf(igAccount.platform),
-    messages: recent.reverse().map((m) => ({ id: m.id, direction: m.direction, contentType: m.contentType, text: m.text, transcript: m.transcript, sentAt: m.sentAt })),
+    messages: recent.reverse().filter((m) => !isUnsent(m)).map((m) => ({ id: m.id, direction: m.direction, contentType: m.contentType, text: m.text, transcript: m.transcript, sentAt: m.sentAt })),
     latestInbound: latestInbound
       ? {
           id: latestInbound.id,

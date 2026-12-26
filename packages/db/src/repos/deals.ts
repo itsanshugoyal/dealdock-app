@@ -63,6 +63,7 @@ import type { OrgId } from "../org-id";
 import { writeAudit } from "../audit-log";
 import { creatorAccountOf, requireIgAccountInOrg, requireSeatInOrg } from "../seat-scope";
 import { minorUnitsToNumber, requireMinorUnits } from "../money";
+import { isUnsent } from "../sender-context";
 import { INVOICE_SELECT, lockIssuerProfile, nextNumberOf, supplierOf, toInvoiceDto, toPaymentDto, type InvoiceRow } from "../invoice-rows";
 import { REVIEW_SELECT, toReviewDto } from "../review-rows";
 
@@ -353,7 +354,7 @@ export async function getDealConversation(orgId: OrgId, threadId: string) {
         where: { orgId },
         orderBy: [{ sentAt: "desc" }, { id: "desc" }],
         take: 12, // getDraftThreadContext's window
-        select: { direction: true, contentType: true, text: true, transcript: true, sentAt: true },
+        select: { direction: true, contentType: true, text: true, transcript: true, sentAt: true, raw: true },
       },
     },
   });
@@ -362,7 +363,7 @@ export async function getDealConversation(orgId: OrgId, threadId: string) {
     igAccountId: thread.igAccountId,
     participantHandle: thread.participantHandle,
     timezone: thread.igAccount.org.timezone,
-    threadHistory: thread.messages.reverse().map((message) => ({ ...message, sentAt: message.sentAt.toISOString() })),
+    threadHistory: thread.messages.reverse().filter((message) => !isUnsent(message)).map(({ raw: _raw, ...message }) => ({ ...message, sentAt: message.sentAt.toISOString() })),
   };
 }
 

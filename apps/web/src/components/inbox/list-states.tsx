@@ -1,13 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowUp, ChevronRight, Mail, PlugZap } from "lucide-react";
 import { Docky } from "../docky";
 import { buttonClasses } from "../ui/button-classes";
 import { cx } from "../ui/cx";
 import { EmptyState } from "../ui/feedback";
-import { replySpeedWords } from "../../lib/inbox-rules";
-import { useInsights } from "../../lib/use-demo";
+import { usePoll } from "../use-poll";
+import { emptyInboxWords, replySpeedWords, type EmptyInboxStatus } from "../../lib/inbox-rules";
+import { appStore, useInsights } from "../../lib/use-demo";
 
 /**
  * The Inbox list's whole-page states (design guide 02): the first run, the first sync, all caught up, a search with no
@@ -38,17 +40,26 @@ export function FirstRun({ openAccess }: { openAccess: boolean }) {
   );
 }
 
-/** First sync: connected, and nothing has arrived yet. No made-up progress: it says what it's doing. */
+/** How often the first sync checks whether the scan is over. */
+const SCAN_POLL = { delays: [3_000, 5_000, 10_000], maxMs: 10 * 60_000 } as const;
+
+/** Connected, and nothing has arrived: still reading the last 30 days, or done and waiting for new messages. No made-up progress. */
 export function FirstSync() {
-  return (
-    <EmptyState
-      as="h2"
-      docky="thinking"
-      className="mx-auto max-w-md py-16"
-      title="Reading your last 30 days"
-      description="Brand deals come in first, so you can start while the rest arrives. You can leave this page; it keeps going. Usually under 3 minutes."
-    />
-  );
+  const [read, setStatus] = useState<EmptyInboxStatus | null>(null);
+  const expired = usePoll(async () => {
+    try {
+      const next = (await appStore.getLeakScan()).status;
+      setStatus(next);
+      return next !== "running";
+    } catch {
+      setStatus("error");
+      return true;
+    }
+  }, { ...SCAN_POLL, enabled: true, immediate: true });
+  const status = expired ? "error" : read;
+  if (!status) return null;
+  const words = emptyInboxWords(status);
+  return <EmptyState as="h2" docky={status === "running" ? "thinking" : "happy"} className="mx-auto max-w-md py-16" title={words.title} description={words.description} />;
 }
 
 /** All caught up, with the other tabs that still have work and, quietly, how fast replies went out this week. */

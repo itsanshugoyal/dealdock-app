@@ -1,6 +1,6 @@
 import { formatMoneyCompact, formatMoneyExact, type ApprovalSignal, type CurrencyCode, type DealDto, type PaymentHintDto } from "@dealdock/core";
 import { atHandle, byValueDesc, followUpDue, isWaiting, labelText, needsYou } from "./format";
-import type { DemoThread } from "./types";
+import type { DemoThread, LeakScanSummary } from "./types";
 
 /**
  * The Inbox's rules as pure functions (design guide 12 · F), so the list, the conversation and the tests share one
@@ -202,4 +202,20 @@ export function markMatch(text: string, query: string, lead = 24): { before: str
     from = space >= 0 && space < at ? space + 1 : at;
   }
   return { before: `${from > 0 ? "\u2026" : ""}${text.slice(from, at)}`, match: text.slice(at, at + needle.length), after: text.slice(at + needle.length) };
+}
+
+/** Where the last 30 days stand for a connected inbox with nothing in it; "error" when that can't be read. */
+export type EmptyInboxStatus = LeakScanSummary["status"] | "error";
+
+/** What a connected inbox with no conversations says: it's reading only while a scan runs, never after one finished, failed or wasn't asked for. */
+export function emptyInboxWords(status: EmptyInboxStatus): { title: string; description: string } {
+  return status === "running"
+    ? {
+        title: "Reading your last 30 days",
+        description: "Brand deals come in first, so you can start while the rest arrives. You can leave this page; it keeps going. Usually under 3 minutes.",
+      }
+    : {
+        title: "No messages to show yet",
+        description: "Your account is connected. New messages show up here within about two minutes of arriving.",
+      };
 }

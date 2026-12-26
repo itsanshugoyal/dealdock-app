@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeReplyWindow, type DealDto, type PaymentHintDto } from "@dealdock/core";
 import { replyWindowInfo } from "../src/lib/format";
-import { bannerFor, formatWorthSum, holdNewRows, inboxGroups, nextConversation, replySpeedWords, systemLines, type BannerInput } from "../src/lib/inbox-rules";
+import { bannerFor, emptyInboxWords, formatWorthSum, holdNewRows, inboxGroups, nextConversation, replySpeedWords, systemLines, type BannerInput } from "../src/lib/inbox-rules";
 import { replyTimeLeft } from "../src/lib/comment-leads";
 import type { DemoThread } from "../src/lib/types";
 import { expo, NOW } from "./expo-fixture";
@@ -10,6 +10,20 @@ const L = 100_000 * 100; // ₹1 lakh in paise
 const K = 1_000 * 100;
 const th = (id: string, low: number | null, high: number | null, patch: Partial<DemoThread> = {}): DemoThread =>
   ({ id, routedTo: "inbox", state: "open", unreplied: true, topLabel: "brand_deal", estValueMinMinor: low, estValueMaxMinor: high, lastMessageAt: 1, ...patch }) as DemoThread;
+
+describe("an inbox with no conversations yet", () => {
+  it("says it's reading only while the scan runs", () => {
+    expect(emptyInboxWords("running").title).toBe("Reading your last 30 days");
+  });
+  it("says new messages will appear once the scan is over, stopped or never ran", () => {
+    for (const status of ["done", "idle", "error"] as const) {
+      const words = emptyInboxWords(status);
+      expect(words.title).toBe("No messages to show yet");
+      expect(words.description).toContain("within about two minutes");
+      expect(words.description).not.toContain("30 days");
+    }
+  });
+});
 
 describe("worth sums", () => {
   const big = [1.2 * L, 1 * L, 80 * K, 1.2 * L, 70 * K, 60 * K, 45 * K, 40 * K].map(Math.round);

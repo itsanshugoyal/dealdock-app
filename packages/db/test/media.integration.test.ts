@@ -109,6 +109,22 @@ describe.runIf(shouldRun && Boolean(process.env.TEST_DATABASE_URL))("Voice notes
     ]);
   });
 
+  it("leaves an unsent message out of what Docky reads to draft", async () => {
+    const { orgId, igAccount } = await organization();
+    const base = { igAccountId: igAccount.id, igThreadId: "u9", participantHandle: "u9", participantIgId: "u9", direction: "inbound" as const };
+    const kept = await created(orgId, { ...base, igMessageId: `read-${orgId}-1`, text: "One Reel in January?", sentAt: new Date(Date.now() - 60_000) });
+    await created(orgId, { ...base, igMessageId: `read-${orgId}-photo`, contentType: "attachment", text: "", raw: { message: { attachments: [{ type: "image" }] } }, sentAt: new Date(Date.now() - 40_000) });
+    await created(orgId, { ...base, igMessageId: `read-${orgId}-2`, text: "Our budget is 60,000", sentAt: new Date(Date.now() - 20_000) });
+    await db.markMessageUnsent(orgId, { igAccountId: igAccount.id, igMessageId: `read-${orgId}-2`, dedupeKey: "none" });
+
+    // A real photo still reads as an attachment; the erased message isn't there at all.
+    const expected = [["text", "One Reel in January?"], ["attachment", ""]];
+    const draft = await db.getDraftThreadContext(orgId, kept.threadId);
+    expect(draft!.messages.map((m) => [m.contentType, m.text])).toEqual(expected);
+    const deal = await db.getDealConversation(orgId, kept.threadId);
+    expect(deal!.threadHistory.map((m) => [m.contentType, m.text])).toEqual(expected);
+  });
+
   it("lists what people sent lately for the unsend check, without what's already unsent or the creator's own", async () => {
     const { orgId, igAccount } = await organization();
     const now = Date.now();

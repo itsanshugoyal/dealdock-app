@@ -14,6 +14,11 @@ export function messageBody(message: { text: string; transcript: string | null }
   return message.text.trim() ? message.text : message.transcript ?? "";
 }
 
+/** Whether its sender unsent it on Instagram (UNSENT_CONTENT). Nothing is left to read, so what Docky reads leaves it out: as an attachment it would draft a reply about one. */
+export function isUnsent(message: { raw: unknown }): boolean {
+  return typeof message.raw === "object" && message.raw !== null && (message.raw as { unsent?: unknown }).unsent === true;
+}
+
 /**
  * The classification behind a thread's denormalized estimate, also used to
  * write it (refreshThreadClassificationState in classifications.ts):
