@@ -15,7 +15,7 @@ Only what still blocks launch; finished items are removed (history: `git log -p 
 Connecting is live, on Google's unverified tier: up to 100 users in total, who click through a "Google hasn't verified this app" screen. The branding is verified and shown to users since 26 December.
 
 1. **Live test,** in a workspace other than DealDock Review: an inbox connects, the last 30 days sync, an approved reply goes out as a threaded Gmail reply, and disconnecting stops syncing. Until it passes, don't count on Gmail for a pilot creator. Steps: [runbook item 4](docs/launch-runbook.md#4-gmail-live-test).
-2. **Google's review of the Gmail permissions,** 4–8 weeks. Needed before the 100th Gmail user and for public signup, and it removes the warning screen. Left: a demo video (it needs the live test to pass first), a written reason for each permission, then the yearly CASA security assessment from an approved lab (about $540–1,800 a year). Alternatives and the fallback: [pending.md](pending.md#gmail-extras).
+2. **Google's review of the Gmail permissions,** 4–8 weeks. Needed before the 100th Gmail user and for public signup, and it removes the warning screen. The form answers and video script are written: [docs/google-gmail-review.md](docs/google-gmail-review.md). Left: record the demo video (after the live test passes), submit, then the yearly CASA security assessment from an approved lab (about $540–1,800 a year). Alternatives and the fallback: [pending.md](pending.md#gmail-extras).
 
 ## 3. Creators outside India: Paddle (A8b)
 

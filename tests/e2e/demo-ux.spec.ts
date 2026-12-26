@@ -23,6 +23,7 @@ test.describe("demo product UI regressions", () => {
     await page.goto("/onboarding");
     await page.getByRole("button", { name: "Get started" }).click();
     await expect(page.getByRole("heading", { name: "Where do your deals arrive?" })).toBeVisible();
+    await expect(page.getByText("sends the text of your emails to OpenAI", { exact: false })).toBeVisible();
     // DemoStore.connectEmail returns a relative onboarding URL; no Google sign-in occurs.
     await page.getByRole("button", { name: "Connect Gmail" }).click();
     await expect(page).toHaveURL(/\/onboarding\?step=connect&email=connected$/);

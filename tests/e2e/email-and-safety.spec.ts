@@ -23,6 +23,7 @@ test.describe("email, scam warnings, creator profiles and voice disclosure in th
     const diya = section.locator("li").filter({ hasText: "collabs@diyamehra.example" });
     await expect(diya).toContainText("For @diya.moves");
     await expect(diya).toContainText(/Connected · synced/);
+    await expect(section.getByText("sends the text of your emails to OpenAI", { exact: false })).toBeVisible();
     // A Gmail inbox is never listed as an Instagram account.
     await expect(page.locator("#instagram").getByText("collabs@diyamehra.example")).toHaveCount(0);
     await noOverflow(page);

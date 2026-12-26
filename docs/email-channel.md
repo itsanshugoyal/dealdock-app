@@ -11,8 +11,8 @@ reply as a threaded Gmail reply. Nothing is sent without a person approving it.
 2. OAuth consent screen: add the scopes `openid`, `email`,
    `https://www.googleapis.com/auth/gmail.readonly` and
    `https://www.googleapis.com/auth/gmail.send`.
-   The two Gmail scopes are **restricted**: production use needs Google's OAuth
-   verification, including a third-party security assessment. Until then set
+   `gmail.readonly` is **restricted** and `gmail.send` sensitive: production use needs
+   Google's OAuth verification, including a third-party security assessment. Until then set
    the publishing status to **In production** (unverified): up to 100 users can
    connect and see a warning screen. Avoid **Testing** mode, where refresh
    tokens expire after 7 days. Keep Gmail in its own Google Cloud project, apart

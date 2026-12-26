@@ -214,14 +214,9 @@ All must be filled. Most were done on 7 Dec; the icon is the one to check.
 *You (with drafts from me), 2–3 hours, then 4–8 weeks. Start after item 4 works.*
 
 1. Submit from the deltaod Google account: it owns both the project and `dealdock.io` in Search Console. The branding is already verified. Changing the app name, logo or links means verifying it again.
-2. **Demo video** (YouTube, unlisted, English):
-   1. Start signed in to DealDock.
-   2. Connect Gmail. Show Google's consent screen with the URL bar visible: it must show the client id and both Gmail permissions.
-   3. Show emails appearing and being sorted (`gmail.readonly`).
-   4. Approve a drafted reply and show it in Gmail's Sent, in the thread (`gmail.send`).
-   5. Disconnect.
+2. **Demo video** (YouTube, unlisted, English): follow the script in [google-gmail-review.md](google-gmail-review.md#demo-video).
 3. **Submit:** Google Auth Platform → **Verification Center** → **Prepare for verification**. Then:
-   - paste the scope justifications **I** draft
+   - paste the reasons for each permission from [google-gmail-review.md](google-gmail-review.md#reasons-for-each-permission)
    - paste the video link
    - state that the privacy policy carries the Limited Use statement (dealdock.io/privacy, "Google user data" section)
    - submit

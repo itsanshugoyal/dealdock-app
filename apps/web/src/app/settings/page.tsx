@@ -8,6 +8,7 @@ import { Activity, AlertTriangle, AtSign, AudioLines, Bell, BookUser, ChevronRig
 import { businessFacts, creatorAnswers, profileFor, withCreatorProfile, type BusinessFacts } from "../../lib/business-profile";
 import { agoText, formatDate, pluralize, roleText, tierText, zoneText } from "../../lib/format";
 import { withoutErrors } from "../../lib/form-errors";
+import { GMAIL_AI_NOTICE, addInboxChoice } from "../../lib/gmail-connect";
 import { useMinuteClock } from "../../lib/keyboard";
 import { SETTINGS_GROUPS, settingsGroupFor, visibleSettingsSections, type SettingsGroupId } from "../../lib/settings-sections";
 import { errorMessage } from "../../lib/snapshot";
@@ -359,7 +360,6 @@ function EmailSection() {
   const { locale, timezone } = useMoneyContext();
   const [busy, setBusy] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState<EmailAccountView | null>(null);
-  const roster = settings.tier === "roster" && settings.accounts.length > 1;
   const creators = settings.accounts.filter((account) => account.status !== "disconnected");
   const creatorOf = (id: string | null) => settings.accounts.find((account) => account.id === id)?.handle;
 
@@ -392,6 +392,7 @@ function EmailSection() {
 
   if (inboxes.data?.available === false) return null;
   const accounts = inboxes.data?.accounts ?? [];
+  const adding = addInboxChoice(settings, accounts.length);
   const addRow = (label: string) => (
     <>
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand"><Plus aria-hidden size={18} /></span>
@@ -400,7 +401,7 @@ function EmailSection() {
   );
   const addLabel = accounts.length ? "Connect another Gmail inbox" : "Connect Gmail";
   return (
-    <Group id="email" title="Email" description="Bring brand emails into the same inbox. DealDock reads your primary inbox and sends only the replies you approve.">
+    <Group id="email" title="Email" description={`Bring brand emails into the same inbox. DealDock reads your primary inbox and sends only the replies you approve. ${GMAIL_AI_NOTICE}`}>
       {inboxes.status === "error" && !inboxes.data ? (
         <ErrorState thing="your email inboxes" reason={inboxes.error} onRetry={() => void appStore.loadEmailAccounts()} />
       ) : !inboxes.data ? <div className="p-4"><Skeleton className="h-12" /></div> : (
@@ -408,7 +409,7 @@ function EmailSection() {
           <ul>
             {accounts.map((inbox, index) => {
               const healthy = inbox.status === "active";
-              const creator = roster ? creatorOf(inbox.ownerAccountId) : null;
+              const creator = settings.tier === "roster" && settings.accounts.length > 1 ? creatorOf(inbox.ownerAccountId) : null;
               return (
                 <li key={inbox.id}>
                   {index > 0 && <Divider />}
@@ -430,10 +431,10 @@ function EmailSection() {
               );
             })}
           </ul>
-          {canManage !== false && creators.length > 0 && (
+          {canManage !== false && (adding === "choose" || adding === "connect") && (
             <>
               {accounts.length > 0 && <Divider />}
-              {roster ? (
+              {adding === "choose" ? (
                 <Menu
                   label={addLabel}
                   header="Whose inbox is it?"
@@ -447,7 +448,7 @@ function EmailSection() {
               )}
             </>
           )}
-          {creators.length === 0 && <p className="px-4 py-3 text-caption text-ink-2 md:px-5">Connect Instagram first: each inbox belongs to a creator.</p>}
+          {adding === "needs_instagram" && <p className="px-4 py-3 text-caption text-ink-2 md:px-5">Connect Instagram first: each inbox belongs to a creator.</p>}
         </>
       )}
       <ConfirmDialog open={disconnecting !== null} onClose={() => setDisconnecting(null)} title={`Disconnect ${disconnecting?.address ?? "this inbox"}?`} confirmLabel="Disconnect" destructive busy={busy !== null} busyLabel="Disconnecting…" onConfirm={() => void disconnect()}>
