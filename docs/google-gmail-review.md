@@ -10,7 +10,7 @@ DealDock fits the Gmail policy's "productivity applications" use: it sorts a cre
 
 > DealDock is an inbox for content creators. It shows brand emails beside Instagram DMs, sorts them (brand deal, coaching enquiry, spam and so on), works out what each may be worth, and drafts a reply for the creator to edit and approve.
 >
-> We use gmail.readonly to read the conversations in the creator's own inbox: the last 30 days when they connect, then new messages. We read the sender, subject, date and message text, and show the conversation in DealDock. We read the creator's own replies in those conversations so DealDock knows which ones are already answered. Attachments are opened only when the creator clicks one, and are not stored. We skip Promotions, Social, Updates, Forums, Spam, Trash, drafts and chats.
+> We use gmail.readonly to read the conversations in the creator's own inbox: the last 30 days when they connect, then new messages. We read the sender, subject, date and message text, and show the conversation in DealDock. We read the creator's own replies in those conversations so DealDock knows which ones are already answered. Attachments are opened only when the creator clicks one, and are not stored. We skip Promotions, Social, Updates, Forums, Spam, Trash, drafts and chats, and automated mail from no-reply senders.
 >
 > Narrower permissions are not enough. gmail.metadata gives headers without the message text, so DealDock could not show the email, tell a paid brief from spam, or draft a relevant reply. The gmail.addons permissions work only inside a Gmail add-on, while DealDock is its own web app that shows email and Instagram together. We do not ask for gmail.modify or full mailbox access, because DealDock never changes, labels or deletes anything in Gmail.
 
@@ -35,7 +35,7 @@ YouTube, **Unlisted**, English, with a short voice-over. One take, address bar v
 
 1. `dealdock.io`, then sign in at `app.dealdock.io`.
 2. Settings → Email: hold on the line that says what DealDock reads, then **Connect Gmail**.
-3. Google's screens in English: choose the account, pass the "hasn't verified this app" notice, then hold on the consent screen with both Gmail permissions and "DealDock" readable. Click into the address bar so `client_id` shows.
+3. Google's screens in English: choose the account, pass the "hasn't verified this app" notice, then tick both Gmail boxes (they start empty) and hold on the consent screen with both permissions and "DealDock" readable. Click into the address bar so `client_id` shows.
 4. Back in DealDock: emails from the last 30 days, sorted, and one opened (`gmail.readonly`).
 5. Open a brand email, edit the draft, **Approve & send email**. Then show it in Gmail's Sent, in the same conversation (`gmail.send`).
 6. Settings → **Disconnect**.

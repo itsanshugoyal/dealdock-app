@@ -97,7 +97,7 @@ export const EMAIL_ERRORS: Record<string, string> = {
   access_denied: "Google access wasn't allowed, so no inbox was connected.",
   oauth_failed: "Google couldn't finish connecting. Try again.",
   invalid_state: "That connection link expired. Start again here.",
-  scopes_missing: "DealDock needs permission to read and send email. Connect again and keep both boxes ticked.",
+  scopes_missing: "DealDock needs permission to read and send email. Connect again and tick both boxes.",
   connection_failed: "Gmail couldn't be connected. Try again.",
   email_account_limit: "Your plan can't connect another inbox. Disconnect one first.",
   email_connected_to_other_creator: "That inbox is already connected for another creator.",

@@ -85,6 +85,22 @@ describe("Gmail conversations", () => {
     expect(await provider.getThread(ACCOUNT, "t-promo")).toBeNull();
   });
 
+  it("leaves out automated mail nobody can answer, such as sign-in codes, even when Gmail calls it Primary", async () => {
+    const senders = ["noreply@clerk.com", "no-reply@accounts.google.com", "Meta <do_not_reply@account.meta.com>", "noreply-accounts@google.com", "acme-donotreply@acme.in", "security@mail.threads.net", "MAILER-DAEMON@googlemail.com"];
+    for (const from of senders) {
+      const automated = message("a1", { threadId: "t-auto", from, internalDate: 1, payload: textPart("", "text/plain", "Your code is 482913") });
+      const { provider } = gmail(() => ({ body: { messages: [automated] } }));
+      expect(await provider.getThread(ACCOUNT, "t-auto"), from).toBeNull();
+    }
+  });
+
+  it("keeps people whose address only looks similar, and a thread a person joined after an automated first mail", async () => {
+    const person = message("p1", { threadId: "t-mixed", from: "Noreen <noreen.play@glowco.in>", internalDate: 2, payload: textPart("", "text/plain", "Paid reel?") });
+    const automated = message("a1", { threadId: "t-mixed", from: "GlowCo <noreply@glowco.in>", internalDate: 1, payload: textPart("", "text/plain", "We got your form") });
+    const { provider } = gmail(() => ({ body: { messages: [automated, person] } }));
+    expect(await provider.getThread(ACCOUNT, "t-mixed")).toMatchObject({ participantHandle: "noreen.play@glowco.in" });
+  });
+
   it("lists recent Primary conversations, paged and bounded by the search query", async () => {
     const since = new Date(Date.UTC(2026, 9, 6));
     const { provider, calls } = gmail((url) => {

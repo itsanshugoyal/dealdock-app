@@ -59,6 +59,15 @@ export function isPlainAddress(value: string): boolean {
   return value.length <= 254 && PLAIN_ADDRESS.test(value);
 }
 
+/**
+ * Mail sent by a system nobody reads (sign-in codes, security alerts, bounces). Gmail files most of it
+ * under Updates, but not on every inbox. A brand platform's no-reply mail names a person in Reply-To.
+ */
+export function isUnattendedAddress(address: string): boolean {
+  const local = address.slice(0, address.lastIndexOf("@")).toLowerCase();
+  return /^(?:mailer-daemon|postmaster|security)$|(?:^|[._+-])(?:no[._-]?reply|do[._-]?not[._-]?reply)(?:$|[._+-])/.test(local);
+}
+
 /** The first mailbox in an address header: `"Doe, Jane" <JANE@x.com>, bob@y.com` → jane@x.com, "Doe, Jane". */
 export function firstMailbox(value: string | undefined): { address: string; name: string | null } | null {
   const match = value?.match(/<\s*([^<>\s]+@[^<>\s]+)\s*>|([^\s<>,;:"()]+@[^\s<>,;:"()]+)/);

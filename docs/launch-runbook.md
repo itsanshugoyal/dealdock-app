@@ -8,8 +8,8 @@ Vendor dashboards rename their menus often. If a label below doesn't match exact
 
 | When | Items |
 |---|---|
-| Done | 1 Paddle payouts (waiting for Paddle's review), 2 Razorpay settings, 3 alert tests, 5 real DM test, 10 Meta App Review (approved and published; F is left) |
-| Next | 4 Gmail live test, 6 the last sign-in checks, 7 push, 8 payment tests, 9 deletion, 10F removal test, then 11 Google verification |
+| Done | 1 Paddle payouts (waiting for Paddle's review), 2 Razorpay settings, 3 alert tests, 4 Gmail live test, 5 real DM test, 10 Meta App Review (approved and published; F is left) |
+| Next | 6 the last sign-in checks, 7 push, 8 payment tests, 9 deletion, 10F removal test, then 11 Google verification |
 | Before the first creators | 12 blind draft review |
 | Ongoing | 13 adding testers, 14 billing alerts |
 | Not blocking launch | 15 Vercel Pro and 16 Railway backups (both before real creators), 17–23 |
@@ -66,20 +66,13 @@ Vendor dashboards rename their menus often. If a label below doesn't match exact
 3. Within about 5–10 minutes you get a "Monitor is DOWN" email.
 4. Delete the `TEMP alert test` monitor. Check the two real monitors (`app.dealdock.io` and `api.dealdock.io/ready`) are green.
 
-### 4. Gmail: live test
+### 4. Gmail: how it's set up
 
-*You, 20 minutes, in a workspace other than DealDock Review.*
+*Nothing to do. Tested live on 26 December.*
 
-Google's side is set up in the deltaod Google account: project `DealDock Gmail`, client `DealDock API`, redirect URI `https://api.dealdock.io/email/callback`, scopes `openid`, `email`, `gmail.readonly` and `gmail.send`, status **In production**, branding verified. The support email is `support@dealdock.io` (its own Google account, Editor on the project). The keys live in Doppler `prd_api`, never the worker, which refuses to start with them. Don't switch the app back to Testing: sign-ins expire every 7 days there.
+Google's side is in the deltaod Google account: project `DealDock Gmail`, client `DealDock API`, redirect URI `https://api.dealdock.io/email/callback`, scopes `openid`, `email`, `gmail.readonly` and `gmail.send`, status **In production**, branding verified. The support email is `support@dealdock.io` (its own Google account, Editor on the project). The keys live in Doppler `prd_api`, never the worker, which refuses to start with them. Don't switch the app back to Testing: sign-ins expire every 7 days there.
 
-1. `app.dealdock.io` → **Settings** → **Connect Gmail**. (New accounts see the Gmail step in onboarding instead.)
-2. Google shows **"Google hasn't verified this app"** → **Advanced** → **Go to DealDock (unsafe)** → allow both permissions.
-3. Back in Settings: "Gmail connected". Within a few minutes, the last 30 days of email appear in the inbox.
-4. From another address, send a brand-style email ("Hi, we'd like to sponsor a reel, budget ₹30,000"). It appears in DealDock within about 2 minutes, sorted, with a draft.
-5. Edit the draft → **Approve & send email**. In Gmail, the reply sits in the same thread under Sent, and the other address receives it in the thread.
-6. **Settings → Disconnect** the Gmail inbox. Send another email; it no longer appears.
-
-**Done when** all six pass. Tell me if any step fails; Sentry and the logs show where.
+Until Google's review (item 11), a creator who connects Gmail sees **"Google hasn't verified this app"** and chooses **Go to DealDock (unsafe)**, which may be under **Advanced**. The next screen's two Gmail boxes start empty, and both must be ticked. DealDock says this beside Connect Gmail.
 
 ### 5. One real Instagram DM end to end
 
@@ -211,7 +204,7 @@ All must be filled. Most were done on 7 Dec; the icon is the one to check.
 
 ### 11. Google verification of the Gmail scopes
 
-*You (with drafts from me), 2–3 hours, then 4–8 weeks. Start after item 4 works.*
+*You (with drafts from me), 2–3 hours, then 4–8 weeks.*
 
 1. Submit from the deltaod Google account: it owns both the project and `dealdock.io` in Search Console. The branding is already verified. Changing the app name, logo or links means verifying it again.
 2. **Demo video** (YouTube, unlisted, English): follow the script in [google-gmail-review.md](google-gmail-review.md#demo-video).

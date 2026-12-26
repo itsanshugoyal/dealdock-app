@@ -18,6 +18,7 @@ import {
   firstMailbox,
   header,
   isPlainAddress,
+  isUnattendedAddress,
   parseGmailMessage,
   type GmailMessage,
 } from "./mime";
@@ -31,8 +32,9 @@ import {
  *
  * Which mail counts: Primary — anything Gmail did not file under Promotions,
  * Social, Updates or Forums, in the inbox or archived — and never spam, trash,
- * chats or drafts. A thread needs at least one such message from someone else,
- * so threads of only your own sends are left out.
+ * chats or drafts. A thread needs at least one such message from someone who
+ * can be answered, so threads of only your own sends, and automated mail
+ * (no-reply senders, security alerts, bounces), are left out.
  */
 
 const BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -122,8 +124,8 @@ export class GmailProvider implements MessagingProvider {
 
   /**
    * A conversation and all its messages from one read. Null when Gmail no
-   * longer has it, or it has no Primary mail from someone else. The
-   * participant is the first such sender — their Reply-To when set, since
+   * longer has it, or it has no Primary mail from someone who can be answered.
+   * The participant is the first such sender — their Reply-To when set, since
    * that is where Gmail's own Reply goes.
    */
   async getThread(account: ConnectedAccount, threadId: string): Promise<GmailThread | null> {
@@ -132,10 +134,13 @@ export class GmailProvider implements MessagingProvider {
       .filter((message) => !labelled(message, HIDDEN))
       .sort((a, b) => sentAt(a).getTime() - sentAt(b).getTime());
     const own = account.platformUserId;
-    const first = messages.find((message) => !this.isOwn(message, own) && !labelled(message, NOT_PRIMARY));
+    const replyTo = (message: GmailMessage) => firstMailbox(header(message, "Reply-To")) ?? firstMailbox(header(message, "From"));
+    const first = messages.find(
+      (message) => !this.isOwn(message, own) && !labelled(message, NOT_PRIMARY) && !isUnattendedAddress(replyTo(message)?.address ?? "")
+    );
     if (!first) return null;
     const from = firstMailbox(header(first, "From"));
-    const participant = firstMailbox(header(first, "Reply-To")) ?? from;
+    const participant = replyTo(first);
     if (!participant || !isPlainAddress(participant.address)) return null;
     const name = participant.name ?? from?.name;
     const subject = header(messages[0]!, "Subject")?.trim().slice(0, 500);

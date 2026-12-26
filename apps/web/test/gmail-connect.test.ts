@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GMAIL_AI_NOTICE, addInboxChoice } from "../src/lib/gmail-connect";
+import { GMAIL_AI_NOTICE, GMAIL_WARNING_HINT, addInboxChoice } from "../src/lib/gmail-connect";
 
 const creator = (status = "active") => ({ status });
 
@@ -23,4 +23,9 @@ describe("adding a Gmail inbox in Settings", () => {
 it("says who reads the emails before Google's screen", () => {
   expect(GMAIL_AI_NOTICE).toMatch(/OpenAI/);
   expect(GMAIL_AI_NOTICE).toMatch(/train/);
+});
+
+it("names the links on Google's warning and says to tick both boxes, which start empty", () => {
+  expect(GMAIL_WARNING_HINT).toContain("Go to DealDock (unsafe)");
+  expect(GMAIL_WARNING_HINT).toMatch(/tick both/);
 });

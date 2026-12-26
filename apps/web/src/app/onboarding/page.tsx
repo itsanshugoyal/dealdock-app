@@ -6,7 +6,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { CURRENCY_SYMBOL, DEFAULT_LOCALE, formatMoneyExact, parseMoneyInput, type CurrencyCode } from "@dealdock/core";
 import { ArrowLeft, ArrowRight, AudioLines, Camera, Check, CheckCheck, ChevronDown, ChevronRight, Eye, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
 import { atHandle, compactCount, zoneText } from "../../lib/format";
-import { GMAIL_AI_NOTICE } from "../../lib/gmail-connect";
+import { GMAIL_AI_NOTICE, GMAIL_WARNING_HINT } from "../../lib/gmail-connect";
 import { connectedCreator, EMAIL_ERRORS, PILOT_CONTACT, currencyForTimeZone, friendlyConnectError, nextStep, pilotInviteHelp, progressIndex, progressSteps, stepFromQuery, type Step } from "../../lib/onboarding-flow";
 import { errorMessage } from "../../lib/snapshot";
 import { IS_DEMO_MODE, appStore, useApp, useEmailAccounts, useFeature, useKnowledge, useMoneyContext, useOnboarding } from "../../lib/use-demo";
@@ -333,7 +333,7 @@ function GmailCard({ address, error, ownerAccountId }: { address: string | null;
           <Button variant="secondary" fullWidth icon={Mail} loading={busy} loadingLabel="Opening Google…" onClick={() => void start()}>Connect Gmail</Button>
           {problem && <p role="alert" className="text-caption text-danger">{problem}</p>}
           <p className="text-caption text-ink-2">{GMAIL_AI_NOTICE}</p>
-          <p className="text-caption text-ink-3">If Google says it hasn&apos;t verified the app, tap Advanced, then Continue.</p>
+          <p className="text-caption text-ink-3">{GMAIL_WARNING_HINT}</p>
         </>
       )}
     </ChannelCard>

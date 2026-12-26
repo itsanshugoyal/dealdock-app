@@ -8,7 +8,7 @@ import { Activity, AlertTriangle, AtSign, AudioLines, Bell, BookUser, ChevronRig
 import { businessFacts, creatorAnswers, profileFor, withCreatorProfile, type BusinessFacts } from "../../lib/business-profile";
 import { agoText, formatDate, pluralize, roleText, tierText, zoneText } from "../../lib/format";
 import { withoutErrors } from "../../lib/form-errors";
-import { GMAIL_AI_NOTICE, addInboxChoice } from "../../lib/gmail-connect";
+import { GMAIL_AI_NOTICE, GMAIL_WARNING_HINT, addInboxChoice } from "../../lib/gmail-connect";
 import { useMinuteClock } from "../../lib/keyboard";
 import { SETTINGS_GROUPS, settingsGroupFor, visibleSettingsSections, type SettingsGroupId } from "../../lib/settings-sections";
 import { errorMessage } from "../../lib/snapshot";
@@ -446,6 +446,7 @@ function EmailSection() {
               ) : (
                 <button type="button" onClick={() => void connect()} disabled={busy !== null} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-inset disabled:opacity-60 md:px-5">{addRow(addLabel)}</button>
               )}
+              <p className="px-4 pb-3 text-caption text-ink-3 md:px-5">{GMAIL_WARNING_HINT}</p>
             </>
           )}
           {adding === "needs_instagram" && <p className="px-4 py-3 text-caption text-ink-2 md:px-5">Connect Instagram first: each inbox belongs to a creator.</p>}

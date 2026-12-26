@@ -55,8 +55,10 @@ get 401. (Pub/Sub's OIDC-token auth would avoid a secret in the URL; not built y
   messages through the ingestion outbox.
 - **What syncs.** Primary mail: anything Gmail did not file under Promotions,
   Social, Updates or Forums, in the inbox or archived; never spam, trash, chats or
-  drafts. A thread needs at least one such message from someone else, so threads of
-  only your own sends are skipped — but your replies inside synced threads are
+  drafts. A thread needs at least one such message from someone who can be answered,
+  so threads of only your own sends are skipped, and so is automated mail (no-reply
+  senders without a real `Reply-To`, security alerts, bounces): it is never stored or
+  sent to the AI — but your replies inside synced threads are
   ingested (outbound), so "unreplied" and voice learning stay true.
   - First sync: the last 30 days (newest 300 threads), as `leak_scan` — classified,
     no drafts pre-generated, no pushes.
